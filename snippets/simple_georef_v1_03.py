@@ -1,5 +1,5 @@
 """
-merged_georef_with_zoompan.py — v1.02-baseline-stable
+merged_georef_with_zoompan.py — v1.03-baseline-stable
 
 - Polished, stable baseline with perfected Full Extent centering
 - Consistent terminology: "Add reference point", "Define bounding box"
