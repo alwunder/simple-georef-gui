@@ -88,6 +88,8 @@ class ZoomPanCanvas(ttk.Frame):
         # PUBLIC
         self.status_label = None
         self.imscale = 1.0
+        self.min_imscale = None
+        self.max_imscale = 10.0
         self.path = path
         # CONFIG
         self.__delta = 1.3
@@ -308,6 +310,15 @@ class ZoomPanCanvas(ttk.Frame):
         self.__show_image()
         self._update_status_label()
 
+    def _clamp_imscale(self, value):
+        if value is None:
+            return self.imscale
+        if self.min_imscale is not None:
+            value = max(self.min_imscale, value)
+        if self.max_imscale is not None:
+            value = min(self.max_imscale, value)
+        return max(1e-9, value)
+
     # --- Helpers ---
     def outside(self, x, y):
         bbox = self.canvas.coords(self.container)
@@ -319,23 +330,29 @@ class ZoomPanCanvas(ttk.Frame):
         y = self.canvas.canvasy(getattr(event, 'y', self.canvas.winfo_height() / 2))
         if self.outside(x, y):
             return
-        scale = 1.0
+        old_imscale = self.imscale
+        proposed_imscale = old_imscale
         if getattr(event, "num", None) == 5 or getattr(event, "delta", 0) == -120:
-            if round(self.__min_side * self.imscale) < 30:
-                return
-            self.imscale /= self.__delta
-            scale /= self.__delta
-        if getattr(event, "num", None) == 4 or getattr(event, "delta", 0) == 120:
+            candidate = old_imscale / self.__delta
+            if self.min_imscale is None and round(self.__min_side * candidate) < 30:
+                candidate = old_imscale
+            proposed_imscale = candidate
+        elif getattr(event, "num", None) == 4 or getattr(event, "delta", 0) == 120:
+            candidate = old_imscale * self.__delta
             i = min(self.canvas.winfo_width(), self.canvas.winfo_height()) >> 1
-            if i < self.imscale:
-                return
-            self.imscale *= self.__delta
-            scale *= self.__delta
+            if i >= candidate:
+                proposed_imscale = candidate
+        proposed_imscale = self._clamp_imscale(proposed_imscale)
+        if abs(proposed_imscale - old_imscale) < 1e-9:
+            return
+        scale = proposed_imscale / old_imscale
+        self.imscale = proposed_imscale
         k = self.imscale * self.__ratio
         self.__curr_img = min((-1) * int(math.log(k, self.__reduction)), len(self.__pyramid) - 1)
         self.__scale = k * math.pow(self.__reduction, max(0, self.__curr_img))
         self.canvas.scale('all', x, y, scale, scale)
         self.__show_image()
+        self._update_status_label()
 
     # --- Keyboard scrolling ---
     def __keystroke(self, event):
@@ -386,9 +403,13 @@ class ZoomPanCanvas(ttk.Frame):
         cy = canvas.canvasy(canvas.winfo_height() / 2.0)
         if z.imscale == 0:
             return
-        factor = 1.0 / z.imscale
+        target_imscale = z._clamp_imscale(1.0)
+        factor = target_imscale / z.imscale
+        if abs(factor - 1.0) < 1e-9:
+            z._update_status_label()
+            return
         canvas.scale('all', cx, cy, factor, factor)
-        z.imscale = 1.0
+        z.imscale = target_imscale
         k = z.imscale * z.__ratio
         z.__curr_img = min((-1) * int(math.log(k, z.__reduction)), len(z.__pyramid) - 1)
         z.__scale = k * math.pow(z.__reduction, max(0, z.__curr_img))
@@ -424,13 +445,13 @@ class ZoomPanCanvas(ttk.Frame):
         if not hasattr(self, "container"):
             return
         zoom_percent = round(self.imscale * 100, 1) if hasattr(self, "imscale") else 100.0
-        box = self.canvas.coords(self.container)
-        x0c = self.canvas.canvasx(0)
-        y0c = self.canvas.canvasy(0)
-        disp_w = max(1e-9, box[2] - box[0])
-        disp_h = max(1e-9, box[3] - box[1])
-        img_x0 = int(max(0, min(self.imwidth - 1, round((x0c - box[0]) * self.imwidth / disp_w))))
-        img_y0 = int(max(0, min(self.imheight - 1, round((y0c - box[1]) * self.imheight / disp_h))))
+        viewport = self.get_viewport_image_bounds()
+        if viewport:
+            img_x0, img_y0, _, _ = viewport
+            img_x0 = int(round(img_x0))
+            img_y0 = int(round(img_y0))
+        else:
+            img_x0 = img_y0 = 0
         msg = (f"Zoom: {zoom_percent:.1f}% | Origin (img px): "
                f"({img_x0}, {img_y0}) | Viewport: {int(self.canvas.winfo_width())}×{int(self.canvas.winfo_height())}")
         if self.status_label:
@@ -438,6 +459,37 @@ class ZoomPanCanvas(ttk.Frame):
                 self.status_label.config(text=msg)
             except Exception:
                 pass
+        if hasattr(self, "app_ref") and hasattr(self.app_ref, "update_thumbnail_viewport"):
+            try:
+                self.app_ref.update_thumbnail_viewport()
+            except Exception:
+                pass
+
+    def get_viewport_image_bounds(self):
+        if not hasattr(self, "container"):
+            return None
+        box = self.canvas.coords(self.container)
+        if not box:
+            return None
+        disp_w = max(1e-9, box[2] - box[0])
+        disp_h = max(1e-9, box[3] - box[1])
+        x0c = self.canvas.canvasx(0)
+        y0c = self.canvas.canvasy(0)
+        x1c = self.canvas.canvasx(self.canvas.winfo_width())
+        y1c = self.canvas.canvasy(self.canvas.winfo_height())
+        img_x0 = (x0c - box[0]) * self.imwidth / disp_w
+        img_y0 = (y0c - box[1]) * self.imheight / disp_h
+        img_x1 = (x1c - box[0]) * self.imwidth / disp_w
+        img_y1 = (y1c - box[1]) * self.imheight / disp_h
+        img_x0 = max(0.0, min(self.imwidth, img_x0))
+        img_y0 = max(0.0, min(self.imheight, img_y0))
+        img_x1 = max(0.0, min(self.imwidth, img_x1))
+        img_y1 = max(0.0, min(self.imheight, img_y1))
+        if img_x1 < img_x0:
+            img_x1 = img_x0
+        if img_y1 < img_y0:
+            img_y1 = img_y0
+        return (img_x0, img_y0, img_x1, img_y1)
 
     # --- Coord transforms ---
     def canvas_to_image_coords(self, event_x, event_y):
@@ -464,12 +516,19 @@ class ZoomPanCanvas(ttk.Frame):
     def zoom_at_canvas_center(self, factor):
         cx = self.canvas.canvasx(self.canvas.winfo_width() / 2)
         cy = self.canvas.canvasy(self.canvas.winfo_height() / 2)
-        self.imscale *= factor
+        old_imscale = self.imscale
+        new_imscale = self._clamp_imscale(old_imscale * factor)
+        if abs(new_imscale - old_imscale) < 1e-9:
+            self._update_status_label()
+            return
+        actual_factor = new_imscale / old_imscale
+        self.imscale = new_imscale
         k = self.imscale * self.__ratio
         self.__curr_img = min((-1) * int(math.log(k, self.__reduction)), len(self.__pyramid) - 1)
         self.__scale = k * math.pow(self.__reduction, max(0, self.__curr_img))
-        self.canvas.scale('all', cx, cy, factor, factor)
+        self.canvas.scale('all', cx, cy, actual_factor, actual_factor)
         self.__show_image()
+        self._update_status_label()
 
 
 # ---------------------------
@@ -534,8 +593,18 @@ class GeoRefApp(tk.Tk):
         # Thumbnail on the right
         self.thumbnail_frame = ttk.Frame(self, width=260)
         self.thumbnail_frame.grid(row=0, column=1, sticky="ns")
-        self.thumbnail_label = ttk.Label(self.thumbnail_frame, text="Thumbnail will appear here")
-        self.thumbnail_label.pack(padx=5, pady=5)
+        self.thumbnail_canvas = tk.Canvas(self.thumbnail_frame, width=240, height=240, bg="black")
+        self.thumbnail_canvas.pack(padx=5, pady=5)
+        self.thumbnail_canvas_image_id = None
+        self.thumbnail_placeholder_text_id = self.thumbnail_canvas.create_text(
+            120, 120, text="Thumbnail will appear here", fill="white"
+        )
+        self.thumbnail_viewport_rect = self.thumbnail_canvas.create_rectangle(
+            0, 0, 0, 0, outline="red", width=2
+        )
+        self.thumbnail_scale_factors = (1.0, 1.0)
+        self.thumbnail_offset = (0.0, 0.0)
+        self.thumbnail_original_size = (1, 1)
 
         # Floating info label (upper-right)
         self.info_label = ttk.Label(self, text="", anchor="ne", background="yellow")
@@ -604,12 +673,96 @@ class GeoRefApp(tk.Tk):
                 img = Image.open(image_path_or_pil)
             else:
                 img = image_path_or_pil
-            thumb = img.copy()
-            thumb.thumbnail((240, 240))
+            orig_w, orig_h = img.size
+            if orig_w == 0 or orig_h == 0:
+                raise ValueError("Image has invalid dimensions")
+            canvas_w = self.thumbnail_canvas.winfo_width()
+            canvas_h = self.thumbnail_canvas.winfo_height()
+            if canvas_w <= 1:
+                canvas_w = int(float(self.thumbnail_canvas.cget("width")))
+            if canvas_h <= 1:
+                canvas_h = int(float(self.thumbnail_canvas.cget("height")))
+            scale_x = min(1.0, canvas_w / float(orig_w))
+            scale_y = min(1.0, canvas_h / float(orig_h))
+            scale = min(scale_x, scale_y)
+            thumb_w = max(1, int(round(orig_w * scale)))
+            thumb_h = max(1, int(round(orig_h * scale)))
+            thumb = img.resize((thumb_w, thumb_h), Image.LANCZOS)
             self.thumbnail_photo = ImageTk.PhotoImage(thumb)
-            self.thumbnail_label.config(image=self.thumbnail_photo, text="")
+
+            if self.thumbnail_canvas_image_id:
+                self.thumbnail_canvas.delete(self.thumbnail_canvas_image_id)
+            if self.thumbnail_placeholder_text_id:
+                self.thumbnail_canvas.delete(self.thumbnail_placeholder_text_id)
+                self.thumbnail_placeholder_text_id = None
+
+            self.thumbnail_canvas_image_id = self.thumbnail_canvas.create_image(
+                canvas_w / 2,
+                canvas_h / 2,
+                anchor="center",
+                image=self.thumbnail_photo,
+            )
+            actual_scale_x = thumb_w / float(orig_w)
+            actual_scale_y = thumb_h / float(orig_h)
+            self.thumbnail_scale_factors = (actual_scale_x, actual_scale_y)
+            offset_x = (canvas_w - thumb_w) / 2.0
+            offset_y = (canvas_h - thumb_h) / 2.0
+            self.thumbnail_offset = (offset_x, offset_y)
+            self.thumbnail_original_size = (orig_w, orig_h)
+            self.thumbnail_canvas.tag_raise(self.thumbnail_viewport_rect)
+            self.update_thumbnail_viewport()
         except Exception as e:
-            self.thumbnail_label.config(text=f"Thumbnail failed:\n{e}")
+            if self.thumbnail_canvas_image_id:
+                self.thumbnail_canvas.delete(self.thumbnail_canvas_image_id)
+                self.thumbnail_canvas_image_id = None
+            if not self.thumbnail_placeholder_text_id:
+                self.thumbnail_placeholder_text_id = self.thumbnail_canvas.create_text(
+                    120, 120, text="Thumbnail failed", fill="white"
+                )
+            self.thumbnail_canvas.itemconfig(self.thumbnail_placeholder_text_id, text=f"Thumbnail failed:\n{e}")
+        finally:
+            if isinstance(image_path_or_pil, str) and 'img' in locals():
+                try:
+                    img.close()
+                except Exception:
+                    pass
+
+    def update_thumbnail_viewport(self):
+        if not getattr(self, "thumbnail_canvas", None):
+            return
+        if not self.zoom_widget or not hasattr(self.zoom_widget, "get_viewport_image_bounds"):
+            self.thumbnail_canvas.coords(self.thumbnail_viewport_rect, 0, 0, 0, 0)
+            return
+        if self.thumbnail_canvas_image_id is None:
+            return
+        viewport = self.zoom_widget.get_viewport_image_bounds()
+        if not viewport:
+            self.thumbnail_canvas.coords(self.thumbnail_viewport_rect, 0, 0, 0, 0)
+            return
+
+        offset_x, offset_y = self.thumbnail_offset
+        scale_x, scale_y = self.thumbnail_scale_factors
+        if scale_x <= 0 or scale_y <= 0:
+            return
+        canvas_w = self.thumbnail_canvas.winfo_width()
+        canvas_h = self.thumbnail_canvas.winfo_height()
+        if canvas_w <= 1:
+            canvas_w = int(float(self.thumbnail_canvas.cget("width")))
+        if canvas_h <= 1:
+            canvas_h = int(float(self.thumbnail_canvas.cget("height")))
+
+        x0 = offset_x + viewport[0] * scale_x
+        y0 = offset_y + viewport[1] * scale_y
+        x1 = offset_x + viewport[2] * scale_x
+        y1 = offset_y + viewport[3] * scale_y
+
+        x0 = max(0, min(canvas_w, x0))
+        y0 = max(0, min(canvas_h, y0))
+        x1 = max(0, min(canvas_w, x1))
+        y1 = max(0, min(canvas_h, y1))
+
+        self.thumbnail_canvas.coords(self.thumbnail_viewport_rect, x0, y0, x1, y1)
+        self.thumbnail_canvas.tag_raise(self.thumbnail_viewport_rect)
 
     # -------------------------
     # View actions
@@ -629,7 +782,11 @@ class GeoRefApp(tk.Tk):
         if desired_imscale <= 0:
             return
 
-        factor = desired_imscale / float(z.imscale)
+        z.min_imscale = min(desired_imscale, z.max_imscale if z.max_imscale else desired_imscale)
+        target_imscale = z._clamp_imscale(desired_imscale)
+        if z.imscale == 0:
+            z.imscale = 1.0
+        factor = target_imscale / float(z.imscale)
 
         # center of visible canvas area (in canvas coords)
         cx = canvas.canvasx(cw / 2.0)
@@ -637,7 +794,7 @@ class GeoRefApp(tk.Tk):
 
         # single zoom system: scale, then center container on canvas center
         canvas.scale('all', cx, cy, factor, factor)
-        z.imscale *= factor
+        z.imscale = target_imscale
 
         # update pyramid bookkeeping
         k = z.imscale * z._ZoomPanCanvas__ratio
@@ -655,6 +812,7 @@ class GeoRefApp(tk.Tk):
 
         z._ZoomPanCanvas__show_image()
         z._update_status_label()
+        self.update_thumbnail_viewport()
 
     def zoom_1_1(self):
         if self.zoom_widget:
