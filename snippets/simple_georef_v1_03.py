@@ -539,6 +539,7 @@ class GeoRefApp(tk.Tk):
         super().__init__()
         self.title("Georeference Application")
         self.geometry("1024x768")
+        self.option_add('*tearOff', False)
 
         # App state
         self.current_image_path = None
@@ -557,16 +558,16 @@ class GeoRefApp(tk.Tk):
         menubar = tk.Menu(self)
 
         file_menu = tk.Menu(menubar, tearoff=0)
-        file_menu.add_command(label="Open", command=self.open_file)
+        file_menu.add_command(label="Open Image...", command=self.open_file, accelerator='Ctrl+O')
         file_menu.add_separator()
-        file_menu.add_command(label="Exit", command=self.quit)
+        file_menu.add_command(label="Exit", command=self.quit, accelerator='Alt+F4')  # System command, no binding needed
         menubar.add_cascade(label="File", menu=file_menu)
 
         view_menu = tk.Menu(menubar, tearoff=0)
-        view_menu.add_command(label="Zoom to Full Extent", command=self.zoom_full_extent)
-        view_menu.add_command(label="Zoom 1:1 resolution", command=self.zoom_1_1)
-        view_menu.add_command(label="Zoom in", command=self.zoom_in)
-        view_menu.add_command(label="Zoom out", command=self.zoom_out)
+        view_menu.add_command(label="Zoom to Full Extent", command=self.zoom_full_extent, accelerator='Ctrl+0')
+        view_menu.add_command(label="Zoom 1:1 resolution", command=self.zoom_1_1, accelerator='Shift+Ctrl+0')
+        view_menu.add_command(label="Zoom in", command=self.zoom_in, accelerator='+')
+        view_menu.add_command(label="Zoom out", command=self.zoom_out, accelerator='-')
         menubar.add_cascade(label="View", menu=view_menu)
 
         georef_menu = tk.Menu(menubar, tearoff=0)
