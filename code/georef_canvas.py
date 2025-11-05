@@ -486,4 +486,20 @@ class ZoomPanCanvas(ttk.Frame):
         self.__show_image()
         self._update_status_label()
 
+    # --- Integration helpers for the application controller ---
+    def set_left_click_handler(self, handler):
+        """Attach or clear the application-provided left-click handler."""
+        if handler is None:
+            self.canvas.unbind('<Button-1>')
+            self._on_left_click = None
+            return
+        self._on_left_click = handler
+        self.canvas.bind('<Button-1>', handler)
+
+    def set_status_label(self, label):
+        """Provide the status label so zoom/pan updates can reflect in the UI."""
+        self.status_label = label
+        if self.status_label:
+            self._update_status_label()
+
 
