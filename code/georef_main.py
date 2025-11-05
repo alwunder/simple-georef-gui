@@ -34,6 +34,7 @@ class GeoRefApp(tk.Tk):
         self.scale_value = None
         self.projection_value = None
         self.projection_units = None
+        self._temp_pdf_image = None
 
         # UI references
         self.thumbnail_photo = None
