@@ -1,0 +1,264 @@
+"""
+merged_georef_with_zoompan.py — v1.03-baseline-stable
+
+- Polished, stable baseline with perfected Full Extent centering
+- Consistent terminology: "Add reference point", "Define bounding box"
+- Single zoom system (canvas.scale), no drift
+- Middle-mouse pan (hand cursor), Space+Drag pan, wheel zoom
+- 1:1 zoom preserves current view center (Z1)
+- Status label shows Zoom and Origin (image px, top-left of view)
+"""
+
+import tkinter as tk
+from tkinter import ttk
+from PIL import Image, ImageTk
+
+from . import georef_actions, georef_menus
+
+# ---------------------------
+# Main Application
+# ---------------------------
+class GeoRefApp(tk.Tk):
+    def __init__(self):
+        super().__init__()
+        self.title("Georeference Application")
+        self.geometry("1024x768")
+        self.option_add('*tearOff', False)
+
+        # App state
+        self.current_image_path = None
+        self.zoom_widget = None
+        self.ref_points = []      # (pixel_x, pixel_y, map_x, map_y)
+        self.bounding_box_points = []
+        self.bounding_box_map_coords = []
+        self.scale_value = None
+        self.projection_value = None
+        self.projection_units = None
+
+        # UI references
+        self.thumbnail_photo = None
+        self.thumbnail_canvas_image_id = None
+        self.thumbnail_placeholder_text_id = None
+        self.thumbnail_viewport_rect = None
+        self.thumbnail_scale_factors = (1.0, 1.0)
+        self.thumbnail_offset = (0.0, 0.0)
+        self.thumbnail_original_size = (1, 1)
+        self.status_label = None
+        self.toolbar = None
+        self.toolbar_buttons = {}
+
+        self.actions = georef_actions.GeoRefActions(self)
+
+        # click mode: None / "reference_point" / "bounding_box"
+        self._click_mode = None
+
+        # UI
+        self.create_menus()
+        self.create_widgets()
+
+    def create_menus(self):
+        self.menubar = georef_menus.create_menubar(self, self.actions.callbacks)
+
+    def create_widgets(self):
+        # Main frame to host the ZoomPanCanvas and toolbar
+        self.main_frame = ttk.Frame(self)
+        self.main_frame.grid(row=0, column=0, sticky="nsew")
+        self.rowconfigure(0, weight=1)
+        self.columnconfigure(0, weight=1)
+        self.main_frame.columnconfigure(0, weight=1)
+        self.main_frame.rowconfigure(0, weight=0)
+        self.main_frame.rowconfigure(1, weight=1)
+        self.main_frame.rowconfigure(2, weight=0)
+
+        self.toolbar, self.toolbar_buttons = georef_menus.create_toolbar(
+            self.main_frame, self.actions.callbacks
+        )
+        self.toolbar.grid(row=0, column=0, sticky="ew", pady=(2, 4))
+
+        self.status_label = ttk.Label(
+            self.main_frame, text="Ready", anchor="w", font=("TkDefaultFont", 9)
+        )
+        self.status_label.grid(row=2, column=0, sticky="ew")
+
+        # Thumbnail on the right
+        self.thumbnail_frame = ttk.Frame(self, width=260)
+        self.thumbnail_frame.grid(row=0, column=1, sticky="ns")
+        self.thumbnail_canvas = tk.Canvas(self.thumbnail_frame, width=240, height=240, bg="black")
+        self.thumbnail_canvas.pack(padx=5, pady=5)
+        self.thumbnail_canvas_image_id = None
+        self.thumbnail_placeholder_text_id = self.thumbnail_canvas.create_text(
+            120, 120, text="Thumbnail will appear here", fill="white"
+        )
+        self.thumbnail_viewport_rect = self.thumbnail_canvas.create_rectangle(
+            0, 0, 0, 0, outline="red", width=2
+        )
+
+        # Floating info label (upper-right)
+        self.info_label = ttk.Label(self, text="", anchor="ne", background="yellow")
+        self.info_label.place(relx=1.0, rely=0.0, anchor="ne")
+
+    # -------------------------
+    # File / Image functions
+    # -------------------------
+    def generate_thumbnail(self, image_path_or_pil):
+        try:
+            if isinstance(image_path_or_pil, str):
+                img = Image.open(image_path_or_pil)
+            else:
+                img = image_path_or_pil
+            orig_w, orig_h = img.size
+            if orig_w == 0 or orig_h == 0:
+                raise ValueError("Image has invalid dimensions")
+            canvas_w = self.thumbnail_canvas.winfo_width()
+            canvas_h = self.thumbnail_canvas.winfo_height()
+            if canvas_w <= 1:
+                canvas_w = int(float(self.thumbnail_canvas.cget("width")))
+            if canvas_h <= 1:
+                canvas_h = int(float(self.thumbnail_canvas.cget("height")))
+            scale_x = min(1.0, canvas_w / float(orig_w))
+            scale_y = min(1.0, canvas_h / float(orig_h))
+            scale = min(scale_x, scale_y)
+            thumb_w = max(1, int(round(orig_w * scale)))
+            thumb_h = max(1, int(round(orig_h * scale)))
+            thumb = img.resize((thumb_w, thumb_h), Image.LANCZOS)
+            self.thumbnail_photo = ImageTk.PhotoImage(thumb)
+
+            if self.thumbnail_canvas_image_id:
+                self.thumbnail_canvas.delete(self.thumbnail_canvas_image_id)
+            if self.thumbnail_placeholder_text_id:
+                self.thumbnail_canvas.delete(self.thumbnail_placeholder_text_id)
+                self.thumbnail_placeholder_text_id = None
+
+            self.thumbnail_canvas_image_id = self.thumbnail_canvas.create_image(
+                canvas_w / 2,
+                canvas_h / 2,
+                anchor="center",
+                image=self.thumbnail_photo,
+            )
+            actual_scale_x = thumb_w / float(orig_w)
+            actual_scale_y = thumb_h / float(orig_h)
+            self.thumbnail_scale_factors = (actual_scale_x, actual_scale_y)
+            offset_x = (canvas_w - thumb_w) / 2.0
+            offset_y = (canvas_h - thumb_h) / 2.0
+            self.thumbnail_offset = (offset_x, offset_y)
+            self.thumbnail_original_size = (orig_w, orig_h)
+            self.thumbnail_canvas.tag_raise(self.thumbnail_viewport_rect)
+            self.update_thumbnail_viewport()
+        except Exception as exc:
+            if self.thumbnail_canvas_image_id:
+                self.thumbnail_canvas.delete(self.thumbnail_canvas_image_id)
+                self.thumbnail_canvas_image_id = None
+            if not self.thumbnail_placeholder_text_id:
+                self.thumbnail_placeholder_text_id = self.thumbnail_canvas.create_text(
+                    120, 120, text="Thumbnail failed", fill="white"
+                )
+            self.thumbnail_canvas.itemconfig(
+                self.thumbnail_placeholder_text_id,
+                text=f"Thumbnail failed:\n{exc}"
+            )
+        finally:
+            if isinstance(image_path_or_pil, str) and 'img' in locals():
+                try:
+                    img.close()
+                except Exception:
+                    pass
+
+    def update_thumbnail_viewport(self):
+        if not getattr(self, "thumbnail_canvas", None):
+            return
+        if not self.zoom_widget or not hasattr(self.zoom_widget, "get_viewport_image_bounds"):
+            self.thumbnail_canvas.coords(self.thumbnail_viewport_rect, 0, 0, 0, 0)
+            return
+        if self.thumbnail_canvas_image_id is None:
+            return
+        viewport = self.zoom_widget.get_viewport_image_bounds()
+        if not viewport:
+            self.thumbnail_canvas.coords(self.thumbnail_viewport_rect, 0, 0, 0, 0)
+            return
+
+        offset_x, offset_y = self.thumbnail_offset
+        scale_x, scale_y = self.thumbnail_scale_factors
+        if scale_x <= 0 or scale_y <= 0:
+            return
+        canvas_w = self.thumbnail_canvas.winfo_width()
+        canvas_h = self.thumbnail_canvas.winfo_height()
+        if canvas_w <= 1:
+            canvas_w = int(float(self.thumbnail_canvas.cget("width")))
+        if canvas_h <= 1:
+            canvas_h = int(float(self.thumbnail_canvas.cget("height")))
+
+        x0 = offset_x + viewport[0] * scale_x
+        y0 = offset_y + viewport[1] * scale_y
+        x1 = offset_x + viewport[2] * scale_x
+        y1 = offset_y + viewport[3] * scale_y
+
+        x0 = max(0, min(canvas_w, x0))
+        y0 = max(0, min(canvas_h, y0))
+        x1 = max(0, min(canvas_w, x1))
+        y1 = max(0, min(canvas_h, y1))
+
+        self.thumbnail_canvas.coords(self.thumbnail_viewport_rect, x0, y0, x1, y1)
+        self.thumbnail_canvas.tag_raise(self.thumbnail_viewport_rect)
+
+    # -------------------------
+    # View + info helpers
+    # -------------------------
+    def update_info_label(self):
+        info_text = ""
+        if getattr(self, "scale_value", None) is not None:
+            info_text += f"Scale: {self.scale_value}  "
+        if getattr(self, "projection_value", None) is not None:
+            info_text += f"Projection: {self.projection_value} ({self.projection_units})"
+        info_text += f" | Ref Points: {len(self.ref_points)} | BBox Points: {len(self.bounding_box_points)}"
+        self.info_label.config(text=info_text)
+
+    # -------------------------
+    # Action delegation
+    # -------------------------
+    def open_file(self):
+        self.actions.open_file()
+
+    def zoom_full_extent(self):
+        self.actions.zoom_full_extent()
+
+    def zoom_1_1(self):
+        self.actions.zoom_1_1()
+
+    def zoom_in(self):
+        self.actions.zoom_in()
+
+    def zoom_out(self):
+        self.actions.zoom_out()
+
+    def set_scale(self):
+        self.actions.set_scale()
+
+    def set_projection(self):
+        self.actions.set_projection()
+
+    def _on_left_click(self, event):
+        return self.actions.on_left_click(event)
+
+    def define_reference_point(self):
+        self.actions.define_reference_point()
+
+    def add_reference_point(self, event):
+        return self.actions.add_reference_point(event)
+
+    def define_bounding_box(self):
+        self.actions.define_bounding_box()
+
+    def add_bounding_box_point(self, event):
+        return self.actions.add_bounding_box_point(event)
+
+    def save_georef_info(self):
+        self.actions.save_georef_info()
+
+
+def main():
+    app = GeoRefApp()
+    app.mainloop()
+
+
+if __name__ == "__main__":
+    main()
