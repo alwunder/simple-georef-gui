@@ -61,12 +61,23 @@ class GeoRefActions:
                     page = pdf_doc[0]
                     zoom_matrix = fitz.Matrix(2.0, 2.0)
                     pix = page.get_pixmap(matrix=zoom_matrix, alpha=True)
-                image_mode = "RGBA" if pix.alpha else "RGB"
+                if pix.n == 1:
+                    image_mode = "L"
+                elif pix.n == 2:
+                    image_mode = "LA"
+                elif pix.n == 3:
+                    image_mode = "RGB"
+                elif pix.n == 4:
+                    image_mode = "RGBA" if pix.alpha else "CMYK"
+                else:
+                    raise ValueError(f"Unsupported PDF color components: {pix.n}")
                 pil_image = Image.frombytes(
                     image_mode,
                     (pix.width, pix.height),
                     pix.samples
                 )
+                if image_mode == "CMYK":
+                    pil_image = pil_image.convert("RGB")
                 with tempfile.NamedTemporaryFile(suffix=".png", delete=False) as tmp:
                     pil_image.save(tmp, format="PNG")
                     new_temp_image = tmp.name
