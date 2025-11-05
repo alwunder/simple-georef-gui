@@ -205,7 +205,8 @@ cython_debug/
 marimo/_static/
 marimo/_lsp/
 __marimo__/
-/snippets/trash/
+/snippets/old_files/
 /snippets/json/
 /snippets/world_files/
 /snippets/gcps/
+/chatgpt_logs/
