@@ -55,7 +55,9 @@ def epsg_pyproj(crs_id):
 # AutoScrollbar
 # ---------------------------
 class AutoScrollbar(ttk.Scrollbar):
-    """A scrollbar that hides itself if it's not needed. Works only for grid geometry."""
+    """Adapted from code by foobar167: manual_image_annotation1/polygon/gui_autoscrollbar.py
+
+    A scrollbar that hides itself if it's not needed. Works only for grid geometry."""
 
     def set(self, lo, hi):
         if float(lo) <= 0.0 and float(hi) >= 1.0:
@@ -75,7 +77,8 @@ class AutoScrollbar(ttk.Scrollbar):
 # ZoomPanCanvas (adapted from CanvasImage)
 # ---------------------------
 class ZoomPanCanvas(ttk.Frame):
-    """
+    """Adapted from code by foobar167: manual_image_annotation1/polygon/gui_canvas.py
+
     Reusable zoom/pan canvas adapted from CanvasImage script.
     Usage:
         z = ZoomPanCanvas(parent, path)

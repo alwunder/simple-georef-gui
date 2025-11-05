@@ -30,11 +30,11 @@ class Inputs:
     #use_ls=False
     #gcp_csv=None
     use_ls=True
-    gcp_csv="gcps/gcps.csv"
+    gcp_csv="gcps/gcps2.csv"
 
     # outputs
-    worldfile_basename="world_files/my_scan_ls"                # -> my_scan.wld
-    corners_geojson_path="json/my_scan_corners_ls.geojson"
+    worldfile_basename="world_files/my_scan_ls2"                # -> my_scan.wld
+    corners_geojson_path="json/my_scan_corners_ls2.geojson"
 
 def az_unit_vectors(i0,j0,i1,j1, az_type):
     dx, dy = i1-i0, j1-j0
