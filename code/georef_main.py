@@ -21,7 +21,7 @@ from . import georef_actions, georef_menus
 class GeoRefApp(tk.Tk):
     def __init__(self):
         super().__init__()
-        self.title("Georeference Application")
+        self.title("SimpleGeorefGUI")
         self.geometry("1024x768")
         self.option_add('*tearOff', False)
 
