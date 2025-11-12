@@ -47,6 +47,9 @@ class GeoRefApp(tk.Tk):
         self.status_label = None
         self.toolbar = None
         self.toolbar_buttons = {}
+        self.center_crosshair_var = tk.BooleanVar(value=False)
+        # Crosshair leg length in display pixels; adjust to taste when experimenting.
+        self.center_crosshair_leg_length = 80
 
         self.actions = georef_actions.GeoRefActions(self)
 
@@ -59,6 +62,13 @@ class GeoRefApp(tk.Tk):
 
     def create_menus(self):
         self.menubar = georef_menus.create_menubar(self, self.actions.callbacks)
+        if hasattr(self.menubar, "view_menu"):
+            self.menubar.view_menu.add_separator()
+            self.menubar.view_menu.add_checkbutton(
+                label="Show Image Center Crosshair",
+                variable=self.center_crosshair_var,
+                command=self.actions.toggle_center_crosshair,
+            )
 
     def create_widgets(self):
         # Main frame to host the ZoomPanCanvas and toolbar

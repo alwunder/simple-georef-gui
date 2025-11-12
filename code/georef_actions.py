@@ -35,6 +35,7 @@ class GeoRefActions:
             "set_scale": self.set_scale,
             "set_projection": self.set_projection,
             "save_georef_info": self.save_georef_info,
+            "toggle_center_crosshair": self.toggle_center_crosshair,
             "exit": controller.quit,
         }
 
@@ -110,6 +111,8 @@ class GeoRefActions:
             controller.generate_thumbnail(filename)
             zoom_widget.set_left_click_handler(self.on_left_click)
             zoom_widget.set_status_label(controller.status_label)
+            zoom_widget.set_crosshair_leg_length(controller.center_crosshair_leg_length)
+            zoom_widget.set_crosshair_enabled(controller.center_crosshair_var.get())
             controller.status_label.config(text="Ready")
             controller.update_info_label()
             controller.after(100, self.zoom_full_extent)
@@ -188,6 +191,13 @@ class GeoRefActions:
         if controller.zoom_widget:
             controller.zoom_widget.zoom_at_canvas_center(0.9)
             controller.zoom_widget._update_status_label()
+
+    def toggle_center_crosshair(self):
+        controller = self.controller
+        if not controller.zoom_widget:
+            return
+        controller.zoom_widget.set_crosshair_leg_length(controller.center_crosshair_leg_length)
+        controller.zoom_widget.set_crosshair_enabled(controller.center_crosshair_var.get())
 
     def set_scale(self):
         controller = self.controller

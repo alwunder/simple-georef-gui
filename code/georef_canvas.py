@@ -7,6 +7,9 @@ from tkinter import messagebox, ttk
 from PIL import Image, ImageTk
 
 
+DEFAULT_CROSSHAIR_LEG_LENGTH = 80  # display pixels for each arm extending from the center
+
+
 class AutoScrollbar(ttk.Scrollbar):
     """Adapted from code by foobar167: manual_image_annotation1/polygon/gui_autoscrollbar.py
 
@@ -47,6 +50,11 @@ class ZoomPanCanvas(ttk.Frame):
         self.min_imscale = None
         self.max_imscale = 10.0
         self.path = path
+        self.crosshair_enabled = False
+        self.crosshair_leg_length = DEFAULT_CROSSHAIR_LEG_LENGTH
+        self.crosshair_color = '#ff4444'
+        self.crosshair_line_width = 1
+        self._crosshair_items = ()
         # CONFIG
         self.__delta = 1.3
         self.__filter = Image.LANCZOS
@@ -176,6 +184,7 @@ class ZoomPanCanvas(ttk.Frame):
         self.__imframe.grid(sticky='nswe')
 
     def destroy(self):
+        self._delete_crosshair()
         try:
             self.__image.close()
         except Exception:
@@ -403,13 +412,20 @@ class ZoomPanCanvas(ttk.Frame):
         zoom_percent = round(self.imscale * 100, 1) if hasattr(self, "imscale") else 100.0
         viewport = self.get_viewport_image_bounds()
         if viewport:
-            img_x0, img_y0, _, _ = viewport
-            img_x0 = int(round(img_x0))
-            img_y0 = int(round(img_y0))
+            img_x0, img_y0, img_x1, img_y1 = viewport
+            img_center_x = int(round((img_x0 + img_x1) / 2.0))
+            img_center_y = int(round((img_y0 + img_y1) / 2.0))
         else:
-            img_x0 = img_y0 = 0
-        msg = (f"Zoom: {zoom_percent:.1f}% | Origin (img px): "
-               f"({img_x0}, {img_y0}) | Viewport: {int(self.canvas.winfo_width())}×{int(self.canvas.winfo_height())}")
+            img_center_x = img_center_y = 0
+        img_w = int(getattr(self, "imwidth", 0))
+        img_h = int(getattr(self, "imheight", 0))
+        viewport_w = int(self.canvas.winfo_width())
+        viewport_h = int(self.canvas.winfo_height())
+        msg = (
+            f"Zoom: {zoom_percent:.1f}% | Image: {img_w}×{img_h}"
+            f" | Viewport: {viewport_w}×{viewport_h} | Center (img px): "
+            f"({img_center_x}, {img_center_y})"
+        )
         if self.status_label:
             try:
                 self.status_label.config(text=msg)
@@ -420,6 +436,7 @@ class ZoomPanCanvas(ttk.Frame):
                 self.app_ref.update_thumbnail_viewport()
             except Exception:
                 pass
+        self._refresh_crosshair()
 
     def get_viewport_image_bounds(self):
         if not hasattr(self, "container"):
@@ -467,6 +484,136 @@ class ZoomPanCanvas(ttk.Frame):
         cx = box[0] + img_x * disp_width / self.imwidth
         cy = box[1] + img_y * disp_height / self.imheight
         return cx, cy
+
+    def _delete_crosshair(self):
+        if not getattr(self, "canvas", None):
+            self._crosshair_items = ()
+            return
+        for item in self._crosshair_items:
+            try:
+                self.canvas.delete(item)
+            except Exception:
+                pass
+        self._crosshair_items = ()
+
+    def _refresh_crosshair(self):
+        if not getattr(self, "canvas", None):
+            return
+        if not self.crosshair_enabled:
+            self._delete_crosshair()
+            return
+        if not hasattr(self, "container"):
+            self._delete_crosshair()
+            return
+        if getattr(self, "imwidth", 0) <= 0 or getattr(self, "imheight", 0) <= 0:
+            self._delete_crosshair()
+            return
+        leg_display = max(0.0, float(getattr(self, "crosshair_leg_length", 0)))
+        if leg_display <= 0:
+            self._delete_crosshair()
+            return
+        box = self.canvas.coords(self.container)
+        if not box:
+            self._delete_crosshair()
+            return
+
+        disp_w = box[2] - box[0]
+        disp_h = box[3] - box[1]
+        if disp_w <= 0 or disp_h <= 0:
+            self._delete_crosshair()
+            return
+
+        viewport = self.get_viewport_image_bounds()
+        if not viewport:
+            self._delete_crosshair()
+            return
+
+        img_x0, img_y0, img_x1, img_y1 = viewport
+        center_x = (img_x0 + img_x1) / 2.0
+        center_y = (img_y0 + img_y1) / 2.0
+
+        center_x = max(0.0, min(self.imwidth - 1, center_x))
+        center_y = max(0.0, min(self.imheight - 1, center_y))
+
+        scale_x = disp_w / float(self.imwidth)
+        scale_y = disp_h / float(self.imheight)
+        if scale_x <= 0 or scale_y <= 0:
+            self._delete_crosshair()
+            return
+
+        leg_img_x = leg_display / scale_x
+        leg_img_y = leg_display / scale_y
+
+        left_img = max(0.0, center_x - leg_img_x)
+        right_img = min(self.imwidth - 1, center_x + leg_img_x)
+        top_img = max(0.0, center_y - leg_img_y)
+        bottom_img = min(self.imheight - 1, center_y + leg_img_y)
+
+        left_canvas = self.image_to_canvas_coords(left_img, center_y)
+        right_canvas = self.image_to_canvas_coords(right_img, center_y)
+        top_canvas = self.image_to_canvas_coords(center_x, top_img)
+        bottom_canvas = self.image_to_canvas_coords(center_x, bottom_img)
+
+        horizontal_coords = (*left_canvas, *right_canvas)
+        vertical_coords = (*top_canvas, *bottom_canvas)
+
+        if (
+            len(self._crosshair_items) == 2
+            and all(self.canvas.type(item) == 'line' for item in self._crosshair_items)
+        ):
+            try:
+                self.canvas.coords(self._crosshair_items[0], *horizontal_coords)
+                self.canvas.coords(self._crosshair_items[1], *vertical_coords)
+            except Exception:
+                self._delete_crosshair()
+                self._create_crosshair(horizontal_coords, vertical_coords)
+                return
+        else:
+            self._delete_crosshair()
+            self._create_crosshair(horizontal_coords, vertical_coords)
+            return
+
+        for item in self._crosshair_items:
+            try:
+                self.canvas.itemconfigure(
+                    item,
+                    fill=self.crosshair_color,
+                    width=self.crosshair_line_width,
+                )
+            except Exception:
+                pass
+        self.canvas.tag_raise('crosshair')
+
+    def _create_crosshair(self, horizontal_coords, vertical_coords):
+        try:
+            h_line = self.canvas.create_line(
+                *horizontal_coords,
+                fill=self.crosshair_color,
+                width=self.crosshair_line_width,
+                tags=('crosshair',),
+            )
+            v_line = self.canvas.create_line(
+                *vertical_coords,
+                fill=self.crosshair_color,
+                width=self.crosshair_line_width,
+                tags=('crosshair',),
+            )
+            self._crosshair_items = (h_line, v_line)
+            self.canvas.tag_raise('crosshair')
+        except Exception:
+            self._crosshair_items = ()
+
+    def set_crosshair_enabled(self, enabled):
+        self.crosshair_enabled = bool(enabled)
+        self._refresh_crosshair()
+
+    def set_crosshair_leg_length(self, length):
+        try:
+            numeric_length = float(length)
+        except (TypeError, ValueError):
+            return
+        self.crosshair_leg_length = max(0.0, numeric_length)
+        self._refresh_crosshair()
 
     # --- Programmatic zoom used by menu Zoom In/Out ---
     def zoom_at_canvas_center(self, factor):
