@@ -1,7 +1,7 @@
 """Menu and toolbar builders for the Simple Georef GUI."""
-
 import tkinter as tk
 from tkinter import ttk
+from PIL import Image, ImageTk
 
 
 def create_menubar(root, callbacks):
@@ -45,21 +45,24 @@ def create_toolbar(parent, callbacks):
     buttons = {}
 
     button_specs = [
-        ("Open", callbacks["open_file"]),
-        ("Full Extent", callbacks["zoom_full_extent"]),
-        ("Zoom 1:1", callbacks["zoom_1_1"]),
-        ("Zoom +", callbacks["zoom_in"]),
-        ("Zoom -", callbacks["zoom_out"]),
-        ("Add Ref", callbacks["define_reference_point"]),
-        ("BBox", callbacks["define_bounding_box"]),
-        ("Set Scale", callbacks["set_scale"]),
-        ("Set CRS", callbacks["set_projection"]),
-        ("Save", callbacks["save_georef_info"]),
+        ("Open Image", callbacks["open_file"], "code/assets/FolderOpen_e838.png"),
+        ("Full Extent", callbacks["zoom_full_extent"], "code/assets/FitPage_e9a6.png"),
+        ("Zoom 1:1", callbacks["zoom_1_1"], "code/assets/Zoom1-1_e71e.png"),
+        ("Zoom +", callbacks["zoom_in"], "code/assets/ZoomIn_e8a3.png"),
+        ("Zoom -", callbacks["zoom_out"], "code/assets/ZoomOut_e71f.png"),
+        ("Add Ref Point", callbacks["define_reference_point"], "code/assets/ClicktoDo_eb1d.png"),
+        ("Draw Bounding Box", callbacks["define_bounding_box"], "code/assets/RectangularClipping_f407.png"),
+        ("Set Scale", callbacks["set_scale"], "code/assets/Unit_ecc6.png"),
+        ("Set CRS", callbacks["set_projection"], "code/assets/TiltUp_e809.png"),
+        ("Save Georef Info", callbacks["save_georef_info"], "code/assets/SaveAs_e792.png"),
     ]
 
-    for idx, (text, command) in enumerate(button_specs):
-        btn = ttk.Button(toolbar, text=text, command=command)
-        btn.grid(row=0, column=idx, padx=3, pady=2)
+    for idx, (text, command, image) in enumerate(button_specs):
+        button_image = Image.open(image).resize((32, 32))
+        button_photo = ImageTk.PhotoImage(button_image)
+        btn = ttk.Button(toolbar, text="", command=command, image=button_photo, padding=0)
+        btn.image = button_photo
+        btn.grid(row=0, column=idx, padx=1, pady=1)
         buttons[text] = btn
 
     return toolbar, buttons
