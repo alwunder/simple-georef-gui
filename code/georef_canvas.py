@@ -517,8 +517,18 @@ class ZoomPanCanvas(ttk.Frame):
             self._delete_crosshair()
             return
 
-        center_x = (self.imwidth - 1) / 2.0
-        center_y = (self.imheight - 1) / 2.0
+        viewport = self.get_viewport_image_bounds()
+        if not viewport:
+            self._delete_crosshair()
+            return
+
+        img_x0, img_y0, img_x1, img_y1 = viewport
+        center_x = (img_x0 + img_x1) / 2.0
+        center_y = (img_y0 + img_y1) / 2.0
+
+        center_x = max(0.0, min(self.imwidth - 1, center_x))
+        center_y = max(0.0, min(self.imheight - 1, center_y))
+
         left_img = max(0.0, center_x - leg)
         right_img = min(self.imwidth - 1, center_x + leg)
         top_img = max(0.0, center_y - leg)
