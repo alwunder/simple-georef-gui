@@ -422,9 +422,9 @@ class ZoomPanCanvas(ttk.Frame):
         viewport_w = int(self.canvas.winfo_width())
         viewport_h = int(self.canvas.winfo_height())
         msg = (
-            f"Zoom: {zoom_percent:.1f}% | Center (img px): "
-            f"({img_center_x}, {img_center_y}) | Viewport: {viewport_w}×{viewport_h}"
-            f" | Image: {img_w}×{img_h}"
+            f"Zoom: {zoom_percent:.1f}% | Image: {img_w}×{img_h}"
+            f" | Viewport: {viewport_w}×{viewport_h} | Center (img px): "
+            f"({img_center_x}, {img_center_y})"
         )
         if self.status_label:
             try:
