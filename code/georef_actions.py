@@ -1,12 +1,18 @@
 """Action callbacks for the Simple Georef GUI."""
 
+import importlib
 import math
 import os
-import subprocess
+import tempfile
 from tkinter import filedialog, messagebox, simpledialog
+
+from PIL import Image
 
 from .georef_canvas import ZoomPanCanvas
 from .georef_crs import epsg_pyproj
+
+_fitz_spec = importlib.util.find_spec("fitz")
+fitz = importlib.import_module("fitz") if _fitz_spec else None
 
 
 class GeoRefActions:
@@ -39,14 +45,54 @@ class GeoRefActions:
         if not filename:
             return
         ext = os.path.splitext(filename)[1].lower()
+        prev_temp_image = getattr(controller, "_temp_pdf_image", None)
+        new_temp_image = None
         if ext == ".pdf":
-            tmp_file = "temp_converted.png"
+            if fitz is None:
+                messagebox.showerror(
+                    "Error",
+                    "PDF support requires the PyMuPDF (fitz) library."
+                )
+                return
             try:
-                subprocess.check_call(["convert", filename, tmp_file])
-                filename = tmp_file
+                with fitz.open(filename) as pdf_doc:
+                    if pdf_doc.page_count == 0:
+                        raise ValueError("PDF has no pages")
+                    page = pdf_doc[0]
+                    zoom_matrix = fitz.Matrix(2.0, 2.0)
+                    pix = page.get_pixmap(matrix=zoom_matrix, alpha=True)
+                if pix.n == 1:
+                    image_mode = "L"
+                elif pix.n == 2:
+                    image_mode = "LA"
+                elif pix.n == 3:
+                    image_mode = "RGB"
+                elif pix.n == 4:
+                    image_mode = "RGBA" if pix.alpha else "CMYK"
+                else:
+                    raise ValueError(f"Unsupported PDF color components: {pix.n}")
+                pil_image = Image.frombytes(
+                    image_mode,
+                    (pix.width, pix.height),
+                    pix.samples
+                )
+                if image_mode == "CMYK":
+                    pil_image = pil_image.convert("RGB")
+                with tempfile.NamedTemporaryFile(suffix=".png", delete=False) as tmp:
+                    pil_image.save(tmp, format="PNG")
+                    new_temp_image = tmp.name
+                pil_image.close()
+                filename = new_temp_image
             except Exception as exc:
+                if new_temp_image and os.path.exists(new_temp_image):
+                    try:
+                        os.remove(new_temp_image)
+                    except OSError:
+                        pass
                 messagebox.showerror("Error", f"PDF conversion failed:\r\n{exc}")
                 return
+        else:
+            new_temp_image = None
 
         if controller.zoom_widget:
             try:
@@ -67,7 +113,18 @@ class GeoRefActions:
             controller.status_label.config(text="Ready")
             controller.update_info_label()
             controller.after(100, self.zoom_full_extent)
+            controller._temp_pdf_image = new_temp_image
+            if prev_temp_image and prev_temp_image != new_temp_image and os.path.exists(prev_temp_image):
+                try:
+                    os.remove(prev_temp_image)
+                except OSError:
+                    pass
         except Exception as exc:
+            if new_temp_image and os.path.exists(new_temp_image):
+                try:
+                    os.remove(new_temp_image)
+                except OSError:
+                    pass
             messagebox.showerror("Error", f"Cannot open image:\r\n{exc}")
             return
 
