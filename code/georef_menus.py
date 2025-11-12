@@ -32,6 +32,10 @@ def create_menubar(root, callbacks):
     menubar.add_cascade(label="Georeference", menu=georef_menu)
 
     root.config(menu=menubar)
+    # Expose commonly used menus so callers can append additional actions.
+    menubar.file_menu = file_menu
+    menubar.view_menu = view_menu
+    menubar.georef_menu = georef_menu
     return menubar
 
 
