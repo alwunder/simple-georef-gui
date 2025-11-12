@@ -7,7 +7,7 @@ from tkinter import messagebox, ttk
 from PIL import Image, ImageTk
 
 
-DEFAULT_CROSSHAIR_LEG_LENGTH = 80  # image pixels for each arm extending from the center
+DEFAULT_CROSSHAIR_LEG_LENGTH = 80  # display pixels for each arm extending from the center
 
 
 class AutoScrollbar(ttk.Scrollbar):
@@ -508,12 +508,18 @@ class ZoomPanCanvas(ttk.Frame):
         if getattr(self, "imwidth", 0) <= 0 or getattr(self, "imheight", 0) <= 0:
             self._delete_crosshair()
             return
-        leg = max(0.0, float(getattr(self, "crosshair_leg_length", 0)))
-        if leg <= 0:
+        leg_display = max(0.0, float(getattr(self, "crosshair_leg_length", 0)))
+        if leg_display <= 0:
             self._delete_crosshair()
             return
         box = self.canvas.coords(self.container)
         if not box:
+            self._delete_crosshair()
+            return
+
+        disp_w = box[2] - box[0]
+        disp_h = box[3] - box[1]
+        if disp_w <= 0 or disp_h <= 0:
             self._delete_crosshair()
             return
 
@@ -529,10 +535,19 @@ class ZoomPanCanvas(ttk.Frame):
         center_x = max(0.0, min(self.imwidth - 1, center_x))
         center_y = max(0.0, min(self.imheight - 1, center_y))
 
-        left_img = max(0.0, center_x - leg)
-        right_img = min(self.imwidth - 1, center_x + leg)
-        top_img = max(0.0, center_y - leg)
-        bottom_img = min(self.imheight - 1, center_y + leg)
+        scale_x = disp_w / float(self.imwidth)
+        scale_y = disp_h / float(self.imheight)
+        if scale_x <= 0 or scale_y <= 0:
+            self._delete_crosshair()
+            return
+
+        leg_img_x = leg_display / scale_x
+        leg_img_y = leg_display / scale_y
+
+        left_img = max(0.0, center_x - leg_img_x)
+        right_img = min(self.imwidth - 1, center_x + leg_img_x)
+        top_img = max(0.0, center_y - leg_img_y)
+        bottom_img = min(self.imheight - 1, center_y + leg_img_y)
 
         left_canvas = self.image_to_canvas_coords(left_img, center_y)
         right_canvas = self.image_to_canvas_coords(right_img, center_y)

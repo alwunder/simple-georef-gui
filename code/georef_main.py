@@ -48,7 +48,7 @@ class GeoRefApp(tk.Tk):
         self.toolbar = None
         self.toolbar_buttons = {}
         self.center_crosshair_var = tk.BooleanVar(value=False)
-        # Crosshair leg length in image pixels; adjust to taste when experimenting.
+        # Crosshair leg length in display pixels; adjust to taste when experimenting.
         self.center_crosshair_leg_length = 80
 
         self.actions = georef_actions.GeoRefActions(self)
