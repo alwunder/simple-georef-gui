@@ -4,6 +4,7 @@ import importlib
 import math
 import os
 import tempfile
+import threading
 from tkinter import filedialog, messagebox, simpledialog
 
 from PIL import Image
@@ -20,6 +21,7 @@ class GeoRefActions:
 
     def __init__(self, controller):
         self.controller = controller
+        self._open_file_active = False
 
     @property
     def callbacks(self):
@@ -41,65 +43,97 @@ class GeoRefActions:
 
     def open_file(self):
         controller = self.controller
+        if self._open_file_active:
+            return
         filetypes = [("Image files", "*.tif *.tiff *.png *.jpg *.jpeg *.pdf")]
         file_path = filedialog.askopenfilename(title="Open file", filetypes=filetypes)
         if not file_path:
             return
-        progress_shown = False
+        self._open_file_active = True
+        controller.show_progress("Loading image...")
+        prev_temp_image = getattr(controller, "_temp_pdf_image", None)
+
+        def worker():
+            try:
+                result = self._load_image_source(file_path)
+                result["prev_temp_image"] = prev_temp_image
+                controller.after(0, lambda: self._apply_loaded_image(result))
+            except Exception as exc:
+                error_result = {
+                    "error": exc,
+                    "new_temp_image": None,
+                    "prev_temp_image": prev_temp_image,
+                }
+                controller.after(0, lambda: self._apply_loaded_image(error_result))
+
+        threading.Thread(target=worker, daemon=True).start()
+
+    def _load_image_source(self, file_path):
+        display_name = os.path.basename(file_path) or file_path
+        filename = file_path
+        ext = os.path.splitext(file_path)[1].lower()
+        new_temp_image = None
+        if ext == ".pdf":
+            if fitz is None:
+                raise RuntimeError("PDF support requires the PyMuPDF (fitz) library.")
+            new_temp_image = self._convert_pdf_to_png(file_path)
+            filename = new_temp_image
+        return {
+            "display_name": display_name,
+            "filename": filename,
+            "new_temp_image": new_temp_image,
+        }
+
+    def _convert_pdf_to_png(self, file_path):
+        with fitz.open(file_path) as pdf_doc:
+            if pdf_doc.page_count == 0:
+                raise ValueError("PDF has no pages")
+            page = pdf_doc[0]
+            zoom_matrix = fitz.Matrix(2.0, 2.0)
+            pix = page.get_pixmap(matrix=zoom_matrix, alpha=True)
+        if pix.n == 1:
+            image_mode = "L"
+        elif pix.n == 2:
+            image_mode = "LA"
+        elif pix.n == 3:
+            image_mode = "RGB"
+        elif pix.n == 4:
+            image_mode = "RGBA" if pix.alpha else "CMYK"
+        else:
+            raise ValueError(f"Unsupported PDF color components: {pix.n}")
+        pil_image = Image.frombytes(
+            image_mode,
+            (pix.width, pix.height),
+            pix.samples
+        )
+        if image_mode == "CMYK":
+            pil_image = pil_image.convert("RGB")
         try:
-            controller.show_progress("Loading image...")
-            progress_shown = True
-            display_name = os.path.basename(file_path) or file_path
-            filename = file_path
-            ext = os.path.splitext(file_path)[1].lower()
-            prev_temp_image = getattr(controller, "_temp_pdf_image", None)
-            new_temp_image = None
-            if ext == ".pdf":
-                if fitz is None:
-                    messagebox.showerror(
-                        "Error",
-                        "PDF support requires the PyMuPDF (fitz) library."
-                    )
-                    return
-                try:
-                    with fitz.open(file_path) as pdf_doc:
-                        if pdf_doc.page_count == 0:
-                            raise ValueError("PDF has no pages")
-                        page = pdf_doc[0]
-                        zoom_matrix = fitz.Matrix(2.0, 2.0)
-                        pix = page.get_pixmap(matrix=zoom_matrix, alpha=True)
-                    if pix.n == 1:
-                        image_mode = "L"
-                    elif pix.n == 2:
-                        image_mode = "LA"
-                    elif pix.n == 3:
-                        image_mode = "RGB"
-                    elif pix.n == 4:
-                        image_mode = "RGBA" if pix.alpha else "CMYK"
-                    else:
-                        raise ValueError(f"Unsupported PDF color components: {pix.n}")
-                    pil_image = Image.frombytes(
-                        image_mode,
-                        (pix.width, pix.height),
-                        pix.samples
-                    )
-                    if image_mode == "CMYK":
-                        pil_image = pil_image.convert("RGB")
-                    with tempfile.NamedTemporaryFile(suffix=".png", delete=False) as tmp:
-                        pil_image.save(tmp, format="PNG")
-                        new_temp_image = tmp.name
-                    pil_image.close()
-                    filename = new_temp_image
-                except Exception as exc:
-                    if new_temp_image and os.path.exists(new_temp_image):
-                        try:
-                            os.remove(new_temp_image)
-                        except OSError:
-                            pass
-                    messagebox.showerror("Error", f"PDF conversion failed:\r\n{exc}")
-                    return
-            else:
-                new_temp_image = None
+            with tempfile.NamedTemporaryFile(suffix=".png", delete=False) as tmp:
+                pil_image.save(tmp, format="PNG")
+                temp_filename = tmp.name
+        finally:
+            pil_image.close()
+        return temp_filename
+
+    def _apply_loaded_image(self, result):
+        controller = self.controller
+        try:
+            error = result.get("error")
+            new_temp_image = result.get("new_temp_image")
+            prev_temp_image = result.get("prev_temp_image")
+            if error:
+                if new_temp_image:
+                    self._safe_remove(new_temp_image)
+                error_message = str(error) if str(error) else repr(error)
+                if isinstance(error, RuntimeError):
+                    messagebox.showerror("Error", error_message)
+                else:
+                    messagebox.showerror("Error", f"Cannot open image:\r\n{error_message}")
+                return
+
+            filename = result["filename"]
+            display_name = result["display_name"]
 
             if controller.zoom_widget:
                 try:
@@ -125,22 +159,23 @@ class GeoRefActions:
                 controller.update_info_label()
                 controller.after(100, self.zoom_full_extent)
                 controller._temp_pdf_image = new_temp_image
-                if prev_temp_image and prev_temp_image != new_temp_image and os.path.exists(prev_temp_image):
-                    try:
-                        os.remove(prev_temp_image)
-                    except OSError:
-                        pass
+                if prev_temp_image and prev_temp_image != new_temp_image:
+                    self._safe_remove(prev_temp_image)
             except Exception as exc:
-                if new_temp_image and os.path.exists(new_temp_image):
-                    try:
-                        os.remove(new_temp_image)
-                    except OSError:
-                        pass
+                if new_temp_image:
+                    self._safe_remove(new_temp_image)
                 messagebox.showerror("Error", f"Cannot open image:\r\n{exc}")
-                return
         finally:
-            if progress_shown:
-                controller.hide_progress()
+            controller.hide_progress()
+            self._open_file_active = False
+
+    @staticmethod
+    def _safe_remove(path):
+        if path and os.path.exists(path):
+            try:
+                os.remove(path)
+            except OSError:
+                pass
 
     def zoom_full_extent(self):
         controller = self.controller
