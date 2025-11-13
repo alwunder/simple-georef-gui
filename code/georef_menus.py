@@ -1,6 +1,5 @@
 """Menu and toolbar builders for the Simple Georef GUI."""
 import tkinter as tk
-import tkinter as tk
 from tkinter import ttk
 from PIL import Image, ImageTk
 
@@ -87,7 +86,7 @@ def create_menubar(root, callbacks):
 
 
 def create_toolbar(parent, callbacks):
-    """Create a toolbar frame populated with common georeferencing actions."""
+    """Create a toolbar frame populated with menu actions."""
     toolbar = ttk.Frame(parent)
     buttons = {}
 
@@ -138,7 +137,7 @@ def create_toolbar(parent, callbacks):
             "Set Scale",
             callbacks["set_scale"],
             "code/assets/Unit_ecc6.png",
-            "Enter the drawing scale",
+            "Specify the map scale",
         ),
         (
             "Set CRS",
@@ -150,7 +149,7 @@ def create_toolbar(parent, callbacks):
             "Save Georef Info",
             callbacks["save_georef_info"],
             "code/assets/SaveAs_e792.png",
-            "Save all georeferencing information",
+            "Save georeferencing information",
         ),
     ]
 
