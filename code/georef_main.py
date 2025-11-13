@@ -25,6 +25,7 @@ class GeoRefApp(tk.Tk):
         self.base_title = "SimpleGeorefGUI"
         self.current_image_display_name = None
         self.update_window_title()
+        self.iconbitmap("code/assets/Globe2_f49a.ico")
         self.geometry("1024x768")
         self.option_add('*tearOff', False)
 
@@ -62,6 +63,13 @@ class GeoRefApp(tk.Tk):
         # UI
         self.create_menus()
         self.create_widgets()
+
+        s = ttk.Style()
+        #print(s.theme_names())  # Prints list of available themes
+        # Choices are 'winnative', 'clam', 'alt', 'default', 'classic', 'vista', 'xpnative' (vista is default)
+        #s.theme_use("vista")
+        print(f"Current ttk.Style() theme: {s.theme_use()}")
+
 
     def update_window_title(self):
         if self.current_image_display_name:

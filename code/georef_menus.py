@@ -6,7 +6,8 @@ from PIL import Image, ImageTk
 
 
 class ToolTip:
-    """Simple tooltip widget modeled after the provided example."""
+    """Simple tooltip widget modeled after the provided example from
+    https://stackoverflow.com/questions/20399243/display-message-when-hovering-over-something-with-mouse-cursor-in-python."""
 
     def __init__(self, widget, text):
         self.widget = widget
