@@ -142,8 +142,22 @@ class GeoRefActions:
                     pass
                 controller.zoom_widget = None
 
+            progress_pump = None
+            if getattr(controller, "progress_dialog", None):
+                def _pump():
+                    try:
+                        controller.progress_dialog.update()
+                    except Exception:
+                        pass
+
+                progress_pump = _pump
+
             try:
-                zoom_widget = ZoomPanCanvas(controller.main_frame, filename)
+                zoom_widget = ZoomPanCanvas(
+                    controller.main_frame,
+                    filename,
+                    progress_callback=progress_pump,
+                )
                 controller.zoom_widget = zoom_widget
                 zoom_widget.app_ref = controller
                 zoom_widget.grid(row=1, column=0, sticky="nsew")
