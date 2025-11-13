@@ -1,7 +1,53 @@
 """Menu and toolbar builders for the Simple Georef GUI."""
 import tkinter as tk
+import tkinter as tk
 from tkinter import ttk
 from PIL import Image, ImageTk
+
+
+class ToolTip:
+    """Simple tooltip widget modeled after the provided example."""
+
+    def __init__(self, widget, text):
+        self.widget = widget
+        self.text = text
+        self.tooltip_window = None
+        widget.bind('<Enter>', self._on_enter)
+        widget.bind('<Leave>', self._on_leave)
+
+    def _on_enter(self, event):
+        self.show_tooltip(event)
+
+    def _on_leave(self, _event):
+        self.hide_tooltip()
+
+    def show_tooltip(self, event=None):
+        if self.tooltip_window is not None:
+            return
+        self.tooltip_window = tip_window = tk.Toplevel(self.widget)
+        tip_window.wm_overrideredirect(1)
+        if event is not None:
+            x_position = event.x_root + 10
+            y_position = event.y_root + 10
+        else:
+            x_position = self.widget.winfo_rootx() + 10
+            y_position = self.widget.winfo_rooty() + 10
+        tip_window.wm_geometry("+{}+{}".format(x_position, y_position))
+        label = tk.Label(
+            tip_window,
+            text=self.text,
+            background="#ffffe0",
+            relief='solid',
+            borderwidth=1,
+        )
+        label.pack()
+
+    def hide_tooltip(self):
+        tip_window = self.tooltip_window
+        if tip_window is None:
+            return
+        tip_window.destroy()
+        self.tooltip_window = None
 
 
 def create_menubar(root, callbacks):
@@ -45,24 +91,75 @@ def create_toolbar(parent, callbacks):
     buttons = {}
 
     button_specs = [
-        ("Open Image", callbacks["open_file"], "code/assets/FolderOpen_e838.png"),
-        ("Full Extent", callbacks["zoom_full_extent"], "code/assets/FitPage_e9a6.png"),
-        ("Zoom 1:1", callbacks["zoom_1_1"], "code/assets/Zoom1-1_e71e.png"),
-        ("Zoom +", callbacks["zoom_in"], "code/assets/ZoomIn_e8a3.png"),
-        ("Zoom -", callbacks["zoom_out"], "code/assets/ZoomOut_e71f.png"),
-        ("Add Ref Point", callbacks["define_reference_point"], "code/assets/ClicktoDo_eb1d.png"),
-        ("Draw Bounding Box", callbacks["define_bounding_box"], "code/assets/RectangularClipping_f407.png"),
-        ("Set Scale", callbacks["set_scale"], "code/assets/Unit_ecc6.png"),
-        ("Set CRS", callbacks["set_projection"], "code/assets/TiltUp_e809.png"),
-        ("Save Georef Info", callbacks["save_georef_info"], "code/assets/SaveAs_e792.png"),
+        (
+            "Open Image",
+            callbacks["open_file"],
+            "code/assets/FolderOpen_e838.png",
+            "Open an image or PDF to start georeferencing",
+        ),
+        (
+            "Full Extent",
+            callbacks["zoom_full_extent"],
+            "code/assets/FitPage_e9a6.png",
+            "Zoom to show the entire image",
+        ),
+        (
+            "Zoom 1:1",
+            callbacks["zoom_1_1"],
+            "code/assets/Zoom1-1_e71e.png",
+            "Reset zoom to 1:1 based on view center",
+        ),
+        (
+            "Zoom +",
+            callbacks["zoom_in"],
+            "code/assets/ZoomIn_e8a3.png",
+            "Zoom in",
+        ),
+        (
+            "Zoom -",
+            callbacks["zoom_out"],
+            "code/assets/ZoomOut_e71f.png",
+            "Zoom out",
+        ),
+        (
+            "Add Ref Point",
+            callbacks["define_reference_point"],
+            "code/assets/ClicktoDo_eb1d.png",
+            "Add a reference point by clicking the image",
+        ),
+        (
+            "Draw Bounding Box",
+            callbacks["define_bounding_box"],
+            "code/assets/RectangularClipping_f407.png",
+            "Define the bounding box from three points",
+        ),
+        (
+            "Set Scale",
+            callbacks["set_scale"],
+            "code/assets/Unit_ecc6.png",
+            "Enter the drawing scale",
+        ),
+        (
+            "Set CRS",
+            callbacks["set_projection"],
+            "code/assets/TiltUp_e809.png",
+            "Specify the EPSG coordinate reference system",
+        ),
+        (
+            "Save Georef Info",
+            callbacks["save_georef_info"],
+            "code/assets/SaveAs_e792.png",
+            "Save all georeferencing information",
+        ),
     ]
 
-    for idx, (text, command, image) in enumerate(button_specs):
+    for idx, (text, command, image, tooltip_text) in enumerate(button_specs):
         button_image = Image.open(image).resize((32, 32))
         button_photo = ImageTk.PhotoImage(button_image)
         btn = ttk.Button(toolbar, text="", command=command, image=button_photo, padding=0)
         btn.image = button_photo
         btn.grid(row=0, column=idx, padx=1, pady=1)
         buttons[text] = btn
+        ToolTip(btn, tooltip_text)
 
     return toolbar, buttons
