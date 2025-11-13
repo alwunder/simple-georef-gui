@@ -42,10 +42,12 @@ class GeoRefActions:
     def open_file(self):
         controller = self.controller
         filetypes = [("Image files", "*.tif *.tiff *.png *.jpg *.jpeg *.pdf")]
-        filename = filedialog.askopenfilename(title="Open file", filetypes=filetypes)
-        if not filename:
+        file_path = filedialog.askopenfilename(title="Open file", filetypes=filetypes)
+        if not file_path:
             return
-        ext = os.path.splitext(filename)[1].lower()
+        display_name = os.path.basename(file_path) or file_path
+        filename = file_path
+        ext = os.path.splitext(file_path)[1].lower()
         prev_temp_image = getattr(controller, "_temp_pdf_image", None)
         new_temp_image = None
         if ext == ".pdf":
@@ -56,7 +58,7 @@ class GeoRefActions:
                 )
                 return
             try:
-                with fitz.open(filename) as pdf_doc:
+                with fitz.open(file_path) as pdf_doc:
                     if pdf_doc.page_count == 0:
                         raise ValueError("PDF has no pages")
                     page = pdf_doc[0]
@@ -108,6 +110,8 @@ class GeoRefActions:
             zoom_widget.app_ref = controller
             zoom_widget.grid(row=1, column=0, sticky="nsew")
             controller.current_image_path = filename
+            controller.current_image_display_name = display_name
+            controller.update_window_title()
             controller.generate_thumbnail(filename)
             zoom_widget.set_left_click_handler(self.on_left_click)
             zoom_widget.set_status_label(controller.status_label)
