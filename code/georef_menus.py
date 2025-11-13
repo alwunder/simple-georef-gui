@@ -15,20 +15,24 @@ class ToolTip:
         widget.bind('<Enter>', self._on_enter)
         widget.bind('<Leave>', self._on_leave)
 
-    def _on_enter(self, _event):
-        self.show_tooltip()
+    def _on_enter(self, event):
+        self.show_tooltip(event)
 
     def _on_leave(self, _event):
         self.hide_tooltip()
 
-    def show_tooltip(self):
+    def show_tooltip(self, event=None):
         if self.tooltip_window is not None:
             return
         self.tooltip_window = tip_window = tk.Toplevel(self.widget)
         tip_window.wm_overrideredirect(1)
-        tip_window.wm_geometry(
-            "+{}+{}".format(self.widget.winfo_rootx(), self.widget.winfo_rooty())
-        )
+        if event is not None:
+            x_position = event.x_root + 10
+            y_position = event.y_root + 10
+        else:
+            x_position = self.widget.winfo_rootx() + 10
+            y_position = self.widget.winfo_rooty() + 10
+        tip_window.wm_geometry("+{}+{}".format(x_position, y_position))
         label = tk.Label(
             tip_window,
             text=self.text,
