@@ -9,6 +9,7 @@ merged_georef_with_zoompan.py — v1.03-baseline-stable
 - Status label shows Zoom and Origin (image px, top-left of view)
 """
 
+import os
 import tkinter as tk
 from tkinter import ttk
 from PIL import Image, ImageTk
@@ -21,7 +22,9 @@ from . import georef_actions, georef_menus
 class GeoRefApp(tk.Tk):
     def __init__(self):
         super().__init__()
-        self.title("SimpleGeorefGUI")
+        self.base_title = "SimpleGeorefGUI"
+        self.current_image_display_name = None
+        self.update_window_title()
         self.geometry("1024x768")
         self.option_add('*tearOff', False)
 
@@ -59,6 +62,12 @@ class GeoRefApp(tk.Tk):
         # UI
         self.create_menus()
         self.create_widgets()
+
+    def update_window_title(self):
+        if self.current_image_display_name:
+            self.title(f"{self.base_title} - {self.current_image_display_name}")
+        else:
+            self.title(self.base_title)
 
     def create_menus(self):
         self.menubar = georef_menus.create_menubar(self, self.actions.callbacks)
