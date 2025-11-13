@@ -43,7 +43,7 @@ class ZoomPanCanvas(ttk.Frame):
         # convert canvas event coords to original image pixels:
         px, py = z.canvas_to_image_coords(event.x, event.y)
     """
-    def __init__(self, placeholder, path):
+    def __init__(self, placeholder, path, progress_callback=None):
         # PUBLIC
         self.status_label = None
         self.imscale = 1.0
@@ -62,6 +62,7 @@ class ZoomPanCanvas(ttk.Frame):
         self.__huge = False
         self.__huge_size = 14000
         self.__band_width = 1024
+        self._progress_callback = progress_callback
 
         # Frame + scrollbars
         self.__imframe = ttk.Frame(placeholder)
@@ -83,6 +84,7 @@ class ZoomPanCanvas(ttk.Frame):
         self.__imframe.columnconfigure(0, weight=1)
         hbar.configure(command=self.__scroll_x)
         vbar.configure(command=self.__scroll_y)
+        self._pump_progress()
 
         # Events
         self.canvas.bind('<Configure>', lambda e: self.__show_image())
@@ -99,6 +101,7 @@ class ZoomPanCanvas(ttk.Frame):
         self.canvas.bind('<ButtonRelease-2>', self._update_status_label)
         self.canvas.bind('<ButtonRelease-3>', self._update_status_label)
         self.canvas.bind('<MouseWheel>', self._update_status_label, add='+')
+        self._pump_progress()
 
         # Middle-mouse pan (P1)
         self.canvas.bind('<ButtonPress-2>', self.__move_from)
@@ -114,6 +117,7 @@ class ZoomPanCanvas(ttk.Frame):
             warnings.simplefilter('ignore')
             self.__image = Image.open(self.path)
         self.imwidth, self.imheight = self.__image.size
+        self._pump_progress()
 
         # Huge image support
         if self.imwidth * self.imheight > self.__huge_size * self.__huge_size and \
@@ -133,6 +137,7 @@ class ZoomPanCanvas(ttk.Frame):
         self.__curr_img = 0
         self.__scale = self.imscale * self.__ratio
         self.__reduction = 2
+        self._pump_progress()
 
         # Build image pyramid
         w, h = self.__pyramid[-1].size
@@ -140,11 +145,13 @@ class ZoomPanCanvas(ttk.Frame):
             w /= self.__reduction
             h /= self.__reduction
             self.__pyramid.append(self.__pyramid[-1].resize((int(w), int(h)), self.__filter))
+            self._pump_progress()
 
         # Container rectangle (image bounds in canvas coords)
         self.container = self.canvas.create_rectangle((0, 0, self.imwidth, self.imheight), width=0)
         self.canvas.focus_set()
         self._update_status_label()
+        self._pump_progress()
 
     # --- Pyramid helper for huge images ---
     def smaller(self):
@@ -175,8 +182,16 @@ class ZoomPanCanvas(ttk.Frame):
             self.__image.tile = [self.__tile]
             cropped = self.__image.crop((0, 0, self.imwidth, band))
             image.paste(cropped.resize((w, int(band * k) + 1), self.__filter), (0, int(i * k)))
+            self._pump_progress()
             i += band
         return image
+
+    def _pump_progress(self):
+        if callable(self._progress_callback):
+            try:
+                self._progress_callback()
+            except Exception:
+                pass
 
     # --- Frame/grid lifecycle ---
     def grid(self, **kw):

@@ -17,6 +17,67 @@ from PIL import Image, ImageTk
 from . import georef_actions, georef_menus
 
 # ---------------------------
+# Progress dialog helper
+# ---------------------------
+
+
+class ProgressDialog(tk.Toplevel):
+    """Simple reusable progress dialog with an indeterminate bar."""
+
+    def __init__(self, parent):
+        super().__init__(parent)
+        self.parent = parent
+        self.withdraw()
+        self.transient(parent)
+        self.resizable(False, False)
+        self.title("Working...")
+        self.protocol("WM_DELETE_WINDOW", lambda: None)
+
+        self.progress_message = tk.StringVar(value="Working...")
+
+        frame = ttk.Frame(self, padding=16)
+        frame.grid(row=0, column=0, sticky="nsew")
+
+        self.message_label = ttk.Label(frame, textvariable=self.progress_message)
+        self.message_label.grid(row=0, column=0, pady=(0, 12))
+
+        self.progressbar = ttk.Progressbar(frame, mode="indeterminate", length=260)
+        self.progressbar.grid(row=1, column=0, sticky="ew")
+
+        frame.columnconfigure(0, weight=1)
+
+    def show(self, title_text="Working..."):
+        """Display the dialog with the provided title/label."""
+
+        self.progress_message.set(title_text)
+        self.title(title_text)
+        self.progressbar.start(10)
+        self.update_idletasks()
+        self._center_over_parent()
+        self.deiconify()
+        self.lift(self.parent)
+
+    def hide(self):
+        """Hide the dialog and stop the animation."""
+
+        self.progressbar.stop()
+        self.withdraw()
+
+    def _center_over_parent(self):
+        if not self.parent.winfo_exists():
+            return
+        self.update_idletasks()
+        parent_x = self.parent.winfo_rootx()
+        parent_y = self.parent.winfo_rooty()
+        parent_w = self.parent.winfo_width()
+        parent_h = self.parent.winfo_height()
+        width = self.winfo_reqwidth()
+        height = self.winfo_reqheight()
+        x = parent_x + max(0, (parent_w - width) // 2)
+        y = parent_y + max(0, (parent_h - height) // 2)
+        self.geometry(f"{width}x{height}+{x}+{y}")
+
+# ---------------------------
 # Main Application
 # ---------------------------
 class GeoRefApp(tk.Tk):
@@ -63,6 +124,9 @@ class GeoRefApp(tk.Tk):
         # UI
         self.create_menus()
         self.create_widgets()
+
+        # Shared dialogs
+        self.progress_dialog = ProgressDialog(self)
 
         s = ttk.Style()
         #print(s.theme_names())  # Prints list of available themes
@@ -124,6 +188,14 @@ class GeoRefApp(tk.Tk):
         # Floating info label (upper-right)
         self.info_label = ttk.Label(self, text="", anchor="ne", background="yellow")
         self.info_label.place(relx=1.0, rely=0.0, anchor="ne")
+
+    def show_progress(self, title_text="Working..."):
+        if getattr(self, "progress_dialog", None):
+            self.progress_dialog.show(title_text)
+
+    def hide_progress(self):
+        if getattr(self, "progress_dialog", None):
+            self.progress_dialog.hide()
 
     # -------------------------
     # File / Image functions
