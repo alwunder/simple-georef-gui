@@ -50,7 +50,7 @@ class GeoRefActions:
         if not file_path:
             return
         self._open_file_active = True
-        controller.show_progress("Loading image...")
+        controller.show_progress("SimpleGeorefGUI", "Loading image...")
         prev_temp_image = getattr(controller, "_temp_pdf_image", None)
 
         def worker():
@@ -169,7 +169,7 @@ class GeoRefActions:
                 zoom_widget.set_status_label(controller.status_label)
                 zoom_widget.set_crosshair_leg_length(controller.center_crosshair_leg_length)
                 zoom_widget.set_crosshair_enabled(controller.center_crosshair_var.get())
-                controller.status_label.config(text="Ready")
+                controller.status_label.config(text="Open an image to begin georeferencing", font=("TkDefaultFont", 9))
                 controller.update_info_label()
                 controller.after(100, self.zoom_full_extent)
                 controller._temp_pdf_image = new_temp_image

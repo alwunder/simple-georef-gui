@@ -19,8 +19,6 @@ from . import georef_actions, georef_menus
 # ---------------------------
 # Progress dialog helper
 # ---------------------------
-
-
 class ProgressDialog(tk.Toplevel):
     """Simple reusable progress dialog with an indeterminate bar."""
 
@@ -33,23 +31,23 @@ class ProgressDialog(tk.Toplevel):
         self.title("Working...")
         self.protocol("WM_DELETE_WINDOW", lambda: None)
 
-        self.progress_message = tk.StringVar(value="Working...")
+        self.progress_message = tk.StringVar(value="Task message")
 
         frame = ttk.Frame(self, padding=16)
         frame.grid(row=0, column=0, sticky="nsew")
 
         self.message_label = ttk.Label(frame, textvariable=self.progress_message)
-        self.message_label.grid(row=0, column=0, pady=(0, 12))
+        self.message_label.grid(row=0, column=0, pady=(0, 10))
 
         self.progressbar = ttk.Progressbar(frame, mode="indeterminate", length=260)
         self.progressbar.grid(row=1, column=0, sticky="ew")
 
         frame.columnconfigure(0, weight=1)
 
-    def show(self, title_text="Working..."):
+    def show(self, title_text="Working...", message_text="Task message"):
         """Display the dialog with the provided title/label."""
 
-        self.progress_message.set(title_text)
+        self.progress_message.set(message_text)
         self.title(title_text)
         self.progressbar.start(10)
         self.update_idletasks()
@@ -86,7 +84,7 @@ class GeoRefApp(tk.Tk):
         self.base_title = "SimpleGeorefGUI"
         self.current_image_display_name = None
         self.update_window_title()
-        self.iconbitmap("code/assets/Globe2_f49a.ico")
+        self.iconbitmap(default="code/assets/Globe2_f49a.ico")
         self.geometry("1024x768")
         self.option_add('*tearOff', False)
 
@@ -168,7 +166,7 @@ class GeoRefApp(tk.Tk):
         self.toolbar.grid(row=0, column=0, sticky="ew", pady=(2, 4))
 
         self.status_label = ttk.Label(
-            self.main_frame, text="Ready", anchor="w", font=("TkDefaultFont", 9)
+            self.main_frame, text="Open an image to begin georeferencing", anchor="w", font=("TkDefaultFont", 9)
         )
         self.status_label.grid(row=2, column=0, sticky="ew")
 
@@ -189,9 +187,9 @@ class GeoRefApp(tk.Tk):
         self.info_label = ttk.Label(self, text="", anchor="ne", background="yellow")
         self.info_label.place(relx=1.0, rely=0.0, anchor="ne")
 
-    def show_progress(self, title_text="Working..."):
+    def show_progress(self, title_text="Working...", message_text="Please wait"):
         if getattr(self, "progress_dialog", None):
-            self.progress_dialog.show(title_text)
+            self.progress_dialog.show(title_text,message_text)
 
     def hide_progress(self):
         if getattr(self, "progress_dialog", None):
