@@ -29,6 +29,15 @@ class TiffOptionsDialog(tk.Toplevel):
         "zstd",
     )
 
+    COMPRESSION_DESCRIPTIONS = [
+        ("tiff_lzw", "LZW (Lempel-Ziv-Welch) is a lossless data compression algorithm that works by creating a dictionary of repeating patterns built on-the-fly during the compression process, making it very efficient for storing images."),
+        ("jpeg", "jpeg description"),
+        ("packbits", "packbits description"),
+        ("tiff_adobe_deflate", "deflate description"),
+        ("lzma", "lzma description"),
+        ("zstd", "zstd description")
+    ]
+
     def __init__(self, parent):
         super().__init__(parent)
         self.title("TIFF Options")
@@ -41,40 +50,44 @@ class TiffOptionsDialog(tk.Toplevel):
         self.quality_var = tk.StringVar(value="75")
         self.bigtiff_var = tk.BooleanVar(value=False)
 
-        main = ttk.Frame(self, padding=16)
+        main = ttk.Frame(self, padding=3)
         main.grid(row=0, column=0, sticky="nsew")
         main.columnconfigure(1, weight=1)
 
-        ttk.Label(main, text="Compression:").grid(row=0, column=0, sticky="w", padx=(0, 8))
+        # Insert LabelFrame here
+        comp_frame = ttk.LabelFrame(main, text="Compression")
+        comp_frame.grid(row=0, column=0, sticky="ew", ipadx=6, ipady=6)
+
+        ttk.Label(comp_frame, text="Type:").grid(row=0, column=0, sticky="w", padx=6)
         self.compression_combo = ttk.Combobox(
-            main,
+            comp_frame,
             textvariable=self.compression_var,
             values=self.COMPRESSION_OPTIONS,
             state="readonly",
             width=25,
         )
-        self.compression_combo.grid(row=0, column=1, sticky="ew")
+        self.compression_combo.grid(row=0, column=1, sticky="ew", padx=(0, 50), pady=(0, 6))
         self.compression_combo.bind("<<ComboboxSelected>>", self._on_compression_changed)
 
-        description = ttk.Label(
-            main,
-            text="Compression description placeholder text.",
-            wraplength=340,
+        self.description = ttk.Label(
+            comp_frame,
+            text=self.COMPRESSION_DESCRIPTIONS[0][1],
+            wraplength=350,
             justify="left",
         )
-        description.grid(row=1, column=0, columnspan=2, sticky="w", pady=(4, 12))
+        self.description.grid(row=1, column=0, columnspan=3, sticky="w", pady=(4, 12))
 
-        ttk.Label(main, text="JPEG Quality (0 worst - 100 best):").grid(row=2, column=0, sticky="w")
-        self.quality_entry = ttk.Entry(main, width=10, textvariable=self.quality_var)
-        self.quality_entry.grid(row=2, column=1, sticky="w")
+        ttk.Label(comp_frame, text="JPEG Quality (0 worst - 100 best):").grid(row=2, column=1, sticky="w", padx=(20,0))
+        self.quality_entry = ttk.Entry(comp_frame, width=10, textvariable=self.quality_var)
+        self.quality_entry.grid(row=2, column=3, sticky="w",padx=(0, 8))
         self.quality_entry.state(["disabled"])
 
-        ttk.Label(main, text="Adjustable when JPEG compression is selected.").grid(
+        ttk.Label(comp_frame, text="(Adjustable when JPEG compression is selected.)").grid(
             row=3, column=0, columnspan=2, sticky="w", pady=(0, 12)
         )
 
-        self.bigtiff_check = ttk.Checkbutton(main, text="Save as BigTIFF", variable=self.bigtiff_var)
-        self.bigtiff_check.grid(row=4, column=0, columnspan=2, sticky="w")
+        self.bigtiff_check = ttk.Checkbutton(main, text="Save as BigTIFF (files larger than 4GB)", variable=self.bigtiff_var)
+        self.bigtiff_check.grid(row=4, column=0, columnspan=2, sticky="w", pady=(2))
 
         button_frame = ttk.Frame(main)
         button_frame.grid(row=5, column=0, columnspan=2, pady=(14, 0), sticky="e")
@@ -107,6 +120,12 @@ class TiffOptionsDialog(tk.Toplevel):
         self.geometry(f"{width}x{height}+{x}+{y}")
 
     def _on_compression_changed(self, _event=None):
+        for comp_pair in self.COMPRESSION_DESCRIPTIONS:
+            if len(comp_pair) == 2 and comp_pair[0] == self.compression_var.get():
+                print(comp_pair[1])
+                comp_desc = comp_pair[1]
+                self.description.config(text=comp_desc)
+                break
         self._update_quality_state()
 
     def _update_quality_state(self):
