@@ -135,16 +135,10 @@ def create_toolbar(parent, callbacks, button_style="Toolbar.TButton"):
             "Zoom out",
         ),
         (
-            "Add Ref Point",
-            callbacks["define_reference_point"],
-            "code/assets/ClicktoDo_eb1d.png",
-            "Add a reference point by clicking the image",
-        ),
-        (
-            "Draw Bounding Box",
-            callbacks["define_bounding_box"],
-            "code/assets/RectangularClipping_f407.png",
-            "Define the bounding box from multiple points; double-click or press F2 to finish",
+            "Separator",
+            "",
+            "",
+            "",
         ),
         (
             "Set Scale",

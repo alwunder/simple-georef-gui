@@ -130,8 +130,8 @@ class GeoRefApp(tk.Tk):
 
         s = ttk.Style()
         #print(s.theme_names())  # Prints list of available themes
-        # Choices are 'winnative', 'clam', 'alt', 'default', 'classic', 'vista', 'xpnative' (vista is default)
-        #s.theme_use("vista")
+        # Choices are 'clam', 'alt', 'default', 'classic', 'vista', 'xpnative' (vista is default)
+        #s.theme_use("default")
         print(f"Current ttk.Style() theme: {s.theme_use()}")
 
 
