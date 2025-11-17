@@ -170,6 +170,7 @@ class GeoRefActions:
     def __init__(self, controller):
         self.controller = controller
         self._open_file_active = False
+        self._bbox_f2_binding_set = False
 
     @property
     def callbacks(self):
@@ -460,6 +461,7 @@ class GeoRefActions:
         messagebox.showinfo("Reference Point", "Left-click on the image to add a reference point.")
         controller._click_mode = "reference_point"
         controller.config(cursor='crosshair')
+        controller.set_active_tool_button("Add Ref Point")
 
     def add_reference_point(self, event):
         controller = self.controller
@@ -477,6 +479,7 @@ class GeoRefActions:
                 messagebox.showerror("Error", "Invalid map coordinates. Use the format x,y")
         controller._click_mode = None
         controller.config(cursor='arrow')
+        controller.set_active_tool_button(None)
         controller.update_info_label()
 
     def define_bounding_box(self):
@@ -484,23 +487,73 @@ class GeoRefActions:
         if len(controller.ref_points) < 3:
             messagebox.showerror("Error", "At least 3 reference points are required to define a bounding box.")
             return
-        messagebox.showinfo("Bounding Box", "Left-click to add 3 points to define the bounding box.")
+        messagebox.showinfo(
+            "Bounding Box",
+            "Left-click to add bounding box points. Double-click or press F2 when finished.",
+        )
         controller.bounding_box_points = []
+        controller.bounding_box_map_coords = []
         controller._click_mode = "bounding_box"
         controller.config(cursor='crosshair')
+        controller.set_active_tool_button("Draw Bounding Box")
+        self._bind_bounding_box_finish_controls()
 
     def add_bounding_box_point(self, event):
         controller = self.controller
+        if getattr(event, "detail", 1) > 1:
+            self.finish_bounding_box(event)
+            return
         pixel_x, pixel_y = controller.zoom_widget.canvas_to_image_coords(event.x, event.y)
         controller.bounding_box_points.append((pixel_x, pixel_y))
         count = len(controller.bounding_box_points)
-        messagebox.showinfo("Bounding Box", f"Bounding box point {count} added at pixel ({pixel_x}, {pixel_y}).")
-        if count == 3:
-            controller._click_mode = None
-            controller.config(cursor='arrow')
-            controller.bounding_box_map_coords = [(px, py) for px, py in controller.bounding_box_points]
-            messagebox.showinfo("Bounding Box", "Bounding box set (dummy conversion).")
-            controller.update_info_label()
+        status_message = (
+            f"Bounding box point {count} added at pixel ({pixel_x}, {pixel_y}). "
+            "Double-click or press F2 to finish."
+        )
+        if controller.status_label:
+            controller.status_label.config(text=status_message, font=("TkDefaultFont", 9))
+        controller.update_info_label()
+
+    def finish_bounding_box(self, _event=None):
+        controller = self.controller
+        if getattr(controller, "_click_mode", None) != "bounding_box":
+            return
+        if len(controller.bounding_box_points) < 3:
+            messagebox.showerror("Bounding Box", "At least 3 bounding box points are required.")
+            return
+        controller._click_mode = None
+        controller.config(cursor='arrow')
+        controller.bounding_box_map_coords = [(px, py) for px, py in controller.bounding_box_points]
+        controller.update_info_label()
+        controller.set_active_tool_button(None)
+        self._unbind_bounding_box_finish_controls()
+        messagebox.showinfo(
+            "Bounding Box",
+            f"Bounding box set from {len(controller.bounding_box_points)} point(s) (dummy conversion).",
+        )
+
+    def _bind_bounding_box_finish_controls(self):
+        controller = self.controller
+        self._unbind_bounding_box_finish_controls()
+        if controller:
+            controller.bind("<F2>", self.finish_bounding_box)
+            self._bbox_f2_binding_set = True
+        if controller.zoom_widget:
+            controller.zoom_widget.set_double_click_handler(self.finish_bounding_box)
+
+    def _unbind_bounding_box_finish_controls(self):
+        controller = self.controller
+        if self._bbox_f2_binding_set:
+            try:
+                controller.unbind("<F2>")
+            except Exception:
+                pass
+            self._bbox_f2_binding_set = False
+        if getattr(controller, "zoom_widget", None):
+            try:
+                controller.zoom_widget.set_double_click_handler(None)
+            except Exception:
+                pass
 
     def save_georef_info(self):
         controller = self.controller
