@@ -109,10 +109,13 @@ class GeoRefApp(tk.Tk):
         self.thumbnail_offset = (0.0, 0.0)
         self.thumbnail_original_size = (1, 1)
         self.status_label = None
+        self.map_info_label = None
         self.toolbar = None
         self.toolbar_buttons = {}
         self.active_tool_button = None
         self.center_crosshair_var = tk.BooleanVar(value=False)
+        self.ref_count_text = tk.StringVar(value="Ref Points: 0")
+        self.bbox_count_text = tk.StringVar(value="BBox Points: 0")
         # Crosshair leg length in display pixels; adjust to taste when experimenting.
         self.center_crosshair_leg_length = 80
 
@@ -172,10 +175,17 @@ class GeoRefApp(tk.Tk):
         )
         self.toolbar.grid(row=0, column=0, sticky="ew", pady=(2, 4))
 
+        self.status_frame = ttk.Frame(self.main_frame)
+        self.status_frame.grid(row=2, column=0, sticky="ew")
+        self.status_frame.columnconfigure(0, weight=1)
+
         self.status_label = ttk.Label(
-            self.main_frame, text="Open an image to begin georeferencing", anchor="w", font=("TkDefaultFont", 9)
+            self.status_frame, text="Open an image to begin georeferencing", anchor="w", font=("TkDefaultFont", 9)
         )
-        self.status_label.grid(row=2, column=0, sticky="ew")
+        self.status_label.grid(row=0, column=0, sticky="w")
+
+        self.map_info_label = ttk.Label(self.status_frame, text="", anchor="e", font=("TkDefaultFont", 9))
+        self.map_info_label.grid(row=0, column=1, sticky="e", padx=(10, 0))
 
         # Thumbnail on the right
         self.thumbnail_frame = ttk.Frame(self, width=260)
@@ -190,9 +200,14 @@ class GeoRefApp(tk.Tk):
             0, 0, 0, 0, outline="red", width=2
         )
 
-        # Floating info label (upper-right)
-        self.info_label = ttk.Label(self, text="", anchor="ne", background="yellow")
-        self.info_label.place(relx=1.0, rely=0.0, anchor="ne")
+        self.ref_count_label = ttk.Label(
+            self.thumbnail_frame, textvariable=self.ref_count_text, anchor="w", font=("TkDefaultFont", 9)
+        )
+        self.ref_count_label.pack(padx=5, pady=(0, 0), anchor="w")
+        self.bbox_count_label = ttk.Label(
+            self.thumbnail_frame, textvariable=self.bbox_count_text, anchor="w", font=("TkDefaultFont", 9)
+        )
+        self.bbox_count_label.pack(padx=5, pady=(0, 5), anchor="w")
 
     def set_active_tool_button(self, button_key=None):
         """Visually indicate which toolbar tool is active."""
@@ -321,13 +336,18 @@ class GeoRefApp(tk.Tk):
     # View + info helpers
     # -------------------------
     def update_info_label(self):
-        info_text = ""
-        if getattr(self, "scale_value", None) is not None:
-            info_text += f"Scale: {self.scale_value}  "
-        if getattr(self, "projection_value", None) is not None:
-            info_text += f"Projection: {self.projection_value} ({self.projection_units})"
-        info_text += f" | Ref Points: {len(self.ref_points)} | BBox Points: {len(self.bounding_box_points)}"
-        self.info_label.config(text=info_text)
+        if getattr(self, "map_info_label", None):
+            info_parts = []
+            if getattr(self, "scale_value", None) is not None:
+                info_parts.append(f"Scale: {self.scale_value}")
+            if getattr(self, "projection_value", None) is not None:
+                info_parts.append(f"Projection: {self.projection_value} ({self.projection_units})")
+            self.map_info_label.config(text="  ".join(info_parts))
+
+        if getattr(self, "ref_count_text", None):
+            self.ref_count_text.set(f"Ref Points: {len(self.ref_points)}")
+        if getattr(self, "bbox_count_text", None):
+            self.bbox_count_text.set(f"BBox Points: {len(self.bounding_box_points)}")
 
     # -------------------------
     # Action delegation
