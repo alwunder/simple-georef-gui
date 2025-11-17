@@ -56,6 +56,7 @@ def create_menubar(root, callbacks):
 
     file_menu = tk.Menu(menubar, tearoff=0)
     file_menu.add_command(label="Open Image...", command=callbacks["open_file"], accelerator="Ctrl+O")
+    file_menu.add_command(label="Save Image As...", command=callbacks["save_image_as"], accelerator="Ctrl+Shift+S")
     file_menu.add_separator()
     file_menu.add_command(label="Exit", command=callbacks["exit"], accelerator="Alt+F4")
     menubar.add_cascade(label="File", menu=file_menu)

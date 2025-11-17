@@ -5,7 +5,8 @@ import math
 import os
 import tempfile
 import threading
-from tkinter import filedialog, messagebox, simpledialog
+import tkinter as tk
+from tkinter import filedialog, messagebox, simpledialog, ttk
 
 from PIL import Image
 
@@ -14,6 +15,153 @@ from .georef_crs import epsg_pyproj
 
 _fitz_spec = importlib.util.find_spec("fitz")
 fitz = importlib.import_module("fitz") if _fitz_spec else None
+
+
+class TiffOptionsDialog(tk.Toplevel):
+    """Modal dialog prompting for TIFF export options."""
+
+    COMPRESSION_OPTIONS = (
+        "tiff_lzw",
+        "jpeg",
+        "packbits",
+        "tiff_adobe_deflate",
+        "lzma",
+        "zstd",
+    )
+
+    COMPRESSION_DESCRIPTIONS = [
+        ("tiff_lzw", "Lempel-Ziv-Welch (LZW) is a widely supported lossless data compression algorithm that works by creating a dictionary of repeating patterns making it very efficient for storing images of all types."),
+        ("jpeg", "Using JPEG compression on a TIFF can be useful when file size is a priority, but is lossy and may introduce artifacts. It is not recommended for high-quality archival storage of scanned documents."),
+        ("packbits", "PackBits is a simple lossless compression scheme. It relies on run-length encoding (RLE) and is only effective for files that contain a large number of runs of repeated data (e.g., indexed color palettes)."),
+        ("tiff_adobe_deflate", "Deflate is a lossless data compression method that combines LZ77 and Huffman coding to reduce file size. It is widely used in ZIP/GZIP and PNG files and PDF documents."),
+        ("lzma", "The Lempel–Ziv–Markov (LZMA) chain algorithm uses a dictionary compression scheme to achieve a high compression ratio and an efficient, variable compression dictionary size (up to 4 GB)."),
+        ("zstd", "Zstandard is a lossless compression algorithm with fast compression and decompression, striking a balance between the high compression of algorithms like LZMA/xz and the high speed of algorithms like LZ4.")
+    ]
+
+    def __init__(self, parent):
+        super().__init__(parent)
+        self.title("TIFF Options")
+        self.transient(parent)
+        self.resizable(False, False)
+        self.protocol("WM_DELETE_WINDOW", self._on_cancel)
+        self.result = None
+
+        self.compression_var = tk.StringVar(value=self.COMPRESSION_OPTIONS[0])
+        self.quality_var = tk.StringVar(value="75")
+        self.bigtiff_var = tk.BooleanVar(value=False)
+
+        main = ttk.Frame(self, padding=4)
+        main.grid(row=0, column=0, sticky="nsew")
+        main.columnconfigure(1, weight=1)
+
+        # Insert LabelFrame here
+        comp_frame = ttk.LabelFrame(main, text="Compression")
+        comp_frame.grid(row=0, column=0, sticky="ew", padx=2, pady=(0,6))
+
+        ttk.Label(comp_frame, text="Type:").grid(row=0, column=0, sticky="w", padx=6)
+        self.compression_combo = ttk.Combobox(
+            comp_frame,
+            textvariable=self.compression_var,
+            values=self.COMPRESSION_OPTIONS,
+            state="readonly",
+            width=20,
+        )
+        self.compression_combo.grid(row=0, column=1, sticky="ew", padx=6, pady=6)
+        self.compression_combo.bind("<<ComboboxSelected>>", self._on_compression_changed)
+
+        self.description = ttk.Label(
+            comp_frame,
+            text=self.COMPRESSION_DESCRIPTIONS[0][1],
+            wraplength=300,
+            justify="left",
+            width=50,
+        )
+        self.description.grid(row=1, column=0, columnspan=10, sticky="w", padx=6, pady=(4, 12))
+
+        self.jpeg_label = ttk.Label(comp_frame, text="JPEG Quality (0 worst - 100 best):", foreground="#A9A9A9")
+        self.jpeg_label.grid(row=2, column=0, columnspan=2, sticky="ne", padx=(0,4))
+        self.quality_entry = ttk.Entry(comp_frame, width=10, textvariable=self.quality_var)
+        self.quality_entry.grid(row=2, column=3, sticky="w",padx=(2, 4), pady=(0,6))
+        self.quality_entry.state(["disabled"])
+
+        self.bigtiff_check = ttk.Checkbutton(main, text="Save as BigTIFF (files larger than 4GB)", variable=self.bigtiff_var)
+        self.bigtiff_check.grid(row=4, column=0, columnspan=10, sticky="w", padx=4)
+
+        button_frame = ttk.Frame(main)
+        button_frame.grid(row=5, column=0, columnspan=2, pady=(14, 0), sticky="e")
+
+        ok_button = ttk.Button(button_frame, text="OK", command=self._on_ok)
+        ok_button.grid(row=0, column=0, padx=(0, 6))
+        cancel_button = ttk.Button(button_frame, text="Cancel", command=self._on_cancel)
+        cancel_button.grid(row=0, column=1)
+
+        self.bind("<Return>", lambda _event: self._on_ok())
+        self.bind("<Escape>", lambda _event: self._on_cancel())
+
+        self.after(10, self._center_over_parent)
+        self.grab_set()
+        self.compression_combo.focus_set()
+
+    def _center_over_parent(self):
+        parent = self.master
+        if not parent:
+            return
+        self.update_idletasks()
+        parent_x = parent.winfo_rootx()
+        parent_y = parent.winfo_rooty()
+        parent_w = parent.winfo_width()
+        parent_h = parent.winfo_height()
+        width = self.winfo_reqwidth()
+        height = self.winfo_reqheight()
+        x = parent_x + max(0, (parent_w - width) // 2)
+        y = parent_y + max(0, (parent_h - height) // 2)
+        self.geometry(f"{width}x{height}+{x}+{y}")
+
+    def _on_compression_changed(self, _event=None):
+        for comp_pair in self.COMPRESSION_DESCRIPTIONS:
+            if len(comp_pair) == 2 and comp_pair[0] == self.compression_var.get():
+                print(comp_pair[1])
+                comp_desc = comp_pair[1]
+                self.description.config(text=comp_desc)
+                break
+        self._update_quality_state()
+
+    def _update_quality_state(self):
+        if self.compression_var.get() == "jpeg":
+            self.quality_entry.state(["!disabled"])
+            self.jpeg_label.configure(foreground="#000000")
+        else:
+            self.quality_entry.state(["disabled"])
+            self.jpeg_label.configure(foreground="#A9A9A9")
+
+    def _on_ok(self):
+        compression = self.compression_var.get()
+        quality_value = None
+        if compression == "jpeg":
+            try:
+                quality_value = int(self.quality_var.get())
+            except ValueError:
+                messagebox.showerror("Invalid value", "Quality must be an integer between 0 and 100.")
+                return
+            if quality_value < 0 or quality_value > 100:
+                messagebox.showerror("Invalid value", "Quality must be between 0 and 100.")
+                return
+        self.result = {
+            "compression": compression,
+            "quality": quality_value,
+            "bigtiff": self.bigtiff_var.get(),
+        }
+        self.destroy()
+
+    def _on_cancel(self):
+        self.result = None
+        self.destroy()
+
+    @classmethod
+    def prompt(cls, parent):
+        dialog = cls(parent)
+        parent.wait_window(dialog)
+        return dialog.result
 
 
 class GeoRefActions:
@@ -28,6 +176,7 @@ class GeoRefActions:
         controller = self.controller
         return {
             "open_file": self.open_file,
+            "save_image_as": self.save_image_as,
             "zoom_full_extent": self.zoom_full_extent,
             "zoom_1_1": self.zoom_1_1,
             "zoom_in": self.zoom_in,
@@ -376,3 +525,46 @@ class GeoRefActions:
                 messagebox.showinfo("Save", "Georeferencing info saved successfully.")
             except Exception as exc:
                 messagebox.showerror("Error", f"Failed to save file: {exc}")
+
+    def save_image_as(self):
+        controller = self.controller
+        if not controller.current_image_path:
+            messagebox.showerror("Error", "Open an image before saving.")
+            return
+
+        initial_name = None
+        if controller.current_image_display_name:
+            initial_name = os.path.splitext(controller.current_image_display_name)[0] + ".tif"
+
+        filename = filedialog.asksaveasfilename(
+            title="Save Image As",
+            defaultextension=".tif",
+            filetypes=[("TIFF", "*.tif *.tiff"), ("All Files", "*.*")],
+            initialfile=initial_name,
+        )
+        if not filename:
+            return
+
+        options = TiffOptionsDialog.prompt(controller)
+        if not options:
+            return
+
+        save_kwargs = {"compression": options["compression"]}
+        if options["compression"] == "jpeg" and options["quality"] is not None:
+            save_kwargs["quality"] = options["quality"]
+        if options["bigtiff"]:
+            save_kwargs["bigtiff"] = True
+
+        try:
+            with Image.open(controller.current_image_path) as img:
+                save_image = img
+                if options["compression"] == "jpeg" and img.mode not in ("RGB", "L"):
+                    save_image = img.convert("RGB")
+                save_image.save(filename, format="TIFF", **save_kwargs)
+                if save_image is not img:
+                    save_image.close()
+        except Exception as exc:
+            messagebox.showerror("Save Image", f"Failed to save TIFF:\n{exc}")
+            return
+
+        messagebox.showinfo("Save Image", "TIFF image saved successfully.")
