@@ -658,6 +658,15 @@ class ZoomPanCanvas(ttk.Frame):
         self._on_left_click = handler
         self.canvas.bind('<Button-1>', handler)
 
+    def set_motion_handler(self, handler):
+        """Attach or clear a motion handler used while a tool is active."""
+        if handler is None:
+            self.canvas.unbind('<Motion>')
+            self._on_motion = None
+            return
+        self._on_motion = handler
+        self.canvas.bind('<Motion>', handler)
+
     def set_double_click_handler(self, handler):
         """Attach or clear the double-click handler used by the application."""
         if handler is None:

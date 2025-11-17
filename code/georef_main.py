@@ -94,6 +94,7 @@ class GeoRefApp(tk.Tk):
         self.ref_points = []      # (pixel_x, pixel_y, map_x, map_y)
         self.bounding_box_points = []
         self.bounding_box_map_coords = []
+        self.bounding_box_preview_item = None
         self.scale_value = None
         self.projection_value = None
         self.projection_units = None
@@ -129,8 +130,8 @@ class GeoRefApp(tk.Tk):
 
         s = ttk.Style()
         #print(s.theme_names())  # Prints list of available themes
-        # Choices are 'winnative', 'clam', 'alt', 'default', 'classic', 'vista', 'xpnative' (vista is default)
-        #s.theme_use("vista")
+        # Choices are 'clam', 'alt', 'default', 'classic', 'vista', 'xpnative' (vista is default)
+        #s.theme_use("default")
         print(f"Current ttk.Style() theme: {s.theme_use()}")
 
 
