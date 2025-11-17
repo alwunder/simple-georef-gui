@@ -658,6 +658,15 @@ class ZoomPanCanvas(ttk.Frame):
         self._on_left_click = handler
         self.canvas.bind('<Button-1>', handler)
 
+    def set_double_click_handler(self, handler):
+        """Attach or clear the double-click handler used by the application."""
+        if handler is None:
+            self.canvas.unbind('<Double-Button-1>')
+            self._on_double_click = None
+            return
+        self._on_double_click = handler
+        self.canvas.bind('<Double-Button-1>', handler)
+
     def set_status_label(self, label):
         """Provide the status label so zoom/pan updates can reflect in the UI."""
         self.status_label = label

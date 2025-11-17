@@ -86,7 +86,7 @@ def create_menubar(root, callbacks):
     return menubar
 
 
-def create_toolbar(parent, callbacks):
+def create_toolbar(parent, callbacks, button_style="Toolbar.TButton"):
     """Create a toolbar frame populated with menu actions."""
     toolbar = ttk.Frame(parent)
     buttons = {}
@@ -97,6 +97,18 @@ def create_toolbar(parent, callbacks):
             callbacks["open_file"],
             "code/assets/FolderOpen_e838.png",
             "Open an image or PDF to start georeferencing",
+        ),
+        (
+            "Save Image As...",
+            callbacks["save_image_as"],
+            "code/assets/SaveCopy_ea35.png",
+            "Save open file as a TIFF image",
+        ),
+        (
+            "Separator",
+            "",
+            "",
+            "",
         ),
         (
             "Full Extent",
@@ -123,16 +135,10 @@ def create_toolbar(parent, callbacks):
             "Zoom out",
         ),
         (
-            "Add Ref Point",
-            callbacks["define_reference_point"],
-            "code/assets/ClicktoDo_eb1d.png",
-            "Add a reference point by clicking the image",
-        ),
-        (
-            "Draw Bounding Box",
-            callbacks["define_bounding_box"],
-            "code/assets/RectangularClipping_f407.png",
-            "Define the bounding box from three points",
+            "Separator",
+            "",
+            "",
+            "",
         ),
         (
             "Set Scale",
@@ -147,6 +153,30 @@ def create_toolbar(parent, callbacks):
             "Specify the EPSG coordinate reference system",
         ),
         (
+            "Separator",
+            "",
+            "",
+            "",
+        ),
+        (
+            "Add Ref Point",
+            callbacks["define_reference_point"],
+            "code/assets/ClicktoDo_eb1d.png",
+            "Add a reference point by clicking the image",
+        ),
+        (
+            "Draw Bounding Box",
+            callbacks["define_bounding_box"],
+            "code/assets/RectangularClipping_f407.png",
+            "Define the bounding box from multiple points; double-click or press F2 to finish",
+        ),
+        (
+            "Separator",
+            "",
+            "",
+            "",
+        ),
+        (
             "Save Georef Info",
             callbacks["save_georef_info"],
             "code/assets/SaveAs_e792.png",
@@ -155,9 +185,13 @@ def create_toolbar(parent, callbacks):
     ]
 
     for idx, (text, command, image, tooltip_text) in enumerate(button_specs):
+        if text == "Separator":
+            btn = ttk.Separator(toolbar, orient="vertical")
+            btn.grid(row=0, column=idx, padx=2, sticky="ns")
+            continue
         button_image = Image.open(image).resize((32, 32))
         button_photo = ImageTk.PhotoImage(button_image)
-        btn = ttk.Button(toolbar, text="", command=command, image=button_photo, padding=0)
+        btn = ttk.Button(toolbar, text="", command=command, image=button_photo, padding=0, style=button_style)
         btn.image = button_photo
         btn.grid(row=0, column=idx, padx=1, pady=1)
         buttons[text] = btn

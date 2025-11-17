@@ -110,6 +110,7 @@ class GeoRefApp(tk.Tk):
         self.status_label = None
         self.toolbar = None
         self.toolbar_buttons = {}
+        self.active_tool_button = None
         self.center_crosshair_var = tk.BooleanVar(value=False)
         # Crosshair leg length in display pixels; adjust to taste when experimenting.
         self.center_crosshair_leg_length = 80
@@ -160,8 +161,13 @@ class GeoRefApp(tk.Tk):
         self.main_frame.rowconfigure(1, weight=1)
         self.main_frame.rowconfigure(2, weight=0)
 
+        self.toolbar_style = ttk.Style(self)
+        self.toolbar_style.configure("Toolbar.TButton", padding=0)
+        self.toolbar_style.configure("ToolbarActive.TButton", padding=0, relief="sunken")
+        self.toolbar_style.map("ToolbarActive.TButton", background=[("!disabled", "#dbe9ff")])
+
         self.toolbar, self.toolbar_buttons = georef_menus.create_toolbar(
-            self.main_frame, self.actions.callbacks
+            self.main_frame, self.actions.callbacks, button_style="Toolbar.TButton"
         )
         self.toolbar.grid(row=0, column=0, sticky="ew", pady=(2, 4))
 
@@ -186,6 +192,18 @@ class GeoRefApp(tk.Tk):
         # Floating info label (upper-right)
         self.info_label = ttk.Label(self, text="", anchor="ne", background="yellow")
         self.info_label.place(relx=1.0, rely=0.0, anchor="ne")
+
+    def set_active_tool_button(self, button_key=None):
+        """Visually indicate which toolbar tool is active."""
+        self.active_tool_button = button_key
+        if not getattr(self, "toolbar_buttons", None):
+            return
+        for name, button in self.toolbar_buttons.items():
+            style_name = "ToolbarActive.TButton" if name == button_key else "Toolbar.TButton"
+            try:
+                button.configure(style=style_name)
+            except tk.TclError:
+                button.configure(style="Toolbar.TButton")
 
     def show_progress(self, title_text="Working...", message_text="Please wait"):
         if getattr(self, "progress_dialog", None):
