@@ -30,12 +30,12 @@ class TiffOptionsDialog(tk.Toplevel):
     )
 
     COMPRESSION_DESCRIPTIONS = [
-        ("tiff_lzw", "LZW (Lempel-Ziv-Welch) is a lossless data compression algorithm that works by creating a dictionary of repeating patterns built on-the-fly during the compression process, making it very efficient for storing images."),
-        ("jpeg", "jpeg description"),
-        ("packbits", "packbits description"),
-        ("tiff_adobe_deflate", "deflate description"),
-        ("lzma", "lzma description"),
-        ("zstd", "zstd description")
+        ("tiff_lzw", "Lempel-Ziv-Welch (LZW) is a widely supported lossless data compression algorithm that works by creating a dictionary of repeating patterns making it very efficient for storing images of all types."),
+        ("jpeg", "Using JPEG compression on a TIFF can be useful when file size is a priority, but is lossy and may introduce artifacts. It is not recommended for high-quality archival storage of scanned documents."),
+        ("packbits", "PackBits is a simple lossless compression scheme. It relies on run-length encoding (RLE) and is only effective for files that contain a large number of runs of repeated data (e.g., indexed color palettes)."),
+        ("tiff_adobe_deflate", "Deflate is a lossless data compression method that combines LZ77 and Huffman coding to reduce file size. It is widely used in ZIP/GZIP and PNG files and PDF documents."),
+        ("lzma", "The Lempel–Ziv–Markov (LZMA) chain algorithm uses a dictionary compression scheme to achieve a high compression ratio and an efficient, variable compression dictionary size (up to 4 GB)."),
+        ("zstd", "Zstandard is a lossless compression algorithm with fast compression and decompression, striking a balance between the high compression of algorithms like LZMA/xz and the high speed of algorithms like LZ4.")
     ]
 
     def __init__(self, parent):
@@ -50,13 +50,13 @@ class TiffOptionsDialog(tk.Toplevel):
         self.quality_var = tk.StringVar(value="75")
         self.bigtiff_var = tk.BooleanVar(value=False)
 
-        main = ttk.Frame(self, padding=3)
+        main = ttk.Frame(self, padding=4)
         main.grid(row=0, column=0, sticky="nsew")
         main.columnconfigure(1, weight=1)
 
         # Insert LabelFrame here
         comp_frame = ttk.LabelFrame(main, text="Compression")
-        comp_frame.grid(row=0, column=0, sticky="ew", ipadx=6, ipady=6)
+        comp_frame.grid(row=0, column=0, sticky="ew", padx=2, pady=(0,6))
 
         ttk.Label(comp_frame, text="Type:").grid(row=0, column=0, sticky="w", padx=6)
         self.compression_combo = ttk.Combobox(
@@ -64,30 +64,28 @@ class TiffOptionsDialog(tk.Toplevel):
             textvariable=self.compression_var,
             values=self.COMPRESSION_OPTIONS,
             state="readonly",
-            width=25,
+            width=20,
         )
-        self.compression_combo.grid(row=0, column=1, sticky="ew", padx=(0, 50), pady=(0, 6))
+        self.compression_combo.grid(row=0, column=1, sticky="ew", padx=6, pady=6)
         self.compression_combo.bind("<<ComboboxSelected>>", self._on_compression_changed)
 
         self.description = ttk.Label(
             comp_frame,
             text=self.COMPRESSION_DESCRIPTIONS[0][1],
-            wraplength=350,
+            wraplength=300,
             justify="left",
+            width=50,
         )
-        self.description.grid(row=1, column=0, columnspan=3, sticky="w", pady=(4, 12))
+        self.description.grid(row=1, column=0, columnspan=10, sticky="w", padx=6, pady=(4, 12))
 
-        ttk.Label(comp_frame, text="JPEG Quality (0 worst - 100 best):").grid(row=2, column=1, sticky="w", padx=(20,0))
+        self.jpeg_label = ttk.Label(comp_frame, text="JPEG Quality (0 worst - 100 best):", foreground="#A9A9A9")
+        self.jpeg_label.grid(row=2, column=0, columnspan=2, sticky="ne", padx=(0,4))
         self.quality_entry = ttk.Entry(comp_frame, width=10, textvariable=self.quality_var)
-        self.quality_entry.grid(row=2, column=3, sticky="w",padx=(0, 8))
+        self.quality_entry.grid(row=2, column=3, sticky="w",padx=(2, 4), pady=(0,6))
         self.quality_entry.state(["disabled"])
 
-        ttk.Label(comp_frame, text="(Adjustable when JPEG compression is selected.)").grid(
-            row=3, column=0, columnspan=2, sticky="w", pady=(0, 12)
-        )
-
         self.bigtiff_check = ttk.Checkbutton(main, text="Save as BigTIFF (files larger than 4GB)", variable=self.bigtiff_var)
-        self.bigtiff_check.grid(row=4, column=0, columnspan=2, sticky="w", pady=(2))
+        self.bigtiff_check.grid(row=4, column=0, columnspan=10, sticky="w", padx=4)
 
         button_frame = ttk.Frame(main)
         button_frame.grid(row=5, column=0, columnspan=2, pady=(14, 0), sticky="e")
@@ -131,8 +129,10 @@ class TiffOptionsDialog(tk.Toplevel):
     def _update_quality_state(self):
         if self.compression_var.get() == "jpeg":
             self.quality_entry.state(["!disabled"])
+            self.jpeg_label.configure(foreground="#000000")
         else:
             self.quality_entry.state(["disabled"])
+            self.jpeg_label.configure(foreground="#A9A9A9")
 
     def _on_ok(self):
         compression = self.compression_var.get()
