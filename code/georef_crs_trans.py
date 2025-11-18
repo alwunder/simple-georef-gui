@@ -68,6 +68,27 @@ def coord_transform(in_id, out_id, map_x, map_y):
         print(f"An error has occurred: {exc.args[0]}")
 
 
+def convert_dms_to_dd(dms_value: str) -> float:
+    """Convert a DMS coordinate string (``dd mm ss.ss``) to decimal degrees."""
+    try:
+        print(f"Converting DMS value '{dms_value}' to decimal degrees")
+        cleaned = (dms_value.replace("°", " ")
+                               .replace("'", " ")
+                               .replace("\"", " "))
+        parts = [p for p in cleaned.split() if p]
+        if len(parts) < 3:
+            raise ValueError("DMS value must include degrees, minutes, and seconds")
+        degrees, minutes, seconds = map(float, parts[:3])
+        sign = -1 if str(degrees).startswith("-") else 1
+        degrees = abs(degrees)
+        decimal_degrees = sign * (degrees + minutes / 60 + seconds / 3600)
+        print(f"Converted to decimal degrees: {decimal_degrees}")
+        return decimal_degrees
+    except Exception as exc:
+        print(f"Error converting DMS to DD: {exc}")
+        raise
+
+
 """
 Helper functions for one point-scale-azimuth and least-squares affine (similarity) transformation of coordinates
 """
@@ -146,15 +167,22 @@ def synth_controls(inp: Inputs):
 
 
 def ls_affine_from_gcps(ij: np.ndarray, XY: np.ndarray):
-    # Solve min || M*c - X || and || M*d - Y || where M=[1,i,j]
-    M = np.column_stack([np.ones(len(ij)), ij[:, 0], ij[:, 1]])
-    sol_x, *_ = np.linalg.lstsq(M, XY[:, 0], rcond=None)
-    sol_y, *_ = np.linalg.lstsq(M, XY[:, 1], rcond=None)
-    a0, a1, a2 = sol_x;
-    b0, b1, b2 = sol_y
-    A = np.array([[a1, a2], [b1, b2]], float);
-    q = np.array([a0, b0], float)
-    return A, q
+    try:
+        # Solve min || M*c - X || and || M*d - Y || where M=[1,i,j]
+        print(f"Solving least squares affine transform for {len(ij)} control points")
+        M = np.column_stack([np.ones(len(ij)), ij[:, 0], ij[:, 1]])
+        sol_x, *_ = np.linalg.lstsq(M, XY[:, 0], rcond=None)
+        sol_y, *_ = np.linalg.lstsq(M, XY[:, 1], rcond=None)
+        a0, a1, a2 = sol_x;
+        b0, b1, b2 = sol_y
+        A = np.array([[a1, a2], [b1, b2]], float);
+        q = np.array([a0, b0], float)
+        print(f"Affine matrix A:\n{A}")
+        print(f"Translation vector q: {q}")
+        return A, q
+    except Exception as exc:
+        print(f"Error solving LS affine transform: {exc}")
+        raise
 
 
 def read_gcps(array):
@@ -186,7 +214,14 @@ def read_gcps(array):
 
 
 def apply_affine(A, q, pts):
-    return (A @ pts.T).T + q
+    try:
+        print(f"Applying affine transform to {len(pts)} point(s)")
+        transformed = (A @ pts.T).T + q
+        print(f"Transformed points: {transformed}")
+        return transformed
+    except Exception as exc:
+        print(f"Error applying affine transform: {exc}")
+        raise
 
 
 def write_worldfile(A, q, basename="image_path"):
