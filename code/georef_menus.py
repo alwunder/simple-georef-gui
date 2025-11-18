@@ -143,7 +143,7 @@ def create_toolbar(parent, callbacks, button_style="Toolbar.TButton"):
         (
             "Set Scale",
             callbacks["set_scale"],
-            "code/assets/Unit_ecc6.png",
+            "code/assets/UnitHoriz_ecc6.png",
             "Specify the map scale",
         ),
         (
