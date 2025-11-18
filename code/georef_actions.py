@@ -197,7 +197,7 @@ class ReferencePointDialog(simpledialog.Dialog):
 
     def body(self, master):
         instruction = (
-            "Enter X and Y coordinates (DMS (dd mm ss.ss), DD (dd.dd) or projected coordinates (mmmm.mm)) "
+            "Enter X and Y coordinates (DMS (dd mm ss.ss NSEW), DD (dd.dd) or projected coordinates (mmmm.mm)) "
             "which correspond with the clicked point on the map image."
         )
         ttk.Label(master, text=instruction, wraplength=360, justify="left").grid(
@@ -402,6 +402,10 @@ class GeoRefActions:
                 zoom_widget.grid(row=1, column=0, sticky="nsew")
                 controller.current_image_path = filename
                 controller.current_image_display_name = display_name
+                controller.scale_value = None
+                controller.projection_value = None
+                controller.projection_units = None
+                controller.projection_epsg = None
                 controller.update_window_title()
                 controller.generate_thumbnail(filename)
                 zoom_widget.set_left_click_handler(self.on_left_click)

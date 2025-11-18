@@ -69,18 +69,35 @@ def coord_transform(in_id, out_id, map_x, map_y):
 
 
 def convert_dms_to_dd(dms_value: str) -> float:
-    """Convert a DMS coordinate string (``dd mm ss.ss``) to decimal degrees."""
+    """Convert a DMS coordinate string (``dd mm ss.ss NSEW``) to decimal degrees."""
     try:
         print(f"Converting DMS value '{dms_value}' to decimal degrees")
         cleaned = (dms_value.replace("°", " ")
                                .replace("'", " ")
                                .replace("\"", " "))
         parts = [p for p in cleaned.split() if p]
+        direction = None
+        if parts and parts[-1].upper() in ("N", "S", "E", "W"):
+            direction = parts.pop().upper()
         if len(parts) < 3:
             raise ValueError("DMS value must include degrees, minutes, and seconds")
-        degrees, minutes, seconds = map(float, parts[:3])
-        sign = -1 if str(degrees).startswith("-") else 1
+
+        deg_str, min_str, sec_str = parts[:3]
+        for suffix in ("N", "S", "E", "W"):
+            if sec_str.upper().endswith(suffix):
+                direction = suffix
+                sec_str = sec_str[:-1]
+                break
+
+        degrees = float(deg_str)
+        minutes = float(min_str)
+        seconds = float(sec_str)
+        sign = -1 if degrees < 0 else 1
+        if direction in ("S", "W"):
+            sign = -1
         degrees = abs(degrees)
+        minutes = abs(minutes)
+        seconds = abs(seconds)
         decimal_degrees = sign * (degrees + minutes / 60 + seconds / 3600)
         print(f"Converted to decimal degrees: {decimal_degrees}")
         return decimal_degrees
