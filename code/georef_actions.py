@@ -11,7 +11,7 @@ from tkinter import filedialog, messagebox, simpledialog, ttk
 from PIL import Image
 
 from .georef_canvas import ZoomPanCanvas
-from .georef_crs import epsg_pyproj
+from .georef_crs_trans import epsg_pyproj
 
 _fitz_spec = importlib.util.find_spec("fitz")
 fitz = importlib.import_module("fitz") if _fitz_spec else None

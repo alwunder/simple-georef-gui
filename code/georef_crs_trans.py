@@ -1,0 +1,256 @@
+"""Coordinate reference system and Affine Transform helpers for the Simple Georef GUI."""
+
+from pyproj import CRS, Transformer
+import math, os, json
+from dataclasses import dataclass
+import numpy as np
+
+
+def epsg_pyproj(crs_id):
+    """Return ``(CRS name, unit)`` for the provided EPSG/WKID.
+
+    Parameters
+    ----------
+    crs_id: str or int
+        EPSG identifier accepted by :func:`pyproj.CRS.from_user_input`.
+    """
+    try:
+        epsg_crs = CRS.from_user_input(crs_id)
+        epsg_cs_json = epsg_crs.coordinate_system.to_json_dict()
+        print("Coord System info (pyproj):")
+        print(f"EPSG          : {crs_id}")
+        print(f"Name          : {epsg_crs.name}")
+        print(f"Bounds (WSEN) : {epsg_crs.area_of_use.bounds}")
+        print("Axis Info:")
+        cs_orient, cs_abbrev, cs_units = [], [], []
+        for item in epsg_cs_json["axis"]:
+            cs_orient.append(str(item["direction"]))
+            cs_abbrev.append(str(item["abbreviation"]))
+            try:
+                cs_units.append(str(item["unit"]["name"]))
+            except TypeError:
+                cs_units.append(str(item["unit"]))
+        seen = set()
+        cs_unit = [x for i, x in enumerate(cs_units) if x not in seen and not seen.add(x)]
+        print(f"  Orientations  : {cs_orient}")
+        print(f"  Abbreviations : {cs_abbrev}")
+        print(f"  Unit          : {cs_unit}")
+        return epsg_crs.name, cs_unit[0]
+    except Exception as exc:  # pragma: no cover - behaviour mirrors legacy script
+        print(f"An error has occurred: {exc.args[0]}")
+
+
+def coord_transform(in_id, out_id, map_x, map_y):
+    try:
+        # Transform coordinates from one EPSG to another using pyproj
+        # Get CRS definition of user input coordinates (e.g., NAD27)
+        #in_crs = CRS("EPSG:4267")
+        in_crs = CRS(f"EPSG:{in_id}")
+
+        # Transform coordinates from NAD27 to TN State Plane (NAD27; feet)
+        # Get CRS definition for target (map image projected coordinates; e.g., TNSPC27)
+        #out_crs = CRS("EPSG:2204")
+        out_crs = CRS(f"EPSG:{out_id}")
+
+        # Transform coordinates from in_crs to out_crs
+        transformer = Transformer.from_crs(in_crs, out_crs, always_xy=True)
+
+        # Example coordinates (longitude, latitude)
+        #lon, lat = -83.9232, 35.9617  # Knoxville, TN
+
+        # Transform
+        trans_x, trans_y = transformer.transform(map_x, map_y)
+        print("\nTransform coordinates example:")
+        print(f"Original {in_crs.name}: ({map_x}, {map_y})")
+        print(f"Transformed {out_crs.name}: ({trans_x}, {trans_y})")
+        return trans_x, trans_y
+    except Exception as exc:
+        print(f"An error has occurred: {exc.args[0]}")
+
+
+"""
+Helper functions for one point-scale-azimuth and least-squares affine (similarity) transformation of coordinates
+"""
+
+
+#@dataclass
+class Inputs:
+    # Replace these constants with references to inputs from the application
+    # Image size (read at image load)
+    ncols: int = 2000
+    nrows: int = 1500
+    # One-point + scale + azimuth
+    # Known control P1 (pixel i,j) and map (X,Y)
+    i1: float = 500.0;
+    j1: float = 600.0;
+    X1: float = 300000.0;
+    Y1: float = 4000000.0
+    # Scale bar endpoints (pixels) & map length
+    i_sb0: float = 200.0;
+    j_sb0: float = 800.0;
+    i_sb1: float = 600.0;
+    j_sb1: float = 800.0
+    Dm_scale: float = 1000.0
+    # Azimuth line endpoints (pixels) + type (drawn from origin to ordinal)
+    i_az0: float = 300.0;
+    j_az0: float = 900.0;
+    i_az1: float = 300.0;
+    j_az1: float = 500.0
+    az_type: str = "NORTH"
+    k: int = 1
+    # Use currently loaded image path
+    image_path = None
+    # GCP CSV (optional): columns id,i,j,X,Y (header names flexible)
+    # Use GCPs entered by user via Add Ref Point tool
+    gcps = None
+    use_ls: bool = False  # if True and gcps provided, solve LS instead of one-point
+    worldfile_basename: str = "image"  # writes <basename>.wld
+    corners_geojson_path: str = "image_corners.geojson"
+
+
+def synth_controls(inp: Inputs):
+    dx_sb = inp.i_sb1 - inp.i_sb0;
+    dy_sb = inp.j_sb1 - inp.j_sb0
+    Dp = (dx_sb ** 2 + dy_sb ** 2) ** 0.5
+    if Dp == 0: raise ValueError("Scale bar endpoints are identical")
+    dx_az = inp.i_az1 - inp.i_az0;
+    dy_az = inp.j_az1 - inp.j_az0
+    theta_raw = math.atan2(dy_az, dx_az)
+    if inp.az_type.upper() == "NORTH":
+        thetaE = theta_raw - math.pi / 2;
+        thetaN = theta_raw
+    else:
+        thetaE = theta_raw;
+        thetaN = theta_raw + math.pi / 2
+    Dp_step = inp.k * Dp;
+    Dm_step = inp.k * inp.Dm_scale
+    i1, j1, X1, Y1 = inp.i1, inp.j1, inp.X1, inp.Y1
+    i2 = i1 + Dp_step * math.cos(thetaE);
+    j2 = j1 + Dp_step * math.sin(thetaE)
+    X2 = X1 + Dm_step;
+    Y2 = Y1
+    i3 = i1 + Dp_step * math.cos(thetaN);
+    j3 = j1 + Dp_step * math.sin(thetaN)
+    X3 = X1;
+    Y3 = Y1 + Dm_step
+    P = np.array([[1, i1, j1], [1, i2, j2], [1, i3, j3]], float)
+    Xvec = np.array([X1, X2, X3], float);
+    Yvec = np.array([Y1, Y2, Y3], float)
+    a0, a1, a2 = np.linalg.solve(P, Xvec);
+    b0, b1, b2 = np.linalg.solve(P, Yvec)
+    A = np.array([[a1, a2], [b1, b2]], float);
+    q = np.array([a0, b0], float)
+    ctr = {"P1_img": (i1, j1), "P2_img": (i2, j2), "P3_img": (i3, j3),
+           "P1_map": (X1, Y1), "P2_map": (X2, Y2), "P3_map": (X3, Y3)}
+    return A, q, ctr
+
+
+def ls_affine_from_gcps(ij: np.ndarray, XY: np.ndarray):
+    # Solve min || M*c - X || and || M*d - Y || where M=[1,i,j]
+    M = np.column_stack([np.ones(len(ij)), ij[:, 0], ij[:, 1]])
+    sol_x, *_ = np.linalg.lstsq(M, XY[:, 0], rcond=None)
+    sol_y, *_ = np.linalg.lstsq(M, XY[:, 1], rcond=None)
+    a0, a1, a2 = sol_x;
+    b0, b1, b2 = sol_y
+    A = np.array([[a1, a2], [b1, b2]], float);
+    q = np.array([a0, b0], float)
+    return A, q
+
+
+def read_gcps(array):
+    # Change to read from application GCPs
+    import csv
+    ij, XY = [], []
+    with open(path, newline="") as f:
+        r = csv.DictReader(f)
+
+        # attempt to be flexible with headers
+        def pick(d, keys):
+            for k in keys:
+                if k in d: return float(d[k])
+            raise KeyError(f"Missing any of {keys}")
+
+        for row in r:
+            try:
+                i = pick(row, ["i", "col", "pixel_i", "x_img", "ix"])
+                j = pick(row, ["j", "row", "pixel_j", "y_img", "jy"])
+                X = pick(row, ["X", "x", "map_x", "easting"])
+                Y = pick(row, ["Y", "y", "map_y", "northing"])
+            except Exception:
+                continue
+            ij.append((i, j));
+            XY.append((X, Y))
+    if not ij:
+        raise ValueError("No valid GCP rows found")
+    return np.array(ij, float), np.array(XY, float)
+
+
+def apply_affine(A, q, pts):
+    return (A @ pts.T).T + q
+
+
+def write_worldfile(A, q, basename="image_path"):
+    a1, a2 = A[0, 0], A[0, 1]
+    b1, b2 = A[1, 0], A[1, 1]
+    a0, b0 = q[0], q[1]
+    params = [a1, b1, a2, b2, a0, b0]  # A, D, B, E, C, F
+    # wld_path needs to be updated to write world files with image format-specific extension (.tfw, .jpw, etc.)
+    wld_path = f"{basename}.wld"
+    with open(wld_path, "w", newline="") as f:
+        for v in params:
+            f.write(f"{v:.12f}\n")
+    return os.path.abspath(wld_path)
+
+
+def export_corners_geojson(A, q, ncols, nrows, path):
+    # Pixel corners: (0,0), (ncols-1,0), (ncols-1,nrows-1), (0,nrows-1)
+    ij = np.array([[0, 0], [ncols - 1, 0], [ncols - 1, nrows - 1], [0, nrows - 1]], float)
+    XY = apply_affine(A, q, ij)
+    coords = XY.tolist()
+    coords.append(coords[0])  # close ring
+    gj = {
+        "type": "FeatureCollection",
+        "features": [{
+            "type": "Feature",
+            "properties": {},  # Add attributes here
+            "geometry": {"type": "Polygon", "coordinates": [coords]}
+        }]
+    }
+    with open(path, "w") as f:
+        json.dump(gj, f)
+    return os.path.abspath(path)
+
+
+def export_aoi_geojson(A, q, aoi_coords, path):
+    # area of interest from application list of clicked points
+    ij = np.array([aoi_coords], float)
+    XY = apply_affine(A, q, ij)
+    coords = XY.tolist()
+    coords.append(coords[0])  # close ring
+    gj = {
+        "type": "FeatureCollection",
+        "features": [{
+            "type": "Feature",
+            "properties": {},  # Add attributes here
+            "geometry": {"type": "Polygon", "coordinates": [coords]}
+        }]
+    }
+    with open(path, "w") as f:
+        json.dump(gj, f)
+    return os.path.abspath(path)
+
+
+
+def choose_transform_method():
+    inp = Inputs()
+    if inp.use_ls and inp.gcps:
+        ij, XY = read_gcps(inp.gcps)  # read from application inputs
+        A, q = ls_affine_from_gcps(ij, XY)
+        # ctr = {"P1_img":ij[0], "P2_img":ij[0], "P3_img":ij[0]}  # placeholder for plotting
+    else:
+        A, q, ctr = synth_controls(inp)
+
+"""
+if __name__ == "__main__":
+    main()
+"""
