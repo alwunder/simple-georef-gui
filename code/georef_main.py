@@ -175,6 +175,9 @@ class GeoRefApp(tk.Tk):
         )
         self.toolbar.grid(row=0, column=0, sticky="ew", pady=(2, 4))
 
+        # Georeferencing Ground Control Point table canvas goes here
+
+
         # Status bar across the bottom
         self.status_frame = ttk.Frame(self, padding=2)
         self.status_frame.grid(row=5, column=0, columnspan=2, sticky="ew")
@@ -204,6 +207,7 @@ class GeoRefApp(tk.Tk):
             0, 0, 0, 0, outline="red", width=2
         )
 
+        # Reference information below the thumbnail
         self.ref_count_label = ttk.Label(
             self.thumbnail_frame, textvariable=self.ref_count_text, anchor="w", font=("TkDefaultFont", 9)
         )
@@ -212,6 +216,8 @@ class GeoRefApp(tk.Tk):
             self.thumbnail_frame, textvariable=self.bbox_count_text, anchor="w", font=("TkDefaultFont", 9)
         )
         self.bbox_count_label.pack(padx=5, pady=(0, 5), anchor="w")
+        # Add additional image information here (Color mode, DPI, etc.)
+
 
     def set_active_tool_button(self, button_key=None):
         """Visually indicate which toolbar tool is active."""

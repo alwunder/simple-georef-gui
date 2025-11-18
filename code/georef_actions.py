@@ -120,7 +120,7 @@ class TiffOptionsDialog(tk.Toplevel):
     def _on_compression_changed(self, _event=None):
         for comp_pair in self.COMPRESSION_DESCRIPTIONS:
             if len(comp_pair) == 2 and comp_pair[0] == self.compression_var.get():
-                print(comp_pair[1])
+                #print(comp_pair[1])
                 comp_desc = comp_pair[1]
                 self.description.config(text=comp_desc)
                 break
