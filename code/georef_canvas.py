@@ -79,7 +79,7 @@ class ZoomPanCanvas(ttk.Frame):
             yscrollcommand=vbar.set,
             bg='gray'
         )
-        self.canvas.grid(row=0, column=0, sticky='nswe')
+        self.canvas.grid(row=0, column=0, padx=(2,0), sticky='nswe')
         self.__imframe.rowconfigure(0, weight=1)
         self.__imframe.columnconfigure(0, weight=1)
         hbar.configure(command=self.__scroll_x)

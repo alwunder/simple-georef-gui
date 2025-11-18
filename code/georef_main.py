@@ -163,7 +163,7 @@ class GeoRefApp(tk.Tk):
         self.main_frame.columnconfigure(0, weight=1)
         self.main_frame.rowconfigure(0, weight=0)
         self.main_frame.rowconfigure(1, weight=1)
-        self.main_frame.rowconfigure(2, weight=0)
+        self.main_frame.rowconfigure(5, weight=0)
 
         self.toolbar_style = ttk.Style(self)
         self.toolbar_style.configure("Toolbar.TButton", padding=0)
@@ -175,17 +175,21 @@ class GeoRefApp(tk.Tk):
         )
         self.toolbar.grid(row=0, column=0, sticky="ew", pady=(2, 4))
 
-        self.status_frame = ttk.Frame(self.main_frame)
-        self.status_frame.grid(row=2, column=0, sticky="ew")
+        # Status bar across the bottom
+        self.status_frame = ttk.Frame(self, padding=2)
+        self.status_frame.grid(row=5, column=0, columnspan=2, sticky="ew")
         self.status_frame.columnconfigure(0, weight=1)
+
+        self.status_separator = ttk.Separator(self.status_frame, orient="horizontal")
+        self.status_separator.grid(row=0, column=0, sticky="ew", columnspan=2)
 
         self.status_label = ttk.Label(
             self.status_frame, text="Open an image to begin georeferencing", anchor="w", font=("TkDefaultFont", 9)
         )
-        self.status_label.grid(row=0, column=0, sticky="w")
+        self.status_label.grid(row=1, column=0, sticky="w")
 
         self.map_info_label = ttk.Label(self.status_frame, text="", anchor="e", font=("TkDefaultFont", 9))
-        self.map_info_label.grid(row=0, column=1, sticky="e", padx=(10, 0))
+        self.map_info_label.grid(row=1, column=1, sticky="e", padx=(10, 0))
 
         # Thumbnail on the right
         self.thumbnail_frame = ttk.Frame(self, width=260)
