@@ -198,7 +198,7 @@ class GeoRefApp(tk.Tk):
         self.thumbnail_frame = ttk.Frame(self, width=260)
         self.thumbnail_frame.grid(row=0, column=1, sticky="ns")
         self.thumbnail_canvas = tk.Canvas(self.thumbnail_frame, width=240, height=240, bg="black")
-        self.thumbnail_canvas.pack(padx=5, pady=5)
+        self.thumbnail_canvas.grid(row=0, sticky="new", padx=5, pady=5)
         self.thumbnail_canvas_image_id = None
         self.thumbnail_placeholder_text_id = self.thumbnail_canvas.create_text(
             120, 120, text="Thumbnail will appear here", fill="white"
@@ -211,12 +211,18 @@ class GeoRefApp(tk.Tk):
         self.ref_count_label = ttk.Label(
             self.thumbnail_frame, textvariable=self.ref_count_text, anchor="w", font=("TkDefaultFont", 9)
         )
-        self.ref_count_label.pack(padx=5, pady=(0, 0), anchor="w")
+        self.ref_count_label.grid(row=2, padx=5, pady=(0, 0), sticky="w")
         self.bbox_count_label = ttk.Label(
             self.thumbnail_frame, textvariable=self.bbox_count_text, anchor="w", font=("TkDefaultFont", 9)
         )
-        self.bbox_count_label.pack(padx=5, pady=(0, 5), anchor="w")
-        # Add additional image information here (Color mode, DPI, etc.)
+        self.bbox_count_label.grid(row=3, padx=5, pady=(0, 5), sticky="w")
+        #   Add additional image information here (Color mode, DPI, etc.)
+
+        # Instructional text for tools at the bottom of the thumbnail frame
+        self.instruction_label = ttk.Label(
+            self.thumbnail_frame, text="Select a tool from the toolbar above", anchor="sw", font=("TkDefaultFont", 9)
+        )
+        self.instruction_label.grid(row=5, padx=5, sticky="sw")
 
 
     def set_active_tool_button(self, button_key=None):
