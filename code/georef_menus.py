@@ -99,7 +99,7 @@ def create_toolbar(parent, callbacks, button_style="Toolbar.TButton"):
             "Open an image or PDF to start georeferencing",
         ),
         (
-            "Save Image As...",
+            "Save Image As",
             callbacks["save_image_as"],
             "code/assets/SaveCopy_ea35.png",
             "Save open file as a TIFF image",

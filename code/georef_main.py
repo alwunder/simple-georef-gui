@@ -136,7 +136,7 @@ class GeoRefApp(tk.Tk):
         s = ttk.Style()
         #print(s.theme_names())  # Prints list of available themes
         # Choices are 'clam', 'alt', 'default', 'classic', 'vista', 'xpnative' (vista is default)
-        #s.theme_use("default")
+        #s.theme_use("alt")
         print(f"Current ttk.Style() theme: {s.theme_use()}")
 
 
@@ -170,8 +170,8 @@ class GeoRefApp(tk.Tk):
 
         self.toolbar_style = ttk.Style(self)
         self.toolbar_style.configure("Toolbar.TButton", padding=0)
-        self.toolbar_style.configure("ToolbarActive.TButton", padding=0, relief="sunken")
-        self.toolbar_style.map("ToolbarActive.TButton", background=[("!disabled", "#dbe9ff")])
+        self.toolbar_style.configure("ToolbarActive.TButton", padding=0)
+        #self.toolbar_style.map("ToolbarActive.TButton", background=[("!disabled", "#dbe9ff")])
 
         self.toolbar, self.toolbar_buttons = georef_menus.create_toolbar(
             self.main_frame, self.actions.callbacks, button_style="Toolbar.TButton"
@@ -228,7 +228,7 @@ class GeoRefApp(tk.Tk):
 
         self.message_label = ttk.Label(
             self.info_frame,
-            text="Use Identify to report pixel coordinates.",
+            text="",
             anchor="w",
             justify="left",
             width=36,
@@ -244,10 +244,15 @@ class GeoRefApp(tk.Tk):
         if not getattr(self, "toolbar_buttons", None):
             return
         for name, button in self.toolbar_buttons.items():
-            style_name = "ToolbarActive.TButton" if name == button_key else "Toolbar.TButton"
             try:
-                button.configure(style=style_name)
-            except tk.TclError:
+                if name == button_key:
+                    button.configure(style="ToolbarActive.TButton")
+                    button.state(["pressed"])
+                else:
+                    button.configure(style="Toolbar.TButton")
+                    button.state(["!pressed"])
+            except tk.TclError as e:
+                print(f"Failed to set active style for {name}: {e.args[0]}")
                 button.configure(style="Toolbar.TButton")
 
     def set_instruction_text(self, message_text):

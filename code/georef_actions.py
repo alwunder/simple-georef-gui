@@ -579,7 +579,7 @@ class GeoRefActions:
             return
         controller._click_mode = "reference_point"
         controller.config(cursor='crosshair')
-        controller.set_active_tool_button("Add Ref Point")
+        controller.set_active_tool_button("Add Reference Point")
         controller.set_instruction_text(
             "Click the image to add reference points; enter map coordinates for each point."
         )
@@ -607,7 +607,7 @@ class GeoRefActions:
         target_epsg = controller.projection_epsg
         try:
             print(
-                f"Transforming input coordinates ({input_x}, {input_y}) from EPSG:{input_epsg} "
+                f"\nTransforming input coordinates ({input_x}, {input_y}) from EPSG:{input_epsg} "
                 f"to EPSG:{target_epsg}"
             )
             map_x, map_y = coord_transform(input_epsg, target_epsg, input_x, input_y)
@@ -619,13 +619,13 @@ class GeoRefActions:
 
         controller.ref_points.append((pixel_x, pixel_y, map_x, map_y))
         print(
-            f"Stored reference point pixel ({pixel_x}, {pixel_y}) -> map ({map_x}, {map_y}) "
+            f"Stored reference point: pixel ({pixel_x}, {pixel_y}) -> map ({map_x}, {map_y}) "
             f"using EPSG {input_epsg} -> {target_epsg}"
         )
         controller.set_message_text(
             (
-                f"Added reference point pixel ({pixel_x}, {pixel_y}) -> map ({map_x}, {map_y}). "
-                "Click another location to continue or choose a different tool."
+                f"Added reference point:\npixel ({pixel_x}, {pixel_y}) -> map ({map_x}, {map_y}). "
+                "\r\nClick another location to continue or choose a different tool."
             )
         )
         controller.update_info_label()
@@ -660,7 +660,7 @@ class GeoRefActions:
         count = len(controller.bounding_box_points)
         status_message = (
             f"Bounding box point {count} added at pixel ({pixel_x}, {pixel_y}). "
-            "Double-click or press F2 to finish."
+            "\r\nDouble-click or press F2 to finish."
         )
         controller.set_message_text(status_message)
         controller.update_info_label()
@@ -684,7 +684,7 @@ class GeoRefActions:
         controller.set_message_text(
             (
                 f"Bounding box set from {len(controller.bounding_box_points)} point(s). "
-                "Identify tool active."
+                "\r\nIdentify tool active."
             )
         )
 

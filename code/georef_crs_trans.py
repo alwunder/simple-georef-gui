@@ -60,7 +60,7 @@ def coord_transform(in_id, out_id, map_x, map_y):
 
         # Transform
         trans_x, trans_y = transformer.transform(map_x, map_y)
-        print("\nTransform coordinates example:")
+        print("\nTransform coordinates:")
         print(f"Original {in_crs.name}: ({map_x}, {map_y})")
         print(f"Transformed {out_crs.name}: ({trans_x}, {trans_y})")
         return trans_x, trans_y
@@ -71,7 +71,7 @@ def coord_transform(in_id, out_id, map_x, map_y):
 def convert_dms_to_dd(dms_value: str) -> float:
     """Convert a DMS coordinate string (``dd mm ss.ss NSEW``) to decimal degrees."""
     try:
-        print(f"Converting DMS value '{dms_value}' to decimal degrees")
+        print(f"\r\nConverting DMS value '{dms_value}' to decimal degrees")
         cleaned = (dms_value.replace("°", " ")
                                .replace("'", " ")
                                .replace("\"", " "))
@@ -139,7 +139,7 @@ class Inputs:
     # Use currently loaded image path
     image_path = None
     # GCP CSV (optional): columns id,i,j,X,Y (header names flexible)
-    # Use GCPs entered by user via Add Ref Point tool
+    # Use GCPs entered by user via Add Reference Point tool
     gcps = None
     use_ls: bool = False  # if True and gcps provided, solve LS instead of one-point
     worldfile_basename: str = "image"  # writes <basename>.wld
