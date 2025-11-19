@@ -63,19 +63,19 @@ def create_menubar(root, callbacks):
 
     view_menu = tk.Menu(menubar, tearoff=0)
     view_menu.add_command(label="Zoom to Full Extent", command=callbacks["zoom_full_extent"], accelerator="Ctrl+0")
-    view_menu.add_command(label="Zoom 1:1 resolution", command=callbacks["zoom_1_1"], accelerator="Shift+Ctrl+0")
-    view_menu.add_command(label="Zoom in", command=callbacks["zoom_in"], accelerator="+")
-    view_menu.add_command(label="Zoom out", command=callbacks["zoom_out"], accelerator="-")
+    view_menu.add_command(label="Zoom 1:1 Resolution", command=callbacks["zoom_1_1"], accelerator="Shift+Ctrl+0")
+    view_menu.add_command(label="Zoom In", command=callbacks["zoom_in"], accelerator="+")
+    view_menu.add_command(label="Zoom Out", command=callbacks["zoom_out"], accelerator="-")
     menubar.add_cascade(label="View", menu=view_menu)
 
     georef_menu = tk.Menu(menubar, tearoff=0)
-    georef_menu.add_command(label="Set scale", command=callbacks["set_scale"])
+    georef_menu.add_command(label="Set Scale", command=callbacks["set_scale"])
     georef_menu.add_command(label="Set Projection", command=callbacks["set_projection"])
     georef_menu.add_separator()
-    georef_menu.add_command(label="Add reference point", command=callbacks["define_reference_point"])
-    georef_menu.add_command(label="Define bounding box", command=callbacks["define_bounding_box"])
+    georef_menu.add_command(label="Add Reference Point", command=callbacks["define_reference_point"])
+    georef_menu.add_command(label="Draw Bounding Box", command=callbacks["define_bounding_box"])
     georef_menu.add_separator()
-    georef_menu.add_command(label="Save georeferencing info", command=callbacks["save_georef_info"])
+    georef_menu.add_command(label="Save Georeferencing Info", command=callbacks["save_georef_info"])
     menubar.add_cascade(label="Georeference", menu=georef_menu)
 
     root.config(menu=menubar)
@@ -161,11 +161,11 @@ def create_toolbar(parent, callbacks, button_style="Toolbar.TButton"):
         (
             "Identify",
             callbacks["select_identify_tool"],
-            "code/assets/Label_e932.png",
+            "code/assets/Click_e8b0.png",
             "Report pixel coordinates by clicking the image",
         ),
         (
-            "Add Ref Point",
+            "Add Reference Point",
             callbacks["define_reference_point"],
             "code/assets/ClicktoDo_eb1d.png",
             "Add a reference point by clicking the image",

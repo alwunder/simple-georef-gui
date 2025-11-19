@@ -151,9 +151,10 @@ class GeoRefApp(tk.Tk):
         if hasattr(self.menubar, "view_menu"):
             self.menubar.view_menu.add_separator()
             self.menubar.view_menu.add_checkbutton(
-                label="Show Image Center Crosshair",
+                label="Show Canvas Center Crosshair",
                 variable=self.center_crosshair_var,
                 command=self.actions.toggle_center_crosshair,
+                accelerator="Ctrl+H",
             )
 
     def create_widgets(self):
@@ -221,17 +222,12 @@ class GeoRefApp(tk.Tk):
         self.bbox_count_label.grid(row=3, padx=5, pady=(0, 5), sticky="w")
         #   Add additional image information here (Color mode, DPI, etc.)
 
-        # Instructional text for tools at the bottom of the thumbnail frame
-        self.instruction_label = ttk.Label(
-            self.thumbnail_frame,
-            text="Instructions:",
-            anchor="sw",
-            font=("TkDefaultFont", 9),
-        )
-        self.instruction_label.grid(row=5, padx=5, sticky="sw")
+        # Application messages for tools below the thumbnail frame
+        self.info_frame = ttk.LabelFrame(self.thumbnail_frame, text="Messages:")
+        self.info_frame.grid(row=5, padx=5, pady=2, sticky="sew")
 
         self.message_label = ttk.Label(
-            self.thumbnail_frame,
+            self.info_frame,
             text="Use Identify to report pixel coordinates.",
             anchor="w",
             justify="left",
