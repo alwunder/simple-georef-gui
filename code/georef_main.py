@@ -231,8 +231,8 @@ class GeoRefApp(tk.Tk):
             text="",
             anchor="w",
             justify="left",
-            width=36,
-            wraplength=240,
+            width=32,
+            wraplength=230,
             font=("TkDefaultFont", 9),
         )
         self.message_label.grid(row=6, padx=5, pady=(2, 4), sticky="w")
