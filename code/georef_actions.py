@@ -417,9 +417,7 @@ class GeoRefActions:
                 zoom_widget.set_status_label(controller.status_label)
                 zoom_widget.set_crosshair_leg_length(controller.center_crosshair_leg_length)
                 zoom_widget.set_crosshair_enabled(controller.center_crosshair_var.get())
-                controller.status_label.config(
-                    text="Click the image to report pixel coordinates.", font=("TkDefaultFont", 9)
-                )
+                controller.set_message_text("Click the image to report pixel coordinates.")
                 controller.update_info_label()
                 controller.after(100, self.zoom_full_extent)
                 controller._temp_pdf_image = new_temp_image
@@ -554,9 +552,8 @@ class GeoRefActions:
         controller.config(cursor="arrow")
         controller.set_active_tool_button("Identify")
         controller.set_instruction_text("Click the image to report pixel coordinates.")
-        if controller.status_label:
-            status_text = "Open an image to begin georeferencing" if not controller.zoom_widget else "Click the image to report pixel coordinates."
-            controller.status_label.config(text=status_text, font=("TkDefaultFont", 9))
+        status_text = "Open an image to begin georeferencing" if not controller.zoom_widget else "Click the image to report pixel coordinates."
+        controller.set_message_text(status_text)
 
     def on_left_click(self, event):
         controller = self.controller
@@ -570,10 +567,7 @@ class GeoRefActions:
         else:
             controller.config(cursor='arrow')
             px, py = controller.zoom_widget.canvas_to_image_coords(event.x, event.y)
-            if controller.status_label:
-                controller.status_label.config(
-                    text=f"Pixel: ({px}, {py})", font=("TkDefaultFont", 9)
-                )
+            controller.set_message_text(f"Pixel: ({px}, {py})")
 
     def define_reference_point(self):
         controller = self.controller
@@ -589,11 +583,7 @@ class GeoRefActions:
         controller.set_instruction_text(
             "Click the image to add reference points; enter map coordinates for each point."
         )
-        if controller.status_label:
-            controller.status_label.config(
-                text="Reference point tool active. Click the image to add points.",
-                font=("TkDefaultFont", 9),
-            )
+        controller.set_message_text("Reference point tool active. Click the image to add points.")
 
     def add_reference_point(self, event):
         controller = self.controller
@@ -632,14 +622,12 @@ class GeoRefActions:
             f"Stored reference point pixel ({pixel_x}, {pixel_y}) -> map ({map_x}, {map_y}) "
             f"using EPSG {input_epsg} -> {target_epsg}"
         )
-        if controller.status_label:
-            controller.status_label.config(
-                text=(
-                    f"Added reference point pixel ({pixel_x}, {pixel_y}) -> map ({map_x}, {map_y}). "
-                    "Click another location to continue or choose a different tool."
-                ),
-                font=("TkDefaultFont", 9),
+        controller.set_message_text(
+            (
+                f"Added reference point pixel ({pixel_x}, {pixel_y}) -> map ({map_x}, {map_y}). "
+                "Click another location to continue or choose a different tool."
             )
+        )
         controller.update_info_label()
 
     def define_bounding_box(self):
@@ -656,11 +644,9 @@ class GeoRefActions:
         controller.set_instruction_text(
             "Click to add bounding box points; double-click or press F2 to finish."
         )
-        if controller.status_label:
-            controller.status_label.config(
-                text="Bounding box tool active. Click to add points; double-click or press F2 to finish.",
-                font=("TkDefaultFont", 9),
-            )
+        controller.set_message_text(
+            "Bounding box tool active. Click to add points; double-click or press F2 to finish."
+        )
         self._bind_bounding_box_finish_controls()
         self._update_bounding_box_preview()
 
@@ -676,8 +662,7 @@ class GeoRefActions:
             f"Bounding box point {count} added at pixel ({pixel_x}, {pixel_y}). "
             "Double-click or press F2 to finish."
         )
-        if controller.status_label:
-            controller.status_label.config(text=status_message, font=("TkDefaultFont", 9))
+        controller.set_message_text(status_message)
         controller.update_info_label()
         self._update_bounding_box_preview(event)
 
@@ -696,14 +681,12 @@ class GeoRefActions:
         controller.set_instruction_text("Click the image to report pixel coordinates.")
         self._unbind_bounding_box_finish_controls()
         self._clear_bounding_box_preview()
-        if controller.status_label:
-            controller.status_label.config(
-                text=(
-                    f"Bounding box set from {len(controller.bounding_box_points)} point(s). "
-                    "Identify tool active."
-                ),
-                font=("TkDefaultFont", 9),
+        controller.set_message_text(
+            (
+                f"Bounding box set from {len(controller.bounding_box_points)} point(s). "
+                "Identify tool active."
             )
+        )
 
     def _on_bounding_box_motion(self, event):
         self._update_bounding_box_preview(event)
