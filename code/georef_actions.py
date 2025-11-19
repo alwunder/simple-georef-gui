@@ -402,6 +402,12 @@ class GeoRefActions:
                 zoom_widget.grid(row=1, column=0, sticky="nsew")
                 controller.current_image_path = filename
                 controller.current_image_display_name = display_name
+                controller.ref_points = []
+                controller.bounding_box_points = []
+                controller.bounding_box_map_coords = []
+                controller.bounding_box_preview_item = None
+                controller._click_mode = None
+                controller.set_active_tool_button(None)
                 controller.scale_value = None
                 controller.projection_value = None
                 controller.projection_units = None
