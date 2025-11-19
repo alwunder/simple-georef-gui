@@ -159,6 +159,12 @@ def create_toolbar(parent, callbacks, button_style="Toolbar.TButton"):
             "",
         ),
         (
+            "Identify",
+            callbacks["select_identify_tool"],
+            "code/assets/Label_e932.png",
+            "Report pixel coordinates by clicking the image",
+        ),
+        (
             "Add Ref Point",
             callbacks["define_reference_point"],
             "code/assets/ClicktoDo_eb1d.png",

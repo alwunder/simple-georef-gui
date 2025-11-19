@@ -111,6 +111,7 @@ class GeoRefApp(tk.Tk):
         self.thumbnail_original_size = (1, 1)
         self.status_label = None
         self.map_info_label = None
+        self.message_label = None
         self.toolbar = None
         self.toolbar_buttons = {}
         self.active_tool_button = None
@@ -122,8 +123,8 @@ class GeoRefApp(tk.Tk):
 
         self.actions = georef_actions.GeoRefActions(self)
 
-        # click mode: None / "reference_point" / "bounding_box"
-        self._click_mode = None
+        # click mode: "identify" / "reference_point" / "bounding_box"
+        self._click_mode = "identify"
 
         # UI
         self.create_menus()
@@ -175,6 +176,7 @@ class GeoRefApp(tk.Tk):
             self.main_frame, self.actions.callbacks, button_style="Toolbar.TButton"
         )
         self.toolbar.grid(row=0, column=0, sticky="ew", pady=(2, 4))
+        self.set_active_tool_button("Identify")
 
         # Georeferencing Ground Control Point table canvas goes here
 
@@ -221,9 +223,23 @@ class GeoRefApp(tk.Tk):
 
         # Instructional text for tools at the bottom of the thumbnail frame
         self.instruction_label = ttk.Label(
-            self.thumbnail_frame, text="Select a tool from the toolbar above", anchor="sw", font=("TkDefaultFont", 9)
+            self.thumbnail_frame,
+            text="Instructions:",
+            anchor="sw",
+            font=("TkDefaultFont", 9),
         )
         self.instruction_label.grid(row=5, padx=5, sticky="sw")
+
+        self.message_label = ttk.Label(
+            self.thumbnail_frame,
+            text="Use Identify to report pixel coordinates.",
+            anchor="w",
+            justify="left",
+            width=36,
+            wraplength=240,
+            font=("TkDefaultFont", 9),
+        )
+        self.message_label.grid(row=6, padx=5, pady=(2, 4), sticky="w")
 
 
     def set_active_tool_button(self, button_key=None):
@@ -237,6 +253,13 @@ class GeoRefApp(tk.Tk):
                 button.configure(style=style_name)
             except tk.TclError:
                 button.configure(style="Toolbar.TButton")
+
+    def set_instruction_text(self, message_text):
+        self.set_message_text(message_text)
+
+    def set_message_text(self, message_text):
+        if getattr(self, "message_label", None):
+            self.message_label.config(text=message_text)
 
     def show_progress(self, title_text="Working...", message_text="Please wait"):
         if getattr(self, "progress_dialog", None):
