@@ -259,6 +259,7 @@ class GeoRefActions:
             "zoom_in": self.zoom_in,
             "zoom_out": self.zoom_out,
             "define_reference_point": self.define_reference_point,
+            "select_identify_tool": self.select_identify_tool,
             "define_bounding_box": self.define_bounding_box,
             "set_scale": self.set_scale,
             "set_projection": self.set_projection,
@@ -406,8 +407,6 @@ class GeoRefActions:
                 controller.bounding_box_points = []
                 controller.bounding_box_map_coords = []
                 controller.bounding_box_preview_item = None
-                controller._click_mode = None
-                controller.set_active_tool_button(None)
                 controller.scale_value = None
                 controller.projection_value = None
                 controller.projection_units = None
@@ -418,10 +417,15 @@ class GeoRefActions:
                 zoom_widget.set_status_label(controller.status_label)
                 zoom_widget.set_crosshair_leg_length(controller.center_crosshair_leg_length)
                 zoom_widget.set_crosshair_enabled(controller.center_crosshair_var.get())
-                controller.status_label.config(text="Open an image to begin georeferencing", font=("TkDefaultFont", 9))
+                controller.status_label.config(
+                    text="Click the image to report pixel coordinates.", font=("TkDefaultFont", 9)
+                )
                 controller.update_info_label()
                 controller.after(100, self.zoom_full_extent)
                 controller._temp_pdf_image = new_temp_image
+                controller.set_instruction_text("Click the image to report pixel coordinates.")
+                controller._click_mode = "identify"
+                controller.set_active_tool_button("Identify")
                 if prev_temp_image and prev_temp_image != new_temp_image:
                     self._safe_remove(prev_temp_image)
             except Exception as exc:
@@ -544,11 +548,21 @@ class GeoRefActions:
                     messagebox.showerror("Invalid projection", f"Could not set projection: {exc}")
         controller.update_info_label()
 
+    def select_identify_tool(self):
+        controller = self.controller
+        controller._click_mode = "identify"
+        controller.config(cursor="arrow")
+        controller.set_active_tool_button("Identify")
+        controller.set_instruction_text("Click the image to report pixel coordinates.")
+        if controller.status_label:
+            status_text = "Open an image to begin georeferencing" if not controller.zoom_widget else "Click the image to report pixel coordinates."
+            controller.status_label.config(text=status_text, font=("TkDefaultFont", 9))
+
     def on_left_click(self, event):
         controller = self.controller
         if not controller.zoom_widget:
             return
-        mode = getattr(controller, "_click_mode", None)
+        mode = getattr(controller, "_click_mode", "identify")
         if mode == "reference_point":
             self.add_reference_point(event)
         elif mode == "bounding_box":
@@ -556,7 +570,10 @@ class GeoRefActions:
         else:
             controller.config(cursor='arrow')
             px, py = controller.zoom_widget.canvas_to_image_coords(event.x, event.y)
-            messagebox.showinfo("Image Coordinate", f"Pixel: ({px}, {py})")
+            if controller.status_label:
+                controller.status_label.config(
+                    text=f"Pixel: ({px}, {py})", font=("TkDefaultFont", 9)
+                )
 
     def define_reference_point(self):
         controller = self.controller
@@ -566,26 +583,27 @@ class GeoRefActions:
         if not getattr(controller, "projection_epsg", None):
             messagebox.showerror("Projection Required", "Set a projection before adding reference points.")
             return
-        messagebox.showinfo("Reference Point", "Left-click on the image to add a reference point.")
         controller._click_mode = "reference_point"
         controller.config(cursor='crosshair')
         controller.set_active_tool_button("Add Ref Point")
+        controller.set_instruction_text(
+            "Click the image to add reference points; enter map coordinates for each point."
+        )
+        if controller.status_label:
+            controller.status_label.config(
+                text="Reference point tool active. Click the image to add points.",
+                font=("TkDefaultFont", 9),
+            )
 
     def add_reference_point(self, event):
         controller = self.controller
         if not getattr(controller, "projection_epsg", None):
             messagebox.showerror("Error", "Set a projection before adding reference points.")
-            controller._click_mode = None
-            controller.config(cursor='arrow')
-            controller.set_active_tool_button(None)
+            self.select_identify_tool()
             return
         pixel_x, pixel_y = controller.zoom_widget.canvas_to_image_coords(event.x, event.y)
         dialog = ReferencePointDialog(controller, INPUT_EPSG_OPTIONS)
         if not getattr(dialog, "result", None):
-            controller._click_mode = None
-            controller.config(cursor='arrow')
-            controller.set_active_tool_button(None)
-            controller.update_info_label()
             return
 
         try:
@@ -593,10 +611,6 @@ class GeoRefActions:
             input_y = self._parse_coordinate_input(dialog.result["y"])
         except ValueError as exc:
             messagebox.showerror("Error", str(exc))
-            controller._click_mode = None
-            controller.config(cursor='arrow')
-            controller.set_active_tool_button(None)
-            controller.update_info_label()
             return
 
         input_epsg = dialog.result["epsg"]
@@ -611,10 +625,6 @@ class GeoRefActions:
                 raise ValueError("Coordinate transform returned no result")
         except Exception as exc:
             messagebox.showerror("Error", f"Failed to transform coordinates: {exc}")
-            controller._click_mode = None
-            controller.config(cursor='arrow')
-            controller.set_active_tool_button(None)
-            controller.update_info_label()
             return
 
         controller.ref_points.append((pixel_x, pixel_y, map_x, map_y))
@@ -622,17 +632,14 @@ class GeoRefActions:
             f"Stored reference point pixel ({pixel_x}, {pixel_y}) -> map ({map_x}, {map_y}) "
             f"using EPSG {input_epsg} -> {target_epsg}"
         )
-        messagebox.showinfo(
-            "Reference Points",
-            (
-                "Reference point added:\n"
-                f"Pixel ({pixel_x}, {pixel_y}) -> Map ({map_x}, {map_y})\n"
-                f"Input EPSG: {input_epsg}  Target EPSG: {target_epsg}"
-            ),
-        )
-        controller._click_mode = None
-        controller.config(cursor='arrow')
-        controller.set_active_tool_button(None)
+        if controller.status_label:
+            controller.status_label.config(
+                text=(
+                    f"Added reference point pixel ({pixel_x}, {pixel_y}) -> map ({map_x}, {map_y}). "
+                    "Click another location to continue or choose a different tool."
+                ),
+                font=("TkDefaultFont", 9),
+            )
         controller.update_info_label()
 
     def define_bounding_box(self):
@@ -640,16 +647,20 @@ class GeoRefActions:
         if len(controller.ref_points) < 3:
             messagebox.showerror("Error", "At least 3 reference points are required to define a bounding box.")
             return
-        messagebox.showinfo(
-            "Bounding Box",
-            "Left-click to add bounding box points. Double-click or press F2 when finished.",
-        )
         self._clear_bounding_box_preview()
         controller.bounding_box_points = []
         controller.bounding_box_map_coords = []
         controller._click_mode = "bounding_box"
         controller.config(cursor='crosshair')
         controller.set_active_tool_button("Draw Bounding Box")
+        controller.set_instruction_text(
+            "Click to add bounding box points; double-click or press F2 to finish."
+        )
+        if controller.status_label:
+            controller.status_label.config(
+                text="Bounding box tool active. Click to add points; double-click or press F2 to finish.",
+                font=("TkDefaultFont", 9),
+            )
         self._bind_bounding_box_finish_controls()
         self._update_bounding_box_preview()
 
@@ -677,17 +688,22 @@ class GeoRefActions:
         if len(controller.bounding_box_points) < 3:
             messagebox.showerror("Bounding Box", "At least 3 bounding box points are required.")
             return
-        controller._click_mode = None
+        controller._click_mode = "identify"
         controller.config(cursor='arrow')
         controller.bounding_box_map_coords = [(px, py) for px, py in controller.bounding_box_points]
         controller.update_info_label()
-        controller.set_active_tool_button(None)
+        controller.set_active_tool_button("Identify")
+        controller.set_instruction_text("Click the image to report pixel coordinates.")
         self._unbind_bounding_box_finish_controls()
         self._clear_bounding_box_preview()
-        messagebox.showinfo(
-            "Bounding Box",
-            f"Bounding box set from {len(controller.bounding_box_points)} point(s) (dummy conversion).",
-        )
+        if controller.status_label:
+            controller.status_label.config(
+                text=(
+                    f"Bounding box set from {len(controller.bounding_box_points)} point(s). "
+                    "Identify tool active."
+                ),
+                font=("TkDefaultFont", 9),
+            )
 
     def _on_bounding_box_motion(self, event):
         self._update_bounding_box_preview(event)
