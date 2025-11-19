@@ -97,6 +97,7 @@ class GeoRefApp(tk.Tk):
         self.bounding_box_preview_item = None
         self.scale_value = None
         self.projection_value = None
+        self.projection_epsg = None
         self.projection_units = None
         self._temp_pdf_image = None
 
@@ -357,7 +358,8 @@ class GeoRefApp(tk.Tk):
             if getattr(self, "scale_value", None) is not None:
                 info_parts.append(f"Scale: {self.scale_value}")
             if getattr(self, "projection_value", None) is not None:
-                info_parts.append(f"Projection: {self.projection_value} ({self.projection_units})")
+                epsg_text = f"EPSG:{self.projection_epsg} " if getattr(self, "projection_epsg", None) else ""
+                info_parts.append(f"Projection: {epsg_text}{self.projection_value} ({self.projection_units})")
             self.map_info_label.config(text="  ".join(info_parts))
 
         if getattr(self, "ref_count_text", None):

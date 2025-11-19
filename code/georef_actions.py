@@ -11,10 +11,28 @@ from tkinter import filedialog, messagebox, simpledialog, ttk
 from PIL import Image
 
 from .georef_canvas import ZoomPanCanvas
-from .georef_crs_trans import epsg_pyproj
+from .georef_crs_trans import coord_transform, convert_dms_to_dd, epsg_pyproj
 
 _fitz_spec = importlib.util.find_spec("fitz")
 fitz = importlib.import_module("fitz") if _fitz_spec else None
+
+
+INPUT_EPSG_OPTIONS = [
+    ("2204", "TN SPC NAD27 (US ft)"),
+    ("2274", "TN SPC NAD83 (US ft)"),
+    ("3857", "Web Mercator WGS84 (meters)"),
+    ("4267", "NAD27 (degrees)"),
+    ("4269", "NAD83 (degrees)"),
+    ("4326", "WGS84 (degrees)"),
+    ("26715", "NAD27 / UTM zone 15N"),
+    ("26716", "NAD27 / UTM zone 16N"),
+    ("26717", "NAD27 / UTM zone 17N"),
+    ("26915", "NAD83 / UTM zone 15N"),
+    ("26916", "NAD83 / UTM zone 16N"),
+    ("26917", "NAD83 / UTM zone 17N"),
+    ("32036", "TN SPC NAD27 (US ft) [DEPRECATED; USE 2204.]"),
+    ("32136", "TN SPC NAD83 (meters)"),
+]
 
 
 class TiffOptionsDialog(tk.Toplevel):
@@ -164,6 +182,64 @@ class TiffOptionsDialog(tk.Toplevel):
         return dialog.result
 
 
+class ReferencePointDialog(simpledialog.Dialog):
+    """Dialog to capture map coordinates and input CRS for a reference point."""
+
+    def __init__(self, parent, epsg_options):
+        self.epsg_options = epsg_options
+        self.x_var = tk.StringVar()
+        self.y_var = tk.StringVar()
+        self.display_options = [f"{code} - {label}" for code, label in epsg_options]
+        default_display = self.display_options[0] if self.display_options else ""
+        self.epsg_var = tk.StringVar(value=default_display)
+        self.display_to_epsg = {display: code for (code, _), display in zip(epsg_options, self.display_options)}
+        super().__init__(parent, title="Map Coordinates")
+
+    def body(self, master):
+        instruction = (
+            "Enter X and Y coordinates (DMS (dd mm ss.ss NSEW), DD (dd.dd) or projected coordinates (mmmm.mm)) "
+            "which correspond with the clicked point on the map image."
+        )
+        ttk.Label(master, text=instruction, wraplength=360, justify="left").grid(
+            row=0, column=0, columnspan=2, sticky="w", pady=(0, 10)
+        )
+
+        ttk.Label(master, text="X / Easting:").grid(row=1, column=0, sticky="e", padx=(0, 6))
+        x_entry = ttk.Entry(master, width=28, textvariable=self.x_var)
+        x_entry.grid(row=1, column=1, sticky="w")
+
+        ttk.Label(master, text="Y / Northing:").grid(row=2, column=0, sticky="e", padx=(0, 6), pady=(6, 0))
+        y_entry = ttk.Entry(master, width=28, textvariable=self.y_var)
+        y_entry.grid(row=2, column=1, sticky="w", pady=(6, 0))
+
+        ttk.Label(master, text="Input EPSG:").grid(row=3, column=0, sticky="e", padx=(0, 6), pady=(10, 0))
+        self.epsg_combo = ttk.Combobox(
+            master,
+            textvariable=self.epsg_var,
+            values=self.display_options,
+            state="readonly",
+            width=32,
+        )
+        self.epsg_combo.grid(row=3, column=1, sticky="w", pady=(10, 0))
+
+        return x_entry
+
+    def validate(self):
+        if not self.x_var.get().strip() or not self.y_var.get().strip():
+            messagebox.showerror("Invalid input", "Both X/Easting and Y/Northing are required.")
+            return False
+        return True
+
+    def apply(self):
+        selected_display = self.epsg_var.get()
+        epsg_code = self.display_to_epsg.get(selected_display, selected_display.split()[0])
+        self.result = {
+            "x": self.x_var.get(),
+            "y": self.y_var.get(),
+            "epsg": epsg_code,
+        }
+
+
 class GeoRefActions:
     """Encapsulate command callbacks operating on a :class:`GeoRefApp`."""
 
@@ -190,6 +266,19 @@ class GeoRefActions:
             "toggle_center_crosshair": self.toggle_center_crosshair,
             "exit": controller.quit,
         }
+
+    def _parse_coordinate_input(self, coord_text):
+        cleaned = coord_text.strip()
+        if not cleaned:
+            raise ValueError("Coordinate value is required.")
+        try:
+            return convert_dms_to_dd(cleaned)
+        except Exception as exc:
+            print(f"DMS parsing failed for '{cleaned}': {exc}")
+        try:
+            return float(cleaned)
+        except ValueError as exc:
+            raise ValueError(f"Could not parse coordinate value '{coord_text}'.") from exc
 
     def open_file(self):
         controller = self.controller
@@ -313,6 +402,16 @@ class GeoRefActions:
                 zoom_widget.grid(row=1, column=0, sticky="nsew")
                 controller.current_image_path = filename
                 controller.current_image_display_name = display_name
+                controller.ref_points = []
+                controller.bounding_box_points = []
+                controller.bounding_box_map_coords = []
+                controller.bounding_box_preview_item = None
+                controller._click_mode = None
+                controller.set_active_tool_button(None)
+                controller.scale_value = None
+                controller.projection_value = None
+                controller.projection_units = None
+                controller.projection_epsg = None
                 controller.update_window_title()
                 controller.generate_thumbnail(filename)
                 zoom_widget.set_left_click_handler(self.on_left_click)
@@ -433,10 +532,16 @@ class GeoRefActions:
             if result.strip() == "":
                 controller.projection_value = None
                 controller.projection_units = None
+                controller.projection_epsg = None
             else:
-                crs_name, crs_unit = epsg_pyproj(result.strip())
-                controller.projection_value = crs_name
-                controller.projection_units = crs_unit
+                crs_input = result.strip()
+                try:
+                    crs_name, crs_unit = epsg_pyproj(crs_input)
+                    controller.projection_value = crs_name
+                    controller.projection_units = crs_unit
+                    controller.projection_epsg = crs_input
+                except Exception as exc:
+                    messagebox.showerror("Invalid projection", f"Could not set projection: {exc}")
         controller.update_info_label()
 
     def on_left_click(self, event):
@@ -458,6 +563,9 @@ class GeoRefActions:
         if not controller.zoom_widget:
             messagebox.showerror("Error", "Open an image first.")
             return
+        if not getattr(controller, "projection_epsg", None):
+            messagebox.showerror("Projection Required", "Set a projection before adding reference points.")
+            return
         messagebox.showinfo("Reference Point", "Left-click on the image to add a reference point.")
         controller._click_mode = "reference_point"
         controller.config(cursor='crosshair')
@@ -465,18 +573,63 @@ class GeoRefActions:
 
     def add_reference_point(self, event):
         controller = self.controller
+        if not getattr(controller, "projection_epsg", None):
+            messagebox.showerror("Error", "Set a projection before adding reference points.")
+            controller._click_mode = None
+            controller.config(cursor='arrow')
+            controller.set_active_tool_button(None)
+            return
         pixel_x, pixel_y = controller.zoom_widget.canvas_to_image_coords(event.x, event.y)
-        coord_str = simpledialog.askstring("Map Coordinates", "Enter map coordinates as 'x,y':")
-        if coord_str:
-            try:
-                map_x, map_y = map(float, coord_str.split(","))
-                controller.ref_points.append((pixel_x, pixel_y, map_x, map_y))
-                messagebox.showinfo(
-                    "Reference Points",
-                    f"Reference point added:\nPixel ({pixel_x}, {pixel_y}) -> Map ({map_x}, {map_y})"
-                )
-            except Exception:
-                messagebox.showerror("Error", "Invalid map coordinates. Use the format x,y")
+        dialog = ReferencePointDialog(controller, INPUT_EPSG_OPTIONS)
+        if not getattr(dialog, "result", None):
+            controller._click_mode = None
+            controller.config(cursor='arrow')
+            controller.set_active_tool_button(None)
+            controller.update_info_label()
+            return
+
+        try:
+            input_x = self._parse_coordinate_input(dialog.result["x"])
+            input_y = self._parse_coordinate_input(dialog.result["y"])
+        except ValueError as exc:
+            messagebox.showerror("Error", str(exc))
+            controller._click_mode = None
+            controller.config(cursor='arrow')
+            controller.set_active_tool_button(None)
+            controller.update_info_label()
+            return
+
+        input_epsg = dialog.result["epsg"]
+        target_epsg = controller.projection_epsg
+        try:
+            print(
+                f"Transforming input coordinates ({input_x}, {input_y}) from EPSG:{input_epsg} "
+                f"to EPSG:{target_epsg}"
+            )
+            map_x, map_y = coord_transform(input_epsg, target_epsg, input_x, input_y)
+            if map_x is None or map_y is None:
+                raise ValueError("Coordinate transform returned no result")
+        except Exception as exc:
+            messagebox.showerror("Error", f"Failed to transform coordinates: {exc}")
+            controller._click_mode = None
+            controller.config(cursor='arrow')
+            controller.set_active_tool_button(None)
+            controller.update_info_label()
+            return
+
+        controller.ref_points.append((pixel_x, pixel_y, map_x, map_y))
+        print(
+            f"Stored reference point pixel ({pixel_x}, {pixel_y}) -> map ({map_x}, {map_y}) "
+            f"using EPSG {input_epsg} -> {target_epsg}"
+        )
+        messagebox.showinfo(
+            "Reference Points",
+            (
+                "Reference point added:\n"
+                f"Pixel ({pixel_x}, {pixel_y}) -> Map ({map_x}, {map_y})\n"
+                f"Input EPSG: {input_epsg}  Target EPSG: {target_epsg}"
+            ),
+        )
         controller._click_mode = None
         controller.config(cursor='arrow')
         controller.set_active_tool_button(None)
