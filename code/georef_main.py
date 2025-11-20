@@ -95,6 +95,11 @@ class GeoRefApp(tk.Tk):
         self.bounding_box_points = []
         self.bounding_box_map_coords = []
         self.bounding_box_preview_item = None
+        self.azimuth_reference = None
+        self.azimuth_line_points = []
+        self.azimuth_preview_item = None
+        self.azimuth_type = None
+        self.azimuth_inputs = None
         self.scale_value = None
         self.projection_value = None
         self.projection_epsg = None
@@ -423,6 +428,9 @@ class GeoRefApp(tk.Tk):
 
     def add_reference_point(self, event):
         return self.actions.add_reference_point(event)
+
+    def define_ground_control_azimuth(self):
+        self.actions.define_ground_control_azimuth()
 
     def define_bounding_box(self):
         self.actions.define_bounding_box()

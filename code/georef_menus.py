@@ -73,6 +73,9 @@ def create_menubar(root, callbacks):
     georef_menu.add_command(label="Set Projection", command=callbacks["set_projection"])
     georef_menu.add_separator()
     georef_menu.add_command(label="Add Reference Point", command=callbacks["define_reference_point"])
+    georef_menu.add_command(
+        label="Ground Control / Azimuth", command=callbacks["define_ground_control_azimuth"]
+    )
     georef_menu.add_command(label="Draw Bounding Box", command=callbacks["define_bounding_box"])
     georef_menu.add_separator()
     georef_menu.add_command(label="Save Georeferencing Info", command=callbacks["save_georef_info"])
@@ -169,6 +172,12 @@ def create_toolbar(parent, callbacks, button_style="Toolbar.TButton"):
             callbacks["define_reference_point"],
             "code/assets/ClicktoDo_eb1d.png",
             "Add a reference point by clicking the image",
+        ),
+        (
+            "Ground Control Azimuth",
+            callbacks["define_ground_control_azimuth"],
+            "code/assets/MapPin2_e7b7.png",
+            "Add a ground control point with an azimuth line",
         ),
         (
             "Draw Bounding Box",
