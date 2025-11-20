@@ -249,7 +249,7 @@ class AzimuthReferencePointDialog(ReferencePointDialog):
 
     def buttonbox(self):
         box = ttk.Frame(self)
-        box.grid(row=4, column=0, columnspan=2, pady=(14, 0), sticky="ew")
+        box.pack(side=tk.BOTTOM, fill=tk.X, pady=(14, 0))
         box.columnconfigure(1, weight=1)
 
         ttk.Label(
