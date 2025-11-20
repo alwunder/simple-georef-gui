@@ -479,6 +479,13 @@ class GeoRefActions:
                 controller.azimuth_preview_item = None
                 controller.azimuth_type = None
                 controller.azimuth_inputs = None
+                controller.scale_line_points = []
+                controller.scale_preview_item = None
+                controller.i_sb0 = None
+                controller.j_sb0 = None
+                controller.i_sb1 = None
+                controller.j_sb1 = None
+                controller.Dm_scale = None
                 controller.scale_value = None
                 controller.projection_value = None
                 controller.projection_units = None
@@ -584,20 +591,19 @@ class GeoRefActions:
 
     def set_scale(self):
         controller = self.controller
-        result = simpledialog.askstring("Set Scale", "Enter scale (integer) [blank to clear]:")
-        if result is not None:
-            if result.strip() == "":
-                controller.scale_value = None
-            else:
-                try:
-                    controller.scale_value = int(result)
-                    if controller.scale_value < 1:
-                        raise ValueError
-                except ValueError:
-                    messagebox.showerror("Invalid input", "Scale must be a positive integer.")
-                    self.set_scale()
-                    return
-        controller.update_info_label()
+        if not controller.zoom_widget:
+            messagebox.showerror("Error", "Open an image first.")
+            return
+        controller.scale_line_points = []
+        self._clear_scale_preview()
+        controller._click_mode = "measure_scale"
+        controller.config(cursor='crosshair')
+        controller.set_active_tool_button("Measure Image Scale")
+        controller.set_instruction_text("Click two points on the map representing a scale unit")
+        controller.set_message_text("Scale measurement tool active. Click the first point on the scale bar.")
+        if controller.zoom_widget:
+            controller.zoom_widget.set_motion_handler(self._on_measure_scale_motion)
+            controller.zoom_widget.set_double_click_handler(None)
 
     def set_projection(self):
         controller = self.controller
@@ -624,6 +630,8 @@ class GeoRefActions:
         controller.config(cursor="arrow")
         controller.set_active_tool_button("Identify")
         controller.set_instruction_text("Click the image to report pixel coordinates.")
+        if controller.zoom_widget:
+            controller.zoom_widget.set_motion_handler(None)
         status_text = "Open an image to begin georeferencing" if not controller.zoom_widget else "Click the image to report pixel coordinates."
         controller.set_message_text(status_text)
 
@@ -642,10 +650,32 @@ class GeoRefActions:
             self._capture_reference_origin_line(event)
         elif mode == "azimuth_draw_new_origin":
             self._capture_new_origin_line(event)
+        elif mode == "measure_scale":
+            self.add_scale_point(event)
         else:
             controller.config(cursor='arrow')
             px, py = controller.zoom_widget.canvas_to_image_coords(event.x, event.y)
             controller.set_message_text(f"Pixel: ({px}, {py})")
+
+    def add_scale_point(self, event):
+        controller = self.controller
+        zoom_widget = controller.zoom_widget
+        if not zoom_widget or getattr(controller, "_click_mode", None) != "measure_scale":
+            return
+        pixel_x, pixel_y = zoom_widget.canvas_to_image_coords(event.x, event.y)
+        controller.scale_line_points.append((pixel_x, pixel_y))
+        if len(controller.scale_line_points) == 1:
+            controller.set_message_text(
+                "First point recorded. Click the second point on the scale bar to finish."
+            )
+            self._on_measure_scale_motion(event)
+            return
+
+        controller.scale_line_points = controller.scale_line_points[:2]
+        start_canvas = zoom_widget.image_to_canvas_coords(*controller.scale_line_points[0])
+        end_canvas = zoom_widget.image_to_canvas_coords(*controller.scale_line_points[1])
+        self._update_scale_preview(start_canvas, end_canvas)
+        self._complete_scale_measurement()
 
     def define_ground_control_point(self):
         controller = self.controller
@@ -1007,6 +1037,114 @@ class GeoRefActions:
             except Exception:
                 pass
         controller.azimuth_preview_item = None
+
+    def _on_measure_scale_motion(self, event):
+        controller = self.controller
+        if not controller.scale_line_points:
+            self._clear_scale_preview()
+            return
+        zoom_widget = controller.zoom_widget
+        start_canvas = zoom_widget.image_to_canvas_coords(*controller.scale_line_points[0])
+        cursor_point = (
+            zoom_widget.canvas.canvasx(event.x),
+            zoom_widget.canvas.canvasy(event.y),
+        )
+        self._update_scale_preview(start_canvas, cursor_point)
+
+    def _update_scale_preview(self, start_canvas, end_canvas):
+        controller = self.controller
+        zoom_widget = getattr(controller, "zoom_widget", None)
+        if not zoom_widget:
+            return
+        canvas = zoom_widget.canvas
+        coords = [start_canvas[0], start_canvas[1], end_canvas[0], end_canvas[1]]
+        preview_item = getattr(controller, "scale_preview_item", None)
+        try:
+            if preview_item and canvas.type(preview_item) == 'line':
+                canvas.coords(preview_item, *coords)
+                canvas.itemconfigure(preview_item, fill="#444444", dash=(4, 3), width=1)
+            else:
+                self._clear_scale_preview()
+                controller.scale_preview_item = canvas.create_line(
+                    *coords,
+                    fill="#444444",
+                    dash=(4, 3),
+                    width=1,
+                    tags=('scale-preview',),
+                )
+            canvas.tag_raise(controller.scale_preview_item)
+        except Exception:
+            self._clear_scale_preview()
+
+    def _clear_scale_preview(self):
+        controller = self.controller
+        zoom_widget = getattr(controller, "zoom_widget", None)
+        if zoom_widget and getattr(controller, "scale_preview_item", None):
+            try:
+                zoom_widget.canvas.delete(controller.scale_preview_item)
+            except Exception:
+                pass
+        controller.scale_preview_item = None
+
+    def _prompt_scale_units(self):
+        while True:
+            result = simpledialog.askstring("Measure Image Scale", "Enter number of map units")
+            if result is None:
+                return None
+            try:
+                scale_units = float(result)
+                if scale_units <= 0:
+                    raise ValueError
+                return scale_units
+            except ValueError:
+                messagebox.showerror("Invalid input", "Map units must be a positive number.")
+
+    def _reset_scale_mode(self, message_text=None):
+        controller = self.controller
+        controller._click_mode = "identify"
+        controller.config(cursor='arrow')
+        controller.set_active_tool_button("Identify")
+        controller.set_instruction_text("Click the image to report pixel coordinates.")
+        if controller.zoom_widget:
+            controller.zoom_widget.set_motion_handler(None)
+        if message_text is not None:
+            controller.set_message_text(message_text)
+
+    def _complete_scale_measurement(self):
+        controller = self.controller
+        if len(controller.scale_line_points) < 2:
+            return
+        zoom_widget = controller.zoom_widget
+        if zoom_widget:
+            zoom_widget.set_motion_handler(None)
+
+        scale_units = self._prompt_scale_units()
+        if scale_units is None:
+            self._clear_scale_preview()
+            controller.scale_line_points = []
+            self._reset_scale_mode("Scale measurement canceled. Identify tool active.")
+            return
+
+        p1 = controller.scale_line_points[0]
+        p2 = controller.scale_line_points[1]
+        controller.i_sb0 = float(p1[0])
+        controller.j_sb0 = float(p1[1])
+        controller.i_sb1 = float(p2[0])
+        controller.j_sb1 = float(p2[1])
+        controller.Dm_scale = float(scale_units)
+        controller.scale_value = controller.Dm_scale
+
+        if zoom_widget:
+            start_canvas = zoom_widget.image_to_canvas_coords(*p1)
+            end_canvas = zoom_widget.image_to_canvas_coords(*p2)
+            self._update_scale_preview(start_canvas, end_canvas)
+
+        controller.update_info_label()
+        message_text = (
+            f"Stored scale line from ({p1[0]}, {p1[1]}) to ({p2[0]}, {p2[1]}) "
+            f"representing {controller.Dm_scale} map units."
+        )
+        self._reset_scale_mode(message_text)
 
     def _clear_area_of_interest_preview(self):
         controller = self.controller

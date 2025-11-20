@@ -69,7 +69,7 @@ def create_menubar(root, callbacks):
     menubar.add_cascade(label="View", menu=view_menu)
 
     georef_menu = tk.Menu(menubar, tearoff=0)
-    georef_menu.add_command(label="Set Scale", command=callbacks["set_scale"])
+    georef_menu.add_command(label="Measure Image Scale", command=callbacks["set_scale"])
     georef_menu.add_command(label="Set Projection", command=callbacks["set_projection"])
     georef_menu.add_separator()
     georef_menu.add_command(label="Add Reference Point", command=callbacks["define_ground_control_point"])
@@ -162,10 +162,10 @@ def create_toolbar(parent, callbacks, button_style="Toolbar.TButton"):
             "",
         ),
         (
-            "Set Scale",
+            "Measure Image Scale",
             callbacks["set_scale"],
             "code/assets/UnitHoriz_ecc6.png",
-            "Specify the map scale",
+            "Measure a scale bar on the map image",
         ),
         (
             "Single GCP-Azimuth",

@@ -100,6 +100,13 @@ class GeoRefApp(tk.Tk):
         self.azimuth_preview_item = None
         self.azimuth_type = None
         self.azimuth_inputs = None
+        self.scale_line_points = []
+        self.scale_preview_item = None
+        self.i_sb0 = None
+        self.j_sb0 = None
+        self.i_sb1 = None
+        self.j_sb1 = None
+        self.Dm_scale = None
         self.scale_value = None
         self.projection_value = None
         self.projection_epsg = None
@@ -384,7 +391,9 @@ class GeoRefApp(tk.Tk):
     def update_info_label(self):
         if getattr(self, "map_info_label", None):
             info_parts = []
-            if getattr(self, "scale_value", None) is not None:
+            if getattr(self, "Dm_scale", None) is not None:
+                info_parts.append(f"Scale: {self.Dm_scale} map units")
+            elif getattr(self, "scale_value", None) is not None:
                 info_parts.append(f"Scale: {self.scale_value}")
             if getattr(self, "projection_value", None) is not None:
                 epsg_text = f"EPSG:{self.projection_epsg} " if getattr(self, "projection_epsg", None) else ""
