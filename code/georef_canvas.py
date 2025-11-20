@@ -301,8 +301,8 @@ class ZoomPanCanvas(ttk.Frame):
 
     # --- Helpers ---
     def outside(self, x, y):
-        bbox = self.canvas.coords(self.container)
-        return not (bbox[0] < x < bbox[2] and bbox[1] < y < bbox[3])
+        aoi = self.canvas.coords(self.container)
+        return not (aoi[0] < x < aoi[2] and aoi[1] < y < aoi[3])
 
     # --- Wheel zoom (cursor-centered) ---
     def __wheel(self, event):

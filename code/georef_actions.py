@@ -30,7 +30,7 @@ INPUT_EPSG_OPTIONS = [
     ("26915", "NAD83 / UTM zone 15N"),
     ("26916", "NAD83 / UTM zone 16N"),
     ("26917", "NAD83 / UTM zone 17N"),
-    ("32036", "TN SPC NAD27 (US ft) [DEPRECATED; USE 2204.]"),
+    ("32036", "TN SPC NAD27 (US ft) [DEPRECATED; USE 2204]"),
     ("32136", "TN SPC NAD83 (meters)"),
 ]
 
@@ -38,16 +38,7 @@ INPUT_EPSG_OPTIONS = [
 class TiffOptionsDialog(tk.Toplevel):
     """Modal dialog prompting for TIFF export options."""
 
-    COMPRESSION_OPTIONS = (
-        "tiff_lzw",
-        "jpeg",
-        "packbits",
-        "tiff_adobe_deflate",
-        "lzma",
-        "zstd",
-    )
-
-    COMPRESSION_DESCRIPTIONS = [
+    COMPRESSION_OPTIONS = [
         ("tiff_lzw", "Lempel-Ziv-Welch (LZW) is a widely supported lossless data compression algorithm that works by creating a dictionary of repeating patterns making it very efficient for storing images of all types."),
         ("jpeg", "Using JPEG compression on a TIFF can be useful when file size is a priority, but is lossy and may introduce artifacts. It is not recommended for high-quality archival storage of scanned documents."),
         ("packbits", "PackBits is a simple lossless compression scheme. It relies on run-length encoding (RLE) and is only effective for files that contain a large number of runs of repeated data (e.g., indexed color palettes)."),
@@ -64,7 +55,7 @@ class TiffOptionsDialog(tk.Toplevel):
         self.protocol("WM_DELETE_WINDOW", self._on_cancel)
         self.result = None
 
-        self.compression_var = tk.StringVar(value=self.COMPRESSION_OPTIONS[0])
+        self.compression_var = tk.StringVar(value=self.COMPRESSION_OPTIONS[0][0])
         self.quality_var = tk.StringVar(value="75")
         self.bigtiff_var = tk.BooleanVar(value=False)
 
@@ -80,7 +71,7 @@ class TiffOptionsDialog(tk.Toplevel):
         self.compression_combo = ttk.Combobox(
             comp_frame,
             textvariable=self.compression_var,
-            values=self.COMPRESSION_OPTIONS,
+            values=[item[0] for item in self.COMPRESSION_OPTIONS],
             state="readonly",
             width=20,
         )
@@ -89,7 +80,7 @@ class TiffOptionsDialog(tk.Toplevel):
 
         self.description = ttk.Label(
             comp_frame,
-            text=self.COMPRESSION_DESCRIPTIONS[0][1],
+            text=self.COMPRESSION_OPTIONS[0][1],
             wraplength=300,
             justify="left",
             width=50,
@@ -136,7 +127,7 @@ class TiffOptionsDialog(tk.Toplevel):
         self.geometry(f"{width}x{height}+{x}+{y}")
 
     def _on_compression_changed(self, _event=None):
-        for comp_pair in self.COMPRESSION_DESCRIPTIONS:
+        for comp_pair in self.COMPRESSION_OPTIONS:
             if len(comp_pair) == 2 and comp_pair[0] == self.compression_var.get():
                 #print(comp_pair[1])
                 comp_desc = comp_pair[1]
@@ -264,13 +255,13 @@ class AzimuthReferencePointDialog(ReferencePointDialog):
         ).grid(row=0, column=0, columnspan=3, sticky="w", padx=4, pady=(0, 8))
 
         ref_button = ttk.Button(box, text="Ref Point Origin", command=lambda: self._choose_action("reference_origin"))
-        ref_button.grid(row=1, column=0, padx=(0, 6), sticky="w")
+        ref_button.grid(row=1, column=0, padx=(6, 6), pady=6, sticky="w")
 
         new_origin_button = ttk.Button(box, text="New Origin", command=lambda: self._choose_action("new_origin"))
-        new_origin_button.grid(row=1, column=1, padx=(0, 6), sticky="w")
+        new_origin_button.grid(row=1, column=1, padx=(0, 6), pady=6, sticky="w")
 
         cancel_button = ttk.Button(box, text="Cancel", command=self._on_cancel)
-        cancel_button.grid(row=1, column=2, padx=(6, 0), sticky="e")
+        cancel_button.grid(row=1, column=2, padx=(6, 6), pady=6, sticky="e")
 
         self.bind("<Escape>", lambda _event: self._on_cancel())
 
@@ -321,7 +312,7 @@ class GeoRefActions:
     def __init__(self, controller):
         self.controller = controller
         self._open_file_active = False
-        self._bbox_f2_binding_set = False
+        self._aoi_f2_binding_set = False
 
     @property
     def callbacks(self):
@@ -333,9 +324,9 @@ class GeoRefActions:
             "zoom_1_1": self.zoom_1_1,
             "zoom_in": self.zoom_in,
             "zoom_out": self.zoom_out,
-            "define_reference_point": self.define_reference_point,
+            "define_ground_control_point": self.define_ground_control_point,
             "select_identify_tool": self.select_identify_tool,
-            "define_bounding_box": self.define_bounding_box,
+            "draw_area_of_interest": self.draw_area_of_interest,
             "set_scale": self.set_scale,
             "set_projection": self.set_projection,
             "save_georef_info": self.save_georef_info,
@@ -480,9 +471,9 @@ class GeoRefActions:
                 controller.current_image_path = filename
                 controller.current_image_display_name = display_name
                 controller.ref_points = []
-                controller.bounding_box_points = []
-                controller.bounding_box_map_coords = []
-                controller.bounding_box_preview_item = None
+                controller.area_of_interest_points = []
+                controller.area_of_interest_map_coords = []
+                controller.area_of_interest_preview_item = None
                 controller.azimuth_reference = None
                 controller.azimuth_line_points = []
                 controller.azimuth_preview_item = None
@@ -641,10 +632,10 @@ class GeoRefActions:
         if not controller.zoom_widget:
             return
         mode = getattr(controller, "_click_mode", "identify")
-        if mode == "reference_point":
-            self.add_reference_point(event)
-        elif mode == "bounding_box":
-            self.add_bounding_box_point(event)
+        if mode == "ground_control_point":
+            self.add_ground_control_point(event)
+        elif mode == "area_of_interest":
+            self.add_area_of_interest_point(event)
         elif mode == "ground_control_azimuth":
             self.start_ground_control_azimuth(event)
         elif mode == "azimuth_draw_reference_origin":
@@ -656,7 +647,7 @@ class GeoRefActions:
             px, py = controller.zoom_widget.canvas_to_image_coords(event.x, event.y)
             controller.set_message_text(f"Pixel: ({px}, {py})")
 
-    def define_reference_point(self):
+    def define_ground_control_point(self):
         controller = self.controller
         if not controller.zoom_widget:
             messagebox.showerror("Error", "Open an image first.")
@@ -664,7 +655,7 @@ class GeoRefActions:
         if not getattr(controller, "projection_epsg", None):
             messagebox.showerror("Projection Required", "Set a projection before adding reference points.")
             return
-        controller._click_mode = "reference_point"
+        controller._click_mode = "ground_control_point"
         controller.config(cursor='crosshair')
         controller.set_active_tool_button("Add Reference Point")
         controller.set_instruction_text(
@@ -672,7 +663,7 @@ class GeoRefActions:
         )
         controller.set_message_text("Reference point tool active. Click the image to add points.")
 
-    def add_reference_point(self, event):
+    def add_ground_control_point(self, event):
         controller = self.controller
         if not getattr(controller, "projection_epsg", None):
             messagebox.showerror("Error", "Set a projection before adding reference points.")
@@ -727,7 +718,7 @@ class GeoRefActions:
             return
         controller._click_mode = "ground_control_azimuth"
         controller.config(cursor='crosshair')
-        controller.set_active_tool_button("Ground Control Azimuth")
+        controller.set_active_tool_button("Single GCP-Azimuth")
         controller.azimuth_line_points = []
         controller.azimuth_reference = None
         controller.azimuth_type = None
@@ -863,76 +854,76 @@ class GeoRefActions:
             "az_type": controller.azimuth_type,
         }
 
-    def define_bounding_box(self):
+    def draw_area_of_interest(self):
         controller = self.controller
         if len(controller.ref_points) < 3:
-            messagebox.showerror("Error", "At least 3 reference points are required to define a bounding box.")
+            messagebox.showerror("Error", "At least 3 reference points are required to define a area of interest.")
             return
-        self._clear_bounding_box_preview()
-        controller.bounding_box_points = []
-        controller.bounding_box_map_coords = []
-        controller._click_mode = "bounding_box"
+        self._clear_area_of_interest_preview()
+        controller.area_of_interest_points = []
+        controller.area_of_interest_map_coords = []
+        controller._click_mode = "area_of_interest"
         controller.config(cursor='crosshair')
-        controller.set_active_tool_button("Draw Bounding Box")
+        controller.set_active_tool_button("Draw Area of Interest")
         controller.set_instruction_text(
-            "Click to add bounding box points; double-click or press F2 to finish."
+            "Click to add area of interest points; double-click or press F2 to finish."
         )
         controller.set_message_text(
-            "Bounding box tool active. Click to add points; double-click or press F2 to finish."
+            "Area of interest tool active. Click to add points; double-click or press F2 to finish."
         )
-        self._bind_bounding_box_finish_controls()
-        self._update_bounding_box_preview()
+        self._bind_area_of_interest_finish_controls()
+        self._update_area_of_interest_preview()
 
-    def add_bounding_box_point(self, event):
+    def add_area_of_interest_point(self, event):
         controller = self.controller
         if getattr(event, "detail", 1) > 1:
-            self.finish_bounding_box(event)
+            self.finish_area_of_interest(event)
             return
         pixel_x, pixel_y = controller.zoom_widget.canvas_to_image_coords(event.x, event.y)
-        controller.bounding_box_points.append((pixel_x, pixel_y))
-        count = len(controller.bounding_box_points)
+        controller.area_of_interest_points.append((pixel_x, pixel_y))
+        count = len(controller.area_of_interest_points)
         status_message = (
-            f"Bounding box point {count} added at pixel ({pixel_x}, {pixel_y}). "
+            f"Area of interest point {count} added at pixel ({pixel_x}, {pixel_y}). "
             "\r\nDouble-click or press F2 to finish."
         )
         controller.set_message_text(status_message)
         controller.update_info_label()
-        self._update_bounding_box_preview(event)
+        self._update_area_of_interest_preview(event)
 
-    def finish_bounding_box(self, _event=None):
+    def finish_area_of_interest(self, _event=None):
         controller = self.controller
-        if getattr(controller, "_click_mode", None) != "bounding_box":
+        if getattr(controller, "_click_mode", None) != "area_of_interest":
             return
-        if len(controller.bounding_box_points) < 3:
-            messagebox.showerror("Bounding Box", "At least 3 bounding box points are required.")
+        if len(controller.area_of_interest_points) < 3:
+            messagebox.showerror("Area of Interest", "At least 3 area of interest points are required.")
             return
         controller._click_mode = "identify"
         controller.config(cursor='arrow')
-        controller.bounding_box_map_coords = [(px, py) for px, py in controller.bounding_box_points]
+        controller.area_of_interest_map_coords = [(px, py) for px, py in controller.area_of_interest_points]
         controller.update_info_label()
         controller.set_active_tool_button("Identify")
         controller.set_instruction_text("Click the image to report pixel coordinates.")
-        self._unbind_bounding_box_finish_controls()
-        self._clear_bounding_box_preview()
+        self._unbind_area_of_interest_finish_controls()
+        self._clear_area_of_interest_preview()
         controller.set_message_text(
             (
-                f"Bounding box set from {len(controller.bounding_box_points)} point(s). "
+                f"Area of interest set from {len(controller.area_of_interest_points)} point(s). "
                 "\r\nIdentify tool active."
             )
         )
 
-    def _on_bounding_box_motion(self, event):
-        self._update_bounding_box_preview(event)
+    def _on_area_of_interest_motion(self, event):
+        self._update_area_of_interest_preview(event)
 
-    def _update_bounding_box_preview(self, event=None):
+    def _update_area_of_interest_preview(self, event=None):
         controller = self.controller
         zoom_widget = getattr(controller, "zoom_widget", None)
-        if not zoom_widget or getattr(controller, "_click_mode", None) != "bounding_box":
-            self._clear_bounding_box_preview()
+        if not zoom_widget or getattr(controller, "_click_mode", None) != "area_of_interest":
+            self._clear_area_of_interest_preview()
             return
-        points = getattr(controller, "bounding_box_points", [])
+        points = getattr(controller, "area_of_interest_points", [])
         if not points:
-            self._clear_bounding_box_preview()
+            self._clear_area_of_interest_preview()
             return
         canvas_points = [zoom_widget.image_to_canvas_coords(px, py) for px, py in points]
         path_points = list(canvas_points)
@@ -943,30 +934,30 @@ class GeoRefActions:
             )
             path_points.append(cursor_point)
         if len(path_points) <= 1:
-            self._clear_bounding_box_preview()
+            self._clear_area_of_interest_preview()
             return
         path_points.append(path_points[0])
         coords = []
         for pt in path_points:
             coords.extend(pt)
         canvas = zoom_widget.canvas
-        preview_item = getattr(controller, "bounding_box_preview_item", None)
+        preview_item = getattr(controller, "area_of_interest_preview_item", None)
         try:
             if preview_item and canvas.type(preview_item) == 'line':
                 canvas.coords(preview_item, *coords)
                 canvas.itemconfigure(preview_item, fill="#444444", dash=(4, 3), width=1)
             else:
-                self._clear_bounding_box_preview()
-                controller.bounding_box_preview_item = canvas.create_line(
+                self._clear_area_of_interest_preview()
+                controller.area_of_interest_preview_item = canvas.create_line(
                     *coords,
                     fill="#444444",
                     dash=(4, 3),
                     width=1,
-                    tags=('bbox-preview',),
+                    tags=('aoi-preview',),
                 )
-            canvas.tag_raise(controller.bounding_box_preview_item)
+            canvas.tag_raise(controller.area_of_interest_preview_item)
         except Exception:
-            self._clear_bounding_box_preview()
+            self._clear_area_of_interest_preview()
 
     def _on_azimuth_motion(self, event):
         controller = self.controller
@@ -1017,34 +1008,34 @@ class GeoRefActions:
                 pass
         controller.azimuth_preview_item = None
 
-    def _clear_bounding_box_preview(self):
+    def _clear_area_of_interest_preview(self):
         controller = self.controller
         zoom_widget = getattr(controller, "zoom_widget", None)
-        if zoom_widget and getattr(controller, "bounding_box_preview_item", None):
+        if zoom_widget and getattr(controller, "area_of_interest_preview_item", None):
             try:
-                zoom_widget.canvas.delete(controller.bounding_box_preview_item)
+                zoom_widget.canvas.delete(controller.area_of_interest_preview_item)
             except Exception:
                 pass
-        controller.bounding_box_preview_item = None
+        controller.area_of_interest_preview_item = None
 
-    def _bind_bounding_box_finish_controls(self):
+    def _bind_area_of_interest_finish_controls(self):
         controller = self.controller
-        self._unbind_bounding_box_finish_controls()
+        self._unbind_area_of_interest_finish_controls()
         if controller:
-            controller.bind("<F2>", self.finish_bounding_box)
-            self._bbox_f2_binding_set = True
+            controller.bind("<F2>", self.finish_area_of_interest)
+            self._aoi_f2_binding_set = True
         if controller.zoom_widget:
-            controller.zoom_widget.set_motion_handler(self._on_bounding_box_motion)
-            controller.zoom_widget.set_double_click_handler(self.finish_bounding_box)
+            controller.zoom_widget.set_motion_handler(self._on_area_of_interest_motion)
+            controller.zoom_widget.set_double_click_handler(self.finish_area_of_interest)
 
-    def _unbind_bounding_box_finish_controls(self):
+    def _unbind_area_of_interest_finish_controls(self):
         controller = self.controller
-        if self._bbox_f2_binding_set:
+        if self._aoi_f2_binding_set:
             try:
                 controller.unbind("<F2>")
             except Exception:
                 pass
-            self._bbox_f2_binding_set = False
+            self._aoi_f2_binding_set = False
         if getattr(controller, "zoom_widget", None):
             try:
                 controller.zoom_widget.set_motion_handler(None)
@@ -1068,9 +1059,9 @@ class GeoRefActions:
                     outfile.write("SourceX\tSourceY\tMapX\tMapY\n")
                     for ref in controller.ref_points:
                         outfile.write(f"{ref[0]}\t{ref[1]}\t{ref[2]}\t{ref[3]}\n")
-                    if hasattr(controller, "bounding_box_map_coords"):
-                        outfile.write("\nBounding Box Points:\n")
-                        for pt in controller.bounding_box_map_coords:
+                    if hasattr(controller, "area_of_interest_map_coords"):
+                        outfile.write("\nArea of Interest Points:\n")
+                        for pt in controller.area_of_interest_map_coords:
                             outfile.write(f"{pt[0]}\t{pt[1]}\n")
                 messagebox.showinfo("Save", "Georeferencing info saved successfully.")
             except Exception as exc:

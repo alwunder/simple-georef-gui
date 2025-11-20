@@ -72,11 +72,11 @@ def create_menubar(root, callbacks):
     georef_menu.add_command(label="Set Scale", command=callbacks["set_scale"])
     georef_menu.add_command(label="Set Projection", command=callbacks["set_projection"])
     georef_menu.add_separator()
-    georef_menu.add_command(label="Add Reference Point", command=callbacks["define_reference_point"])
+    georef_menu.add_command(label="Add Reference Point", command=callbacks["define_ground_control_point"])
     georef_menu.add_command(
         label="Ground Control / Azimuth", command=callbacks["define_ground_control_azimuth"]
     )
-    georef_menu.add_command(label="Draw Bounding Box", command=callbacks["define_bounding_box"])
+    georef_menu.add_command(label="Draw Area of Interest", command=callbacks["draw_area_of_interest"])
     georef_menu.add_separator()
     georef_menu.add_command(label="Save Georeferencing Info", command=callbacks["save_georef_info"])
     menubar.add_cascade(label="Georeference", menu=georef_menu)
@@ -144,10 +144,10 @@ def create_toolbar(parent, callbacks, button_style="Toolbar.TButton"):
             "",
         ),
         (
-            "Set Scale",
-            callbacks["set_scale"],
-            "code/assets/UnitHoriz_ecc6.png",
-            "Specify the map scale",
+            "Identify",
+            callbacks["select_identify_tool"],
+            "code/assets/Click_e8b0.png",
+            "Report pixel coordinates by clicking the image",
         ),
         (
             "Set CRS",
@@ -162,28 +162,34 @@ def create_toolbar(parent, callbacks, button_style="Toolbar.TButton"):
             "",
         ),
         (
-            "Identify",
-            callbacks["select_identify_tool"],
-            "code/assets/Click_e8b0.png",
-            "Report pixel coordinates by clicking the image",
+            "Set Scale",
+            callbacks["set_scale"],
+            "code/assets/UnitHoriz_ecc6.png",
+            "Specify the map scale",
         ),
         (
-            "Add Reference Point",
-            callbacks["define_reference_point"],
-            "code/assets/ClicktoDo_eb1d.png",
-            "Add a reference point by clicking the image",
-        ),
-        (
-            "Ground Control Azimuth",
+            "Single GCP-Azimuth",
             callbacks["define_ground_control_azimuth"],
-            "code/assets/MapPin2_e7b7.png",
+            "code/assets/PanMode_ece9.png",
             "Add a ground control point with an azimuth line",
         ),
         (
-            "Draw Bounding Box",
-            callbacks["define_bounding_box"],
+            "Add Ground Control Point",
+            callbacks["define_ground_control_point"],
+            "code/assets/ClicktoDo_eb1d.png",
+            "Add a ground control point and define map coordinates",
+        ),
+        (
+            "Separator",
+            "",
+            "",
+            "",
+        ),
+        (
+            "Draw Area of Interest",
+            callbacks["draw_area_of_interest"],
             "code/assets/RectangularClipping_f407.png",
-            "Define the bounding box from multiple points; double-click or press F2 to finish",
+            "Define an area of interest from multiple points (requires 3 GCPs)",
         ),
         (
             "Separator",

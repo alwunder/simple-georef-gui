@@ -2,7 +2,7 @@
 merged_georef_with_zoompan.py — v1.03-baseline-stable
 
 - Polished, stable baseline with perfected Full Extent centering
-- Consistent terminology: "Add reference point", "Define bounding box"
+- Consistent terminology: "Add reference point", "Define area of interest"
 - Single zoom system (canvas.scale), no drift
 - Middle-mouse pan (hand cursor), Space+Drag pan, wheel zoom
 - 1:1 zoom preserves current view center (Z1)
@@ -92,9 +92,9 @@ class GeoRefApp(tk.Tk):
         self.current_image_path = None
         self.zoom_widget = None
         self.ref_points = []      # (pixel_x, pixel_y, map_x, map_y)
-        self.bounding_box_points = []
-        self.bounding_box_map_coords = []
-        self.bounding_box_preview_item = None
+        self.area_of_interest_points = []
+        self.area_of_interest_map_coords = []
+        self.area_of_interest_preview_item = None
         self.azimuth_reference = None
         self.azimuth_line_points = []
         self.azimuth_preview_item = None
@@ -122,13 +122,13 @@ class GeoRefApp(tk.Tk):
         self.active_tool_button = None
         self.center_crosshair_var = tk.BooleanVar(value=False)
         self.ref_count_text = tk.StringVar(value="Ref Points: 0")
-        self.bbox_count_text = tk.StringVar(value="BBox Points: 0")
+        self.aoi_count_text = tk.StringVar(value="AOI Points: 0")
         # Crosshair leg length in display pixels; adjust to taste when experimenting.
         self.center_crosshair_leg_length = 80
 
         self.actions = georef_actions.GeoRefActions(self)
 
-        # click mode: "identify" / "reference_point" / "bounding_box"
+        # click mode: "identify" / "ground_control_point" / "area_of_interest"
         self._click_mode = "identify"
 
         # UI
@@ -221,10 +221,10 @@ class GeoRefApp(tk.Tk):
             self.thumbnail_frame, textvariable=self.ref_count_text, anchor="w", font=("TkDefaultFont", 9)
         )
         self.ref_count_label.grid(row=2, padx=5, pady=(0, 0), sticky="w")
-        self.bbox_count_label = ttk.Label(
-            self.thumbnail_frame, textvariable=self.bbox_count_text, anchor="w", font=("TkDefaultFont", 9)
+        self.aoi_count_label = ttk.Label(
+            self.thumbnail_frame, textvariable=self.aoi_count_text, anchor="w", font=("TkDefaultFont", 9)
         )
-        self.bbox_count_label.grid(row=3, padx=5, pady=(0, 5), sticky="w")
+        self.aoi_count_label.grid(row=3, padx=5, pady=(0, 5), sticky="w")
         #   Add additional image information here (Color mode, DPI, etc.)
 
         # Application messages for tools below the thumbnail frame
@@ -393,8 +393,8 @@ class GeoRefApp(tk.Tk):
 
         if getattr(self, "ref_count_text", None):
             self.ref_count_text.set(f"Ref Points: {len(self.ref_points)}")
-        if getattr(self, "bbox_count_text", None):
-            self.bbox_count_text.set(f"BBox Points: {len(self.bounding_box_points)}")
+        if getattr(self, "aoi_count_text", None):
+            self.aoi_count_text.set(f"AOI Points: {len(self.area_of_interest_points)}")
 
     # -------------------------
     # Action delegation
@@ -423,20 +423,20 @@ class GeoRefApp(tk.Tk):
     def _on_left_click(self, event):
         return self.actions.on_left_click(event)
 
-    def define_reference_point(self):
-        self.actions.define_reference_point()
+    def define_ground_control_point(self):
+        self.actions.define_ground_control_point()
 
-    def add_reference_point(self, event):
-        return self.actions.add_reference_point(event)
+    def add_ground_control_point(self, event):
+        return self.actions.add_ground_control_point(event)
 
     def define_ground_control_azimuth(self):
         self.actions.define_ground_control_azimuth()
 
-    def define_bounding_box(self):
-        self.actions.define_bounding_box()
+    def draw_area_of_interest(self):
+        self.actions.draw_area_of_interest()
 
-    def add_bounding_box_point(self, event):
-        return self.actions.add_bounding_box_point(event)
+    def add_area_of_interest_point(self, event):
+        return self.actions.add_area_of_interest_point(event)
 
     def save_georef_info(self):
         self.actions.save_georef_info()
