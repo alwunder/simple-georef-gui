@@ -240,6 +240,81 @@ class ReferencePointDialog(simpledialog.Dialog):
         }
 
 
+class AzimuthReferencePointDialog(ReferencePointDialog):
+    """Reference point dialog with azimuth line options."""
+
+    def __init__(self, parent, epsg_options):
+        self.selected_action = None
+        super().__init__(parent, epsg_options)
+
+    def buttonbox(self):
+        box = ttk.Frame(self)
+        box.pack(side=tk.BOTTOM, fill=tk.X, pady=(14, 0))
+        box.columnconfigure(1, weight=1)
+
+        ttk.Label(
+            box,
+            text=(
+                "Choose how to draw the azimuth line. Ref Point Origin uses the "
+                "clicked point as the origin. New Origin lets you pick two new "
+                "points connected by a dashed line."
+            ),
+            wraplength=360,
+            justify="left",
+        ).grid(row=0, column=0, columnspan=3, sticky="w", padx=4, pady=(0, 8))
+
+        ref_button = ttk.Button(box, text="Ref Point Origin", command=lambda: self._choose_action("reference_origin"))
+        ref_button.grid(row=1, column=0, padx=(0, 6), sticky="w")
+
+        new_origin_button = ttk.Button(box, text="New Origin", command=lambda: self._choose_action("new_origin"))
+        new_origin_button.grid(row=1, column=1, padx=(0, 6), sticky="w")
+
+        cancel_button = ttk.Button(box, text="Cancel", command=self._on_cancel)
+        cancel_button.grid(row=1, column=2, padx=(6, 0), sticky="e")
+
+        self.bind("<Escape>", lambda _event: self._on_cancel())
+
+    def _choose_action(self, action):
+        if not self.validate():
+            return
+        self.selected_action = action
+        self.apply()
+        self.destroy()
+
+    def _on_cancel(self):
+        self.result = None
+        self.selected_action = None
+        self.destroy()
+
+    def apply(self):
+        super().apply()
+        if self.result is not None:
+            self.result["action"] = self.selected_action
+
+
+class AzimuthOrientationDialog(simpledialog.Dialog):
+    """Prompt for azimuth type selection."""
+
+    def __init__(self, parent):
+        self.orientation_var = tk.StringVar(value="NORTH")
+        super().__init__(parent, title="Azimuth Orientation")
+
+    def body(self, master):
+        ttk.Label(master, text="Select the azimuth direction for the drawn line.").grid(
+            row=0, column=0, columnspan=2, sticky="w", pady=(0, 8)
+        )
+        ttk.Radiobutton(
+            master, text="North", value="NORTH", variable=self.orientation_var
+        ).grid(row=1, column=0, sticky="w", padx=(0, 12))
+        ttk.Radiobutton(
+            master, text="East", value="EAST", variable=self.orientation_var
+        ).grid(row=1, column=1, sticky="w")
+        return master
+
+    def apply(self):
+        self.result = self.orientation_var.get()
+
+
 class GeoRefActions:
     """Encapsulate command callbacks operating on a :class:`GeoRefApp`."""
 
@@ -266,6 +341,7 @@ class GeoRefActions:
             "save_georef_info": self.save_georef_info,
             "toggle_center_crosshair": self.toggle_center_crosshair,
             "exit": controller.quit,
+            "define_ground_control_azimuth": self.define_ground_control_azimuth,
         }
 
     def _parse_coordinate_input(self, coord_text):
@@ -407,6 +483,11 @@ class GeoRefActions:
                 controller.bounding_box_points = []
                 controller.bounding_box_map_coords = []
                 controller.bounding_box_preview_item = None
+                controller.azimuth_reference = None
+                controller.azimuth_line_points = []
+                controller.azimuth_preview_item = None
+                controller.azimuth_type = None
+                controller.azimuth_inputs = None
                 controller.scale_value = None
                 controller.projection_value = None
                 controller.projection_units = None
@@ -564,6 +645,12 @@ class GeoRefActions:
             self.add_reference_point(event)
         elif mode == "bounding_box":
             self.add_bounding_box_point(event)
+        elif mode == "ground_control_azimuth":
+            self.start_ground_control_azimuth(event)
+        elif mode == "azimuth_draw_reference_origin":
+            self._capture_reference_origin_line(event)
+        elif mode == "azimuth_draw_new_origin":
+            self._capture_new_origin_line(event)
         else:
             controller.config(cursor='arrow')
             px, py = controller.zoom_widget.canvas_to_image_coords(event.x, event.y)
@@ -629,6 +716,152 @@ class GeoRefActions:
             )
         )
         controller.update_info_label()
+
+    def define_ground_control_azimuth(self):
+        controller = self.controller
+        if not controller.zoom_widget:
+            messagebox.showerror("Error", "Open an image first.")
+            return
+        if not getattr(controller, "projection_epsg", None):
+            messagebox.showerror("Projection Required", "Set a projection before using the azimuth tool.")
+            return
+        controller._click_mode = "ground_control_azimuth"
+        controller.config(cursor='crosshair')
+        controller.set_active_tool_button("Ground Control Azimuth")
+        controller.azimuth_line_points = []
+        controller.azimuth_reference = None
+        controller.azimuth_type = None
+        controller.azimuth_inputs = None
+        self._clear_azimuth_preview()
+        controller.set_instruction_text(
+            "Click a ground control point, enter map coordinates, then choose how to draw the azimuth line."
+        )
+        controller.set_message_text(
+            "Ground control/azimuth tool active. Click the image to pick the control point."
+        )
+
+    def start_ground_control_azimuth(self, event):
+        controller = self.controller
+        if not getattr(controller, "projection_epsg", None):
+            messagebox.showerror("Error", "Set a projection before using the azimuth tool.")
+            self.select_identify_tool()
+            return
+        pixel_x, pixel_y = controller.zoom_widget.canvas_to_image_coords(event.x, event.y)
+        dialog = AzimuthReferencePointDialog(controller, INPUT_EPSG_OPTIONS)
+        if not getattr(dialog, "result", None):
+            controller.set_message_text("Azimuth input canceled. Click the image to choose a control point.")
+            return
+
+        try:
+            input_x = self._parse_coordinate_input(dialog.result["x"])
+            input_y = self._parse_coordinate_input(dialog.result["y"])
+        except ValueError as exc:
+            messagebox.showerror("Error", str(exc))
+            return
+
+        input_epsg = dialog.result.get("epsg")
+        target_epsg = controller.projection_epsg
+        try:
+            map_x, map_y = coord_transform(input_epsg, target_epsg, input_x, input_y)
+            if map_x is None or map_y is None:
+                raise ValueError("Coordinate transform returned no result")
+        except Exception as exc:
+            messagebox.showerror("Error", f"Failed to transform coordinates: {exc}")
+            return
+
+        controller.azimuth_reference = {
+            "pixel": (pixel_x, pixel_y),
+            "map": (map_x, map_y),
+            "input_epsg": input_epsg,
+        }
+        controller.azimuth_line_points = []
+        controller.azimuth_type = None
+        action = dialog.result.get("action")
+        if action == "reference_origin":
+            controller.azimuth_line_points.append((pixel_x, pixel_y))
+            controller._click_mode = "azimuth_draw_reference_origin"
+            controller.zoom_widget.set_motion_handler(self._on_azimuth_motion)
+            controller.set_instruction_text("Click once to place the azimuth end point.")
+            controller.set_message_text(
+                "Reference point stored. Click once more to finish the azimuth line from the control point."
+            )
+        elif action == "new_origin":
+            controller._click_mode = "azimuth_draw_new_origin"
+            controller.zoom_widget.set_motion_handler(None)
+            controller.set_instruction_text("Click a new origin, then click to end the azimuth line.")
+            controller.set_message_text("Reference point stored. Click a new origin, then click an endpoint.")
+        else:
+            controller.set_message_text("Azimuth input canceled. Click the image to choose a control point.")
+            controller._click_mode = "ground_control_azimuth"
+
+    def _capture_reference_origin_line(self, event):
+        controller = self.controller
+        if not controller.azimuth_line_points:
+            return
+        end_px, end_py = controller.zoom_widget.canvas_to_image_coords(event.x, event.y)
+        controller.azimuth_line_points = [controller.azimuth_line_points[0], (end_px, end_py)]
+        self._finalize_azimuth_line()
+
+    def _capture_new_origin_line(self, event):
+        controller = self.controller
+        click_point = controller.zoom_widget.canvas_to_image_coords(event.x, event.y)
+        if not controller.azimuth_line_points:
+            controller.azimuth_line_points.append(click_point)
+            controller.zoom_widget.set_motion_handler(self._on_azimuth_motion)
+            controller.set_instruction_text("Click to place the azimuth end point.")
+            controller.set_message_text("Azimuth origin set. Click the endpoint to finish.")
+            return
+        controller.azimuth_line_points = [controller.azimuth_line_points[0], click_point]
+        self._finalize_azimuth_line()
+
+    def _finalize_azimuth_line(self):
+        controller = self.controller
+        controller.zoom_widget.set_motion_handler(None)
+        if len(controller.azimuth_line_points) < 2:
+            return
+        start_canvas = controller.zoom_widget.image_to_canvas_coords(*controller.azimuth_line_points[0])
+        end_canvas = controller.zoom_widget.image_to_canvas_coords(*controller.azimuth_line_points[1])
+        self._update_azimuth_preview(start_canvas, end_canvas)
+        az_type = self._prompt_azimuth_orientation()
+        if not az_type:
+            self._clear_azimuth_preview()
+            controller.azimuth_line_points = []
+            controller.set_message_text("Azimuth orientation selection canceled. Click the image to start again.")
+            controller._click_mode = "ground_control_azimuth"
+            return
+        controller.azimuth_type = az_type
+        self._store_azimuth_inputs()
+        controller._click_mode = "ground_control_azimuth"
+        controller.set_instruction_text(
+            "Ground control/azimuth recorded. Click another point to update or switch tools."
+        )
+        controller.set_message_text(
+            (
+                f"Stored azimuth line ({az_type.title()}) from {controller.azimuth_line_points[0]} "
+                f"to {controller.azimuth_line_points[1]}."
+            )
+        )
+
+    def _prompt_azimuth_orientation(self):
+        dialog = AzimuthOrientationDialog(self.controller)
+        return getattr(dialog, "result", None)
+
+    def _store_azimuth_inputs(self):
+        controller = self.controller
+        reference = getattr(controller, "azimuth_reference", None)
+        if not reference or len(controller.azimuth_line_points) < 2 or not controller.azimuth_type:
+            return
+        controller.azimuth_inputs = {
+            "i1": reference["pixel"][0],
+            "j1": reference["pixel"][1],
+            "X1": reference["map"][0],
+            "Y1": reference["map"][1],
+            "i_az0": controller.azimuth_line_points[0][0],
+            "j_az0": controller.azimuth_line_points[0][1],
+            "i_az1": controller.azimuth_line_points[1][0],
+            "j_az1": controller.azimuth_line_points[1][1],
+            "az_type": controller.azimuth_type,
+        }
 
     def define_bounding_box(self):
         controller = self.controller
@@ -734,6 +967,55 @@ class GeoRefActions:
             canvas.tag_raise(controller.bounding_box_preview_item)
         except Exception:
             self._clear_bounding_box_preview()
+
+    def _on_azimuth_motion(self, event):
+        controller = self.controller
+        if not controller.azimuth_line_points:
+            self._clear_azimuth_preview()
+            return
+        zoom_widget = controller.zoom_widget
+        origin = controller.azimuth_line_points[0]
+        start_canvas = zoom_widget.image_to_canvas_coords(*origin)
+        cursor_point = (
+            zoom_widget.canvas.canvasx(event.x),
+            zoom_widget.canvas.canvasy(event.y),
+        )
+        self._update_azimuth_preview(start_canvas, cursor_point)
+
+    def _update_azimuth_preview(self, start_canvas, end_canvas):
+        controller = self.controller
+        zoom_widget = getattr(controller, "zoom_widget", None)
+        if not zoom_widget:
+            return
+        canvas = zoom_widget.canvas
+        coords = [start_canvas[0], start_canvas[1], end_canvas[0], end_canvas[1]]
+        preview_item = getattr(controller, "azimuth_preview_item", None)
+        try:
+            if preview_item and canvas.type(preview_item) == 'line':
+                canvas.coords(preview_item, *coords)
+                canvas.itemconfigure(preview_item, fill="#444444", dash=(4, 3), width=1)
+            else:
+                self._clear_azimuth_preview()
+                controller.azimuth_preview_item = canvas.create_line(
+                    *coords,
+                    fill="#444444",
+                    dash=(4, 3),
+                    width=1,
+                    tags=('azimuth-preview',),
+                )
+            canvas.tag_raise(controller.azimuth_preview_item)
+        except Exception:
+            self._clear_azimuth_preview()
+
+    def _clear_azimuth_preview(self):
+        controller = self.controller
+        zoom_widget = getattr(controller, "zoom_widget", None)
+        if zoom_widget and getattr(controller, "azimuth_preview_item", None):
+            try:
+                zoom_widget.canvas.delete(controller.azimuth_preview_item)
+            except Exception:
+                pass
+        controller.azimuth_preview_item = None
 
     def _clear_bounding_box_preview(self):
         controller = self.controller
