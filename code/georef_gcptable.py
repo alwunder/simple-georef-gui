@@ -198,8 +198,8 @@ class TreeviewGcpTable(ttk.Treeview):
 
     def yview(self, *args):
         result = super().yview(*args)
-        self._refresh_all_checkbuttons()
-        self._refresh_entry()
+        self.after_idle(self._refresh_all_checkbuttons)
+        self.after_idle(self._refresh_entry)
         return result
 
     def _on_checkbox_toggle(self, item_id, var):
