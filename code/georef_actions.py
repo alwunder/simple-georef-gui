@@ -333,6 +333,7 @@ class GeoRefActions:
             "toggle_center_crosshair": self.toggle_center_crosshair,
             "exit": controller.quit,
             "define_ground_control_azimuth": self.define_ground_control_azimuth,
+            "toggle_gcp_table": controller.toggle_gcp_table,
         }
 
     def _parse_coordinate_input(self, coord_text):
@@ -470,7 +471,7 @@ class GeoRefActions:
                 zoom_widget.grid(row=1, column=0, sticky="nsew")
                 controller.current_image_path = filename
                 controller.current_image_display_name = display_name
-                controller.ref_points = []
+                controller.reset_gcp_table()
                 controller.area_of_interest_points = []
                 controller.area_of_interest_map_coords = []
                 controller.area_of_interest_preview_item = None
@@ -490,6 +491,7 @@ class GeoRefActions:
                 controller.projection_value = None
                 controller.projection_units = None
                 controller.projection_epsg = None
+                controller.reset_georef_inputs()
                 controller.update_window_title()
                 controller.generate_thumbnail(filename)
                 zoom_widget.set_left_click_handler(self.on_left_click)
@@ -725,7 +727,7 @@ class GeoRefActions:
             messagebox.showerror("Error", f"Failed to transform coordinates: {exc}")
             return
 
-        controller.ref_points.append((pixel_x, pixel_y, map_x, map_y))
+        controller.add_reference_point(pixel_x, pixel_y, map_x, map_y)
         print(
             f"Stored reference point: pixel ({pixel_x}, {pixel_y}) -> map ({map_x}, {map_y}) "
             f"using EPSG {input_epsg} -> {target_epsg}"
@@ -883,6 +885,7 @@ class GeoRefActions:
             "j_az1": controller.azimuth_line_points[1][1],
             "az_type": controller.azimuth_type,
         }
+        controller.update_georef_inputs()
 
     def draw_area_of_interest(self):
         controller = self.controller
@@ -1144,6 +1147,7 @@ class GeoRefActions:
             f"Stored scale line from ({p1[0]}, {p1[1]}) to ({p2[0]}, {p2[1]}) "
             f"representing {controller.Dm_scale} map units."
         )
+        controller.update_georef_inputs()
         self._reset_scale_mode(message_text)
 
     def _clear_area_of_interest_preview(self):

@@ -15,6 +15,8 @@ from tkinter import ttk
 from PIL import Image, ImageTk
 
 from . import georef_actions, georef_menus
+from .georef_crs_trans import Inputs
+from .georef_gcptable import GcpTablePanel
 
 # ---------------------------
 # Progress dialog helper
@@ -132,6 +134,9 @@ class GeoRefApp(tk.Tk):
         self.aoi_count_text = tk.StringVar(value="AOI Points: 0")
         # Crosshair leg length in display pixels; adjust to taste when experimenting.
         self.center_crosshair_leg_length = 80
+        self.georef_inputs = Inputs()
+        self.gcp_table_panel = None
+        self.gcp_table_frame = None
 
         self.actions = georef_actions.GeoRefActions(self)
 
@@ -179,6 +184,7 @@ class GeoRefApp(tk.Tk):
         self.main_frame.rowconfigure(0, weight=0)
         self.main_frame.rowconfigure(1, weight=1)
         self.main_frame.rowconfigure(5, weight=0)
+        self.main_frame.rowconfigure(2, weight=0)
 
         self.toolbar_style = ttk.Style(self)
         self.toolbar_style.configure("Toolbar.TButton", padding=0)
@@ -191,7 +197,15 @@ class GeoRefApp(tk.Tk):
         self.toolbar.grid(row=0, column=0, sticky="ew", pady=(2, 4))
         self.set_active_tool_button("Identify")
 
-        # Georeferencing Ground Control Point table canvas goes here
+        self.gcp_table_frame = ttk.Frame(self.main_frame)
+        self.gcp_table_frame.grid(row=2, column=0, sticky="ew", padx=2, pady=(0, 6))
+        self.gcp_table_frame.columnconfigure(0, weight=1)
+        self.gcp_table_panel = GcpTablePanel(
+            self.gcp_table_frame,
+            on_row_toggle=self._on_gcp_rows_changed,
+        )
+        self.gcp_table_panel.grid(row=0, column=0, sticky="ew")
+        self.hide_gcp_table()
 
 
         # Status bar across the bottom
@@ -404,6 +418,91 @@ class GeoRefApp(tk.Tk):
             self.ref_count_text.set(f"Ref Points: {len(self.ref_points)}")
         if getattr(self, "aoi_count_text", None):
             self.aoi_count_text.set(f"AOI Points: {len(self.area_of_interest_points)}")
+
+    # -------------------------
+    # Ground control point table
+    # -------------------------
+    def toggle_gcp_table(self):
+        if not self.gcp_table_frame:
+            return
+        if self.gcp_table_frame.winfo_ismapped():
+            self.hide_gcp_table()
+        else:
+            self.show_gcp_table()
+
+    def show_gcp_table(self):
+        if self.gcp_table_frame:
+            self.gcp_table_frame.grid()
+            if self.gcp_table_panel:
+                self.gcp_table_panel.refresh_checkbox_positions()
+
+    def hide_gcp_table(self):
+        if self.gcp_table_frame:
+            self.gcp_table_frame.grid_remove()
+
+    def reset_gcp_table(self):
+        if self.gcp_table_panel:
+            self.gcp_table_panel.clear_rows()
+        self.ref_points = []
+        self.update_info_label()
+        self.update_georef_inputs()
+
+    def add_reference_point(self, pixel_x, pixel_y, map_x, map_y):
+        self.ref_points.append((pixel_x, pixel_y, map_x, map_y))
+        if self.gcp_table_panel:
+            self.gcp_table_panel.add_gcp_row(
+                len(self.ref_points),
+                pixel_x,
+                pixel_y,
+                map_x,
+                map_y,
+            )
+        self.update_georef_inputs()
+        self.update_info_label()
+
+    def _on_gcp_rows_changed(self, _rows=None):
+        self.update_georef_inputs()
+
+    def reset_georef_inputs(self):
+        self.georef_inputs = Inputs()
+        self.update_georef_inputs()
+
+    def update_georef_inputs(self):
+        inputs = getattr(self, "georef_inputs", None) or Inputs()
+        zoom_widget = getattr(self, "zoom_widget", None)
+        if zoom_widget:
+            inputs.ncols = zoom_widget.imwidth
+            inputs.nrows = zoom_widget.imheight
+        inputs.image_path = self.current_image_path
+
+        enabled_gcps = []
+        if self.gcp_table_panel:
+            enabled_gcps = self.gcp_table_panel.get_enabled_gcps()
+        inputs.gcps = enabled_gcps
+        if enabled_gcps:
+            first_gcp = enabled_gcps[0]
+            inputs.i1 = first_gcp["image_i"]
+            inputs.j1 = first_gcp["image_j"]
+            inputs.X1 = first_gcp["map_x"]
+            inputs.Y1 = first_gcp["map_y"]
+        inputs.use_ls = len(enabled_gcps) >= 3
+
+        if getattr(self, "Dm_scale", None) is not None:
+            inputs.Dm_scale = self.Dm_scale
+        if getattr(self, "i_sb0", None) is not None:
+            inputs.i_sb0 = self.i_sb0
+        if getattr(self, "j_sb0", None) is not None:
+            inputs.j_sb0 = self.j_sb0
+        if getattr(self, "i_sb1", None) is not None:
+            inputs.i_sb1 = self.i_sb1
+        if getattr(self, "j_sb1", None) is not None:
+            inputs.j_sb1 = self.j_sb1
+
+        if getattr(self, "azimuth_inputs", None):
+            for key, value in self.azimuth_inputs.items():
+                setattr(inputs, key, value)
+
+        self.georef_inputs = inputs
 
     # -------------------------
     # Action delegation
