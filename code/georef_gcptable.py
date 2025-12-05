@@ -1,6 +1,6 @@
 import tkinter as tk
-from tkinter import ttk
-from typing import Callable, Dict, Iterable, List, Optional
+from tkinter import font as tkfont, ttk
+from typing import Callable, Dict, Iterable, List, Optional, Tuple
 
 
 class TreeviewGcpTable(ttk.Treeview):
@@ -17,6 +17,12 @@ class TreeviewGcpTable(ttk.Treeview):
         self._checkbox_states: Dict[str, bool] = {}
         self.toggle_callback = toggle_callback
         self.edit_callback = edit_callback
+
+        self.checkbox_font = self._create_checkbox_font()
+        self.checkbox_checked_char, self.checkbox_unchecked_char = (
+            self._resolve_checkbox_glyphs(self.checkbox_font)
+        )
+        self.tag_configure("checkbox-cell", font=self.checkbox_font)
 
         self.bind("<Configure>", self._on_configure)
         self.bind("<ButtonRelease-1>", self._on_button_release, add="+")
@@ -111,6 +117,12 @@ class TreeviewGcpTable(ttk.Treeview):
         checked: bool = False,
         **kw,
     ):
+        existing_tags = kw.get("tags")
+        new_tags = list(existing_tags) if existing_tags else []
+        if "checkbox-cell" not in new_tags:
+            new_tags.append("checkbox-cell")
+        kw["tags"] = tuple(new_tags)
+
         item_id = super().insert(parent, index, iid=iid, **kw)
         self._checkbox_states[item_id] = checked
         self._update_checkbox_display(item_id)
@@ -119,11 +131,28 @@ class TreeviewGcpTable(ttk.Treeview):
     def _update_checkbox_display(self, item_id: str):
         if item_id not in self._checkbox_states:
             return
-        label = "☑" if self._checkbox_states[item_id] else "☐"
+        self._ensure_checkbox_tag(item_id)
+        label = (
+            self.checkbox_checked_char
+            if self._checkbox_states[item_id]
+            else self.checkbox_unchecked_char
+        )
         try:
             self.item(item_id, text=label)
         except tk.TclError:
             return
+
+    def _ensure_checkbox_tag(self, item_id: str):
+        try:
+            tags = set(self.item(item_id, "tags"))
+        except tk.TclError:
+            return
+        if "checkbox-cell" not in tags:
+            tags.add("checkbox-cell")
+            try:
+                self.item(item_id, tags=tuple(tags))
+            except tk.TclError:
+                return
 
     def _enforce_min_tree_col_width(self):
         try:
@@ -192,6 +221,28 @@ class TreeviewGcpTable(ttk.Treeview):
         return False
 
 
+    def _create_checkbox_font(self) -> tkfont.Font:
+        available_families = set(tkfont.families(self))
+        preferred_fonts = [
+            "Segoe Fluent Icons",
+            "Segoe MDL2 Assets",
+            "Segoe UI Symbol",
+        ]
+        base_font = tkfont.nametofont("TkDefaultFont").copy()
+        base_size = max(base_font.cget("size"), 10)
+        for family in preferred_fonts:
+            if family in available_families:
+                return tkfont.Font(family=family, size=base_size + 2)
+        base_font.configure(size=base_size + 2, weight="bold")
+        return base_font
+
+    def _resolve_checkbox_glyphs(self, font: tkfont.Font) -> Tuple[str, str]:
+        family = font.cget("family").lower()
+        if "segoe fluent" in family or "segoe mdl2" in family:
+            return "\uE73E", "\uE739"
+        return "☑", "☐"
+
+
 def setup_gcp_tree_styles(style: ttk.Style):
     tree_bg = (
         style.lookup("Treeview", "fieldbackground")
@@ -255,7 +306,7 @@ class GcpTablePanel(ttk.Frame):
             edit_callback=self._on_cell_value_changed,
         )
         self.tree.heading("#0", text="Enabled")
-        self.tree.column("#0", width=60, minwidth=60, anchor="center", stretch=False)
+        self.tree.column("#0", width=72, minwidth=60, anchor="center", stretch=False)
 
         self.tree.heading("id", text="ID")
         self.tree.heading("image_i", text="Image X")
