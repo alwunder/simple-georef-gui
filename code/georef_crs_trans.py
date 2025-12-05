@@ -241,6 +241,56 @@ def apply_affine(A, q, pts):
         raise
 
 
+def solve_affine_from_inputs(inp: Inputs):
+    try:
+        gcps = getattr(inp, "gcps", None) or []
+        if inp.use_ls and len(gcps) >= 3:
+            ij = np.array([[g["image_i"], g["image_j"]] for g in gcps], float)
+            XY = np.array([[g["map_x"], g["map_y"]] for g in gcps], float)
+            return ls_affine_from_gcps(ij, XY)
+        return None, None
+    except Exception as exc:
+        print(f"Error solving affine from inputs: {exc}")
+        return None, None
+
+
+def calculate_gcp_pixel_residuals(gcps, A, q):
+    residuals = {}
+    if A is None or q is None:
+        return residuals
+
+    try:
+        inv_A = np.linalg.inv(A)
+    except Exception:
+        inv_A = None
+
+    for gcp in gcps:
+        try:
+            gcp_id = int(gcp.get("id"))
+            ij = np.array([gcp["image_i"], gcp["image_j"]], float)
+            XY = np.array([gcp["map_x"], gcp["map_y"]], float)
+        except Exception:
+            continue
+
+        dx_pixels = None
+        dy_pixels = None
+        residual_px = None
+
+        if inv_A is not None:
+            ij_from_map = inv_A @ (XY - q)
+            dx_pixels = ij[0] - ij_from_map[0]
+            dy_pixels = ij[1] - ij_from_map[1]
+            residual_px = math.sqrt(dx_pixels ** 2 + dy_pixels ** 2)
+
+        residuals[gcp_id] = {
+            "dx_pixels": dx_pixels,
+            "dy_pixels": dy_pixels,
+            "residual_px": residual_px,
+        }
+
+    return residuals
+
+
 def write_worldfile(A, q, basename="image_path"):
     a1, a2 = A[0, 0], A[0, 1]
     b1, b2 = A[1, 0], A[1, 1]

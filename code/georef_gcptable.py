@@ -198,6 +198,8 @@ class TreeviewGcpTable(ttk.Treeview):
     def is_item_enabled(self, item_id: str) -> bool:
         if item_id in self._checkbuttons:
             return self._checkbuttons[item_id][0].get()
+        if item_id in self._pending_checked:
+            return bool(self._pending_checked[item_id])
         return False
 
 
@@ -344,6 +346,42 @@ class GcpTablePanel(ttk.Frame):
                 continue
             enabled_rows.append(gcp_entry)
         return enabled_rows
+
+    def get_all_gcps(self) -> List[Dict[str, float]]:
+        all_rows: List[Dict[str, float]] = []
+        for item_id in self.tree.get_children():
+            values = self.tree.item(item_id, "values")
+            try:
+                gcp_entry = {
+                    "id": int(values[0]),
+                    "image_i": float(values[1]),
+                    "image_j": float(values[2]),
+                    "map_x": float(values[3]),
+                    "map_y": float(values[4]),
+                    "dx_pixels": float(values[5]) if values[5] != "" else None,
+                    "dy_pixels": float(values[6]) if values[6] != "" else None,
+                    "residual_px": float(values[7]) if values[7] != "" else None,
+                    "enabled": self.tree.is_item_enabled(item_id),
+                }
+            except Exception:
+                continue
+            all_rows.append(gcp_entry)
+        return all_rows
+
+    def update_gcp_metrics(self, metrics):
+        for item_id in self.tree.get_children():
+            values = list(self.tree.item(item_id, "values"))
+            gcp_id = int(values[0])
+            metric_values = metrics.get(gcp_id)
+            if metric_values:
+                values[5] = self._format_float(metric_values.get("dx_pixels"))
+                values[6] = self._format_float(metric_values.get("dy_pixels"))
+                values[7] = self._format_float(metric_values.get("residual_px"))
+            else:
+                values[5] = ""
+                values[6] = ""
+                values[7] = ""
+            self.tree.item(item_id, values=tuple(values))
 
     def refresh_checkbox_positions(self):
         self.tree._refresh_all_checkbuttons()
