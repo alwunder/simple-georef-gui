@@ -276,7 +276,10 @@ class GcpTablePanel(ttk.Frame):
         self.tree.heading("dy_pixels", text="dY (pixels)")
         self.tree.heading("residual_px", text="Residual (pixels)")
         for col in self.columns:
-            self.tree.column(col, anchor="center", width=80, stretch=True)
+            if col == "id":
+                self.tree.column(col, width=30, minwidth=30, anchor="center", stretch=False)
+            else:
+                self.tree.column(col, anchor="center", width=80, stretch=True)
 
         scrollbar = ttk.Scrollbar(self, orient="vertical", command=self.tree.yview)
         self.tree.configure(yscrollcommand=scrollbar.set)

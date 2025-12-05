@@ -201,7 +201,7 @@ class GeoRefApp(tk.Tk):
         self.set_active_tool_button("Identify")
 
         self.gcp_table_frame = ttk.Frame(self.main_frame)
-        self.gcp_table_frame.grid(row=2, column=0, sticky="ew", padx=2, pady=(0, 6))
+        self.gcp_table_frame.grid(row=2, column=0, sticky="ew", padx=2, pady=(2, 0))
         self.gcp_table_frame.columnconfigure(0, weight=1)
         self.gcp_table_panel = GcpTablePanel(
             self.gcp_table_frame,
@@ -262,7 +262,7 @@ class GeoRefApp(tk.Tk):
             justify="left",
             width=32,
             wraplength=230,
-            font=("TkDefaultFont", 9),
+            font=("Consolas", 9),
         )
         self.message_label.grid(row=6, padx=5, pady=(2, 4), sticky="w")
 
@@ -277,7 +277,7 @@ class GeoRefApp(tk.Tk):
             justify="left",
             width=32,
             wraplength=230,
-            font=("TkDefaultFont", 9),
+            font=("Consolas", 9),
         )
         self.georef_info_label.grid(row=0, padx=5, pady=(2, 4), sticky="w")
 
@@ -545,7 +545,7 @@ class GeoRefApp(tk.Tk):
     def _update_georef_info_text(self, A, q, enabled_count, residual_rms=None):
         if A is None or q is None:
             if enabled_count == 0:
-                self.georef_info_text.set("Add at least one enabled GCP to solve affine")
+                self.georef_info_text.set("Add GCPs to solve least-squares affine")
             elif enabled_count < 3:
                 self.georef_info_text.set("Enable 3+ GCPs to solve least-squares affine")
             else:

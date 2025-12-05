@@ -729,12 +729,12 @@ class GeoRefActions:
 
         controller.add_reference_point(pixel_x, pixel_y, map_x, map_y)
         print(
-            f"Stored reference point: pixel ({pixel_x}, {pixel_y}) -> map ({map_x}, {map_y}) "
-            f"using EPSG {input_epsg} -> {target_epsg}"
+            f"Stored reference point: pixel ({pixel_x}, {pixel_y}) → map ({map_x}, {map_y}) "
+            f"using EPSG {input_epsg} → {target_epsg}"
         )
         controller.set_message_text(
             (
-                f"Added reference point:\npixel ({pixel_x}, {pixel_y}) -> map ({map_x}, {map_y}). "
+                f"Added reference point:\npixel ({pixel_x}, {pixel_y}) → map ({map_x}, {map_y}). "
                 "\r\nClick another location to continue or choose a different tool."
             )
         )

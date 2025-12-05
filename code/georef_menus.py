@@ -174,6 +174,12 @@ def create_toolbar(parent, callbacks, button_style="Toolbar.TButton"):
             "Add a ground control point with an azimuth line",
         ),
         (
+            "Separator",
+            "",
+            "",
+            "",
+        ),
+        (
             "Add Ground Control Point",
             callbacks["define_ground_control_point"],
             "code/assets/ClicktoDo_eb1d.png",
