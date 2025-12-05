@@ -6,11 +6,18 @@ from typing import Callable, Dict, Iterable, List, Optional
 class TreeviewGcpTable(ttk.Treeview):
     """Treeview subclass with checkbox and cell editing support for GCP rows."""
 
-    def __init__(self, master=None, toggle_callback: Optional[Callable[[str, bool], None]] = None, **kwargs):
+    def __init__(
+        self,
+        master=None,
+        toggle_callback: Optional[Callable[[str, bool], None]] = None,
+        edit_callback: Optional[Callable[[str, int, str], None]] = None,
+        **kwargs,
+    ):
         super().__init__(master, **kwargs)
         self._checkbuttons: Dict[str, tuple[tk.BooleanVar, ttk.Checkbutton]] = {}
         self._pending_checked: Dict[str, bool] = {}
         self.toggle_callback = toggle_callback
+        self.edit_callback = edit_callback
 
         self.bind("<Configure>", self._on_configure)
         self.bind("<ButtonRelease-1>", self._on_button_release, add="+")
@@ -44,17 +51,23 @@ class TreeviewGcpTable(ttk.Treeview):
                 max_width_pix = max_width_char * 6 + 6
                 self.column(column_clicked, width=max_width_pix)
 
-        if region_clicked in ("cell"):
+        editable_columns = {"#2", "#3", "#4", "#5"}
+        if region_clicked in ("cell") and column_clicked in editable_columns:
             column_value_index = int(column_clicked[1:]) - 1
             selected_iid = self.focus()
+            if not selected_iid:
+                return
             selected_values_dict = self.item(selected_iid)
             if column_clicked == "#0":
                 selected_cell_value = selected_values_dict.get("text")
             else:
                 selected_cell_value = selected_values_dict.get("values")[column_value_index]
             column_bbox = self.bbox(selected_iid, column_clicked)
+            if not column_bbox:
+                return
             self.cell_entry = ttk.Entry(self)
             self.cell_entry.editing_column_index = column_value_index
+            self.cell_entry.editing_column_id = column_clicked
             self.cell_entry.editing_item_iid = selected_iid
             self.cell_entry.insert(0, selected_cell_value)
             self.cell_entry.select_range(0, tk.END)
@@ -62,11 +75,6 @@ class TreeviewGcpTable(ttk.Treeview):
             self.cell_entry.bind("<FocusOut>", self._on_focus_out)
             self.cell_entry.bind("<Return>", self._on_enter_pressed)
             self.cell_entry.place(x=column_bbox[0], y=column_bbox[1], w=column_bbox[2], h=column_bbox[3])
-            print(selected_cell_value, column_bbox)
-            print(
-                f"region: {region_clicked}; column: {column_clicked}; row: {row_clicked}; "
-                f"data_dict: {selected_values_dict}"
-            )
 
     def _on_focus_out(self, event=None):
         if self.cell_entry:
@@ -86,6 +94,12 @@ class TreeviewGcpTable(ttk.Treeview):
             current_values = list(self.item(selected_iid).get("values"))
             current_values[column_index] = updated_cell_value
             self.item(selected_iid, values=current_values)
+
+        if callable(self.edit_callback):
+            try:
+                self.edit_callback(selected_iid, column_index, updated_cell_value)
+            except Exception:
+                pass
 
         self.cell_entry.destroy()
         self.cell_entry = None
@@ -153,6 +167,7 @@ class TreeviewGcpTable(ttk.Treeview):
                 size = min(width, height)
                 size = max(size, 20)
                 cb.place(x=x + width / 2 - size / 4, y=y + height / 2 - size / 2, width=size, height=size)
+            self._update_checkbox_style_for_item(item_id)
 
     def _refresh_entry(self, event=None):
         if self._after_id:
@@ -160,8 +175,8 @@ class TreeviewGcpTable(ttk.Treeview):
         try:
             if self.cell_entry:
                 item_id = self.cell_entry.editing_item_iid
-                column_index = self.cell_entry.editing_column_index
-                bbox = self.bbox(item_id, column_index)
+                column_id = getattr(self.cell_entry, "editing_column_id", None)
+                bbox = self.bbox(item_id, column_id)
                 if not bbox:
                     self.cell_entry.place_forget()
                 else:
@@ -180,6 +195,12 @@ class TreeviewGcpTable(ttk.Treeview):
     def _on_treeview_select(self, event=None):
         for item_id in list(self._checkbuttons.keys()):
             self._update_checkbox_style_for_item(item_id)
+
+    def yview(self, *args):
+        result = super().yview(*args)
+        self.after_idle(self._refresh_all_checkbuttons)
+        self.after_idle(self._refresh_entry)
+        return result
 
     def _on_checkbox_toggle(self, item_id, var):
         self._update_checkbox_style_for_item(item_id)
@@ -263,6 +284,7 @@ class GcpTablePanel(ttk.Frame):
             selectmode="browse",
             height=8,
             toggle_callback=self._on_checkbox_changed,
+            edit_callback=self._on_cell_value_changed,
         )
         self.tree.heading("#0", text="Enabled")
         self.tree.column("#0", width=60, minwidth=60, anchor="center", stretch=False)
@@ -325,6 +347,10 @@ class GcpTablePanel(ttk.Frame):
         self.tree.clear_rows()
 
     def _on_checkbox_changed(self, _item_id: str, _enabled: bool):
+        if callable(self.on_row_toggle):
+            self.on_row_toggle(self.get_enabled_gcps())
+
+    def _on_cell_value_changed(self, _item_id: str, _column_index: int, _value: str):
         if callable(self.on_row_toggle):
             self.on_row_toggle(self.get_enabled_gcps())
 
