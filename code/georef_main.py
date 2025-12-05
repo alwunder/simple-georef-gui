@@ -9,6 +9,7 @@ merged_georef_with_zoompan.py — v1.03-baseline-stable
 - Status label shows Zoom and Origin (image px, top-left of view)
 """
 
+import math
 import os
 import tkinter as tk
 from tkinter import ttk
@@ -522,15 +523,26 @@ class GeoRefApp(tk.Tk):
                 setattr(inputs, key, value)
 
         A, q = solve_affine_from_inputs(inputs)
+        metrics = {}
         if self.gcp_table_panel:
             metrics = calculate_gcp_pixel_residuals(all_gcps, A, q)
             self.gcp_table_panel.update_gcp_metrics(metrics)
 
-        self._update_georef_info_text(A, q, len(enabled_gcps))
+        residual_rms = None
+        if A is not None and q is not None and enabled_gcps:
+            residual_values = []
+            for gcp in enabled_gcps:
+                metric = metrics.get(int(gcp["id"])) if self.gcp_table_panel else None
+                if metric and metric.get("residual_px") is not None:
+                    residual_values.append(metric["residual_px"])
+            if residual_values:
+                residual_rms = math.sqrt(sum(v ** 2 for v in residual_values) / len(residual_values))
+
+        self._update_georef_info_text(A, q, len(enabled_gcps), residual_rms)
 
         self.georef_inputs = inputs
 
-    def _update_georef_info_text(self, A, q, enabled_count):
+    def _update_georef_info_text(self, A, q, enabled_count, residual_rms=None):
         if A is None or q is None:
             if enabled_count == 0:
                 self.georef_info_text.set("Add at least one enabled GCP to solve affine")
@@ -551,6 +563,8 @@ class GeoRefApp(tk.Tk):
             "Translation q:",
             f"[{q0:.6f}, {q1:.6f}]",
         ]
+        if residual_rms is not None:
+            info_lines.append(f"RMS error: {residual_rms:.3f} px")
         self.georef_info_text.set("\n".join(info_lines))
 
     # -------------------------
