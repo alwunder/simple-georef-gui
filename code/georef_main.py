@@ -126,12 +126,14 @@ class GeoRefApp(tk.Tk):
         self.status_label = None
         self.map_info_label = None
         self.message_label = None
+        self.georef_info_label = None
         self.toolbar = None
         self.toolbar_buttons = {}
         self.active_tool_button = None
         self.center_crosshair_var = tk.BooleanVar(value=False)
         self.ref_count_text = tk.StringVar(value="Ref Points: 0")
         self.aoi_count_text = tk.StringVar(value="AOI Points: 0")
+        self.georef_info_text = tk.StringVar(value="Affine solution not available")
         # Crosshair leg length in display pixels; adjust to taste when experimenting.
         self.center_crosshair_leg_length = 80
         self.georef_inputs = Inputs()
@@ -262,6 +264,21 @@ class GeoRefApp(tk.Tk):
             font=("TkDefaultFont", 9),
         )
         self.message_label.grid(row=6, padx=5, pady=(2, 4), sticky="w")
+
+        # Georeferencing info
+        self.georef_info_frame = ttk.LabelFrame(self.thumbnail_frame, text="Georeferencing:")
+        self.georef_info_frame.grid(row=6, padx=5, pady=2, sticky="sew")
+
+        self.georef_info_label = ttk.Label(
+            self.georef_info_frame,
+            textvariable=self.georef_info_text,
+            anchor="w",
+            justify="left",
+            width=32,
+            wraplength=230,
+            font=("TkDefaultFont", 9),
+        )
+        self.georef_info_label.grid(row=0, padx=5, pady=(2, 4), sticky="w")
 
 
     def set_active_tool_button(self, button_key=None):
@@ -509,7 +526,32 @@ class GeoRefApp(tk.Tk):
             metrics = calculate_gcp_pixel_residuals(all_gcps, A, q)
             self.gcp_table_panel.update_gcp_metrics(metrics)
 
+        self._update_georef_info_text(A, q, len(enabled_gcps))
+
         self.georef_inputs = inputs
+
+    def _update_georef_info_text(self, A, q, enabled_count):
+        if A is None or q is None:
+            if enabled_count == 0:
+                self.georef_info_text.set("Add at least one enabled GCP to solve affine")
+            elif enabled_count < 3:
+                self.georef_info_text.set("Enable 3+ GCPs to solve least-squares affine")
+            else:
+                self.georef_info_text.set("Affine solution not available")
+            return
+
+        a00, a01 = A[0, 0], A[0, 1]
+        a10, a11 = A[1, 0], A[1, 1]
+        q0, q1 = q[0], q[1]
+        info_lines = [
+            f"Enabled GCPs: {enabled_count}",
+            "Affine matrix A:",
+            f"[{a00:.6f}  {a01:.6f}]",
+            f"[{a10:.6f}  {a11:.6f}]",
+            "Translation q:",
+            f"[{q0:.6f}, {q1:.6f}]",
+        ]
+        self.georef_info_text.set("\n".join(info_lines))
 
     # -------------------------
     # Action delegation
