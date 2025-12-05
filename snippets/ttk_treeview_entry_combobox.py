@@ -363,6 +363,11 @@ def add_random_rows(tree: TreeviewGcpTable, count=3):
         v1 = random.randint(0, 100)
         v2 = random.randint(0, 100)
         v3 = random.randint(0, 100)
+        v4 = random.randint(0, 100)
+        v5 = random.randint(0, 100)
+        v6 = random.randint(0, 100)
+        v7 = random.randint(0, 100)
+        v8 = random.randint(0, 100)
         #label = f"Row {len(tree.get_children()) + 1}"
         label=""
 
@@ -371,13 +376,14 @@ def add_random_rows(tree: TreeviewGcpTable, count=3):
             "",
             "end",
             text=label,             # text shown in #0 column (under checkbox)
-            values=(v1, v2, v3)     # three data columns
+            values=(v1, v2, v3, v4, v5, v6, v7, v8)     # eight data columns
         )
 
 
 def main():
     root = tk.Tk()
-    root.title("Treeview + Checkbutton overlay demo")
+    root.title("Treeview + Checkbutton + Entry overlay demo")
+    root.minsize(800, 100)
 
     # Style for checkbuttons that matches Treeview bg + selection bg
     style = ttk.Style(root)
@@ -466,7 +472,7 @@ def main():
     # --------------------------
     tree_frame = ttk.Frame(right_canvas)
 
-    columns = ("col1", "col2", "col3")
+    columns = ("id", "image_i", "image_j", "map_x", "map_y", "dx_pixels", "dy_pixels", "residual_px")
 
     tree = TreeviewGcpTable(
         tree_frame,
@@ -477,13 +483,18 @@ def main():
     )
 
     # Tree column (#0) acts as the "Use?" column
-    tree.heading("#0", text="Use?")
-    tree.column("#0", width=40, minwidth=40, anchor="center", stretch=False)
+    tree.heading("#0", text="Enabled")
+    tree.column("#0", width=60, minwidth=60, anchor="center", stretch=False)
 
     # Data columns
-    tree.heading("col1", text="Value 1")
-    tree.heading("col2", text="Value 2")
-    tree.heading("col3", text="Value 3")
+    tree.heading("id", text="ID")
+    tree.heading("image_i", text="Image X")
+    tree.heading("image_j", text="Image Y")
+    tree.heading("map_x", text="Map X")
+    tree.heading("map_y", text="Map Y")
+    tree.heading("dx_pixels", text="dX (pixels)")
+    tree.heading("dy_pixels", text="dY (pixels)")
+    tree.heading("residual_px", text="Residual (pixels)")
 
     for c in columns:
         tree.column(c, anchor="center", width=80, stretch=True)
