@@ -134,7 +134,7 @@ class GeoRefApp(tk.Tk):
         self.center_crosshair_var = tk.BooleanVar(value=False)
         self.ref_count_text = tk.StringVar(value="Ref Points: 0")
         self.aoi_count_text = tk.StringVar(value="AOI Points: 0")
-        self.georef_info_text = tk.StringVar(value="Affine solution not available")
+        self.georef_info_text = tk.StringVar(value="")
         # Crosshair leg length in display pixels; adjust to taste when experimenting.
         self.center_crosshair_leg_length = 80
         self.georef_inputs = Inputs()
