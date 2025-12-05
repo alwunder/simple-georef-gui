@@ -198,6 +198,8 @@ class TreeviewGcpTable(ttk.Treeview):
     def is_item_enabled(self, item_id: str) -> bool:
         if item_id in self._checkbuttons:
             return self._checkbuttons[item_id][0].get()
+        if item_id in self._pending_checked:
+            return bool(self._pending_checked[item_id])
         return False
 
 
