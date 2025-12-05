@@ -167,6 +167,7 @@ class TreeviewGcpTable(ttk.Treeview):
                 size = min(width, height)
                 size = max(size, 20)
                 cb.place(x=x + width / 2 - size / 4, y=y + height / 2 - size / 2, width=size, height=size)
+            self._update_checkbox_style_for_item(item_id)
 
     def _refresh_entry(self, event=None):
         if self._after_id:
@@ -197,8 +198,8 @@ class TreeviewGcpTable(ttk.Treeview):
 
     def yview(self, *args):
         result = super().yview(*args)
-        self.after_idle(self._refresh_all_checkbuttons)
-        self.after_idle(self._refresh_entry)
+        self._refresh_all_checkbuttons()
+        self._refresh_entry()
         return result
 
     def _on_checkbox_toggle(self, item_id, var):
