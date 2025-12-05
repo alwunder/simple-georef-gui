@@ -180,6 +180,12 @@ def create_toolbar(parent, callbacks, button_style="Toolbar.TButton"):
             "Add a ground control point and define map coordinates",
         ),
         (
+            "Toggle GCP Table",
+            callbacks["toggle_gcp_table"],
+            "code/assets/BulletedList_e8fd.png",
+            "Show or hide the ground control point table",
+        ),
+        (
             "Separator",
             "",
             "",

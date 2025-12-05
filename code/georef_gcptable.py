@@ -1,0 +1,349 @@
+import tkinter as tk
+from tkinter import ttk
+from typing import Callable, Dict, Iterable, List, Optional
+
+
+class TreeviewGcpTable(ttk.Treeview):
+    """Treeview subclass with checkbox and cell editing support for GCP rows."""
+
+    def __init__(self, master=None, toggle_callback: Optional[Callable[[str, bool], None]] = None, **kwargs):
+        super().__init__(master, **kwargs)
+        self._checkbuttons: Dict[str, tuple[tk.BooleanVar, ttk.Checkbutton]] = {}
+        self._pending_checked: Dict[str, bool] = {}
+        self.toggle_callback = toggle_callback
+
+        self.bind("<Configure>", self._on_configure)
+        self.bind("<ButtonRelease-1>", self._on_button_release, add="+")
+        self.bind("<<TreeviewSelect>>", self._on_treeview_select, add="+")
+        self.bind("<Double-1>", self.on_double_click)
+
+        self.cell_entry: Optional[ttk.Entry] = None
+        self._after_id: Optional[str] = None
+
+    def on_double_click(self, event):
+        region_clicked = self.identify_region(event.x, event.y)
+        column_clicked = self.identify_column(event.x)
+        row_clicked = self.identify_row(event.y)
+
+        if region_clicked in ("separator"):
+            max_width_char = 0
+            for item_id in self.get_children():
+                char_width = 0
+                row_values = (self.item(item_id, "text"),) + self.item(item_id, "values")
+                col_index = int(column_clicked[1:])
+                if col_index >= 0 and col_index < len(row_values):
+                    if col_index == 0:
+                        header_text = self.heading("#0", "text")
+                    else:
+                        header_text = self.heading(col_index - 1, "text")
+                    cell_content = str(row_values[col_index])
+                    char_width = max(len(cell_content), len(header_text))
+                    if char_width > max_width_char:
+                        max_width_char = char_width
+            if max_width_char > 0:
+                max_width_pix = max_width_char * 6 + 6
+                self.column(column_clicked, width=max_width_pix)
+
+        if region_clicked in ("cell"):
+            column_value_index = int(column_clicked[1:]) - 1
+            selected_iid = self.focus()
+            selected_values_dict = self.item(selected_iid)
+            if column_clicked == "#0":
+                selected_cell_value = selected_values_dict.get("text")
+            else:
+                selected_cell_value = selected_values_dict.get("values")[column_value_index]
+            column_bbox = self.bbox(selected_iid, column_clicked)
+            self.cell_entry = ttk.Entry(self)
+            self.cell_entry.editing_column_index = column_value_index
+            self.cell_entry.editing_item_iid = selected_iid
+            self.cell_entry.insert(0, selected_cell_value)
+            self.cell_entry.select_range(0, tk.END)
+            self.cell_entry.focus()
+            self.cell_entry.bind("<FocusOut>", self._on_focus_out)
+            self.cell_entry.bind("<Return>", self._on_enter_pressed)
+            self.cell_entry.place(x=column_bbox[0], y=column_bbox[1], w=column_bbox[2], h=column_bbox[3])
+            print(selected_cell_value, column_bbox)
+            print(
+                f"region: {region_clicked}; column: {column_clicked}; row: {row_clicked}; "
+                f"data_dict: {selected_values_dict}"
+            )
+
+    def _on_focus_out(self, event=None):
+        if self.cell_entry:
+            self.cell_entry.destroy()
+            self.cell_entry = None
+
+    def _on_enter_pressed(self, event):
+        if not self.cell_entry:
+            return
+        updated_cell_value = self.cell_entry.get()
+        selected_iid = self.cell_entry.editing_item_iid
+        column_index = self.cell_entry.editing_column_index
+
+        if column_index == -1:
+            self.item(selected_iid, text=updated_cell_value)
+        else:
+            current_values = list(self.item(selected_iid).get("values"))
+            current_values[column_index] = updated_cell_value
+            self.item(selected_iid, values=current_values)
+
+        self.cell_entry.destroy()
+        self.cell_entry = None
+
+    def insert(self, parent: str = '', index: str = 'end', iid: Optional[str] = None, checked: bool = False, **kw):
+        item_id = super().insert(parent, index, iid=iid, **kw)
+        self._pending_checked[item_id] = checked
+        self.after_idle(self._create_checkbox_for_item, item_id)
+        return item_id
+
+    def _create_checkbox_for_item(self, item_id):
+        if item_id in self._checkbuttons:
+            return
+        bbox = self.bbox(item_id, column="#0")
+        if not bbox:
+            self.after(50, self._create_checkbox_for_item, item_id)
+            return
+        x, y, width, height = bbox
+        default_value = self._pending_checked.pop(item_id, False)
+        var = tk.BooleanVar(value=default_value)
+        cb = ttk.Checkbutton(
+            self,
+            variable=var,
+            command=lambda i=item_id, v=var: self._on_checkbox_toggle(i, v),
+            style="TreeviewCheckbutton.TCheckbutton",
+            takefocus=0,
+        )
+        size = min(width, height)
+        size = max(size, 20)
+        cb.place(x=x + width / 2 - size / 4, y=y + height / 2 - size / 2, width=size, height=size)
+        self._checkbuttons[item_id] = (var, cb)
+        self._update_checkbox_style_for_item(item_id)
+
+    def _update_checkbox_style_for_item(self, item_id):
+        if item_id not in self._checkbuttons:
+            return
+        _, cb = self._checkbuttons[item_id]
+        if item_id in self.selection():
+            style_name = "TreeviewCheckbuttonSelected.TCheckbutton"
+        else:
+            style_name = "TreeviewCheckbutton.TCheckbutton"
+        cb.configure(style=style_name)
+
+    def _enforce_min_tree_col_width(self):
+        try:
+            cur_width = int(self.column("#0", "width"))
+        except tk.TclError:
+            return
+        if cur_width < 40:
+            self.column("#0", width=40)
+
+    def _on_configure(self, event=None):
+        self.after_idle(self._refresh_all_checkbuttons)
+        if self._after_id:
+            self.after_cancel(self._after_id)
+        self._after_id = self.after_idle(self._refresh_entry)
+
+    def _refresh_all_checkbuttons(self):
+        for item_id, (var, cb) in self._checkbuttons.items():
+            bbox = self.bbox(item_id, column="#0")
+            if not bbox:
+                cb.place_forget()
+            else:
+                x, y, width, height = bbox
+                size = min(width, height)
+                size = max(size, 20)
+                cb.place(x=x + width / 2 - size / 4, y=y + height / 2 - size / 2, width=size, height=size)
+
+    def _refresh_entry(self, event=None):
+        if self._after_id:
+            self.after_cancel(self._after_id)
+        try:
+            if self.cell_entry:
+                item_id = self.cell_entry.editing_item_iid
+                column_index = self.cell_entry.editing_column_index
+                bbox = self.bbox(item_id, column_index)
+                if not bbox:
+                    self.cell_entry.place_forget()
+                else:
+                    x, y, width, height = bbox
+                    self.cell_entry.place(x=x, y=y, width=width, height=height)
+        except Exception:
+            pass
+
+    def _on_button_release(self, event):
+        self.after_idle(self._on_tree_col_resized)
+
+    def _on_tree_col_resized(self):
+        self._enforce_min_tree_col_width()
+        self._refresh_all_checkbuttons()
+
+    def _on_treeview_select(self, event=None):
+        for item_id in list(self._checkbuttons.keys()):
+            self._update_checkbox_style_for_item(item_id)
+
+    def _on_checkbox_toggle(self, item_id, var):
+        self._update_checkbox_style_for_item(item_id)
+        enabled = var.get()
+        if callable(self.toggle_callback):
+            self.toggle_callback(item_id, enabled)
+
+    def clear_rows(self):
+        for item_id, (_, cb) in list(self._checkbuttons.items()):
+            cb.destroy()
+        self._checkbuttons.clear()
+        self._pending_checked.clear()
+        for item in self.get_children():
+            self.delete(item)
+
+    def is_item_enabled(self, item_id: str) -> bool:
+        if item_id in self._checkbuttons:
+            return self._checkbuttons[item_id][0].get()
+        return False
+
+
+def setup_gcp_tree_styles(style: ttk.Style):
+    tree_bg = (
+        style.lookup("Treeview", "fieldbackground")
+        or style.lookup("Treeview", "background")
+        or "white"
+    )
+    tree_sel_bg = (
+        style.lookup("Treeview", "selectbackground")
+        or style.lookup("Treeview", "background")
+        or tree_bg
+    )
+    style.configure(
+        "TreeviewCheckbutton.TCheckbutton",
+        background=tree_bg,
+        borderwidth=0,
+        relief="flat",
+        padding=0,
+    )
+    style.configure(
+        "TreeviewCheckbuttonSelected.TCheckbutton",
+        background=tree_sel_bg,
+        borderwidth=0,
+        relief="flat",
+        padding=0,
+    )
+    style.map(
+        "TreeviewCheckbutton.TCheckbutton",
+        background=[("active", tree_bg), ("disabled", tree_bg)],
+    )
+    style.map(
+        "TreeviewCheckbuttonSelected.TCheckbutton",
+        background=[("active", tree_sel_bg), ("disabled", tree_sel_bg)],
+    )
+
+
+class GcpTablePanel(ttk.Frame):
+    """Container widget exposing helper methods for the ground control point table."""
+
+    def __init__(self, master=None, on_row_toggle: Optional[Callable[[Iterable[Dict[str, float]]], None]] = None, **kwargs):
+        super().__init__(master, **kwargs)
+        self.on_row_toggle = on_row_toggle
+        style = ttk.Style(self)
+        setup_gcp_tree_styles(style)
+        self.columns = (
+            "id",
+            "image_i",
+            "image_j",
+            "map_x",
+            "map_y",
+            "dx_pixels",
+            "dy_pixels",
+            "residual_px",
+        )
+        self.tree = TreeviewGcpTable(
+            self,
+            columns=self.columns,
+            show="tree headings",
+            selectmode="browse",
+            height=8,
+            toggle_callback=self._on_checkbox_changed,
+        )
+        self.tree.heading("#0", text="Enabled")
+        self.tree.column("#0", width=60, minwidth=60, anchor="center", stretch=False)
+
+        self.tree.heading("id", text="ID")
+        self.tree.heading("image_i", text="Image X")
+        self.tree.heading("image_j", text="Image Y")
+        self.tree.heading("map_x", text="Map X")
+        self.tree.heading("map_y", text="Map Y")
+        self.tree.heading("dx_pixels", text="dX (pixels)")
+        self.tree.heading("dy_pixels", text="dY (pixels)")
+        self.tree.heading("residual_px", text="Residual (pixels)")
+        for col in self.columns:
+            self.tree.column(col, anchor="center", width=80, stretch=True)
+
+        scrollbar = ttk.Scrollbar(self, orient="vertical", command=self.tree.yview)
+        self.tree.configure(yscrollcommand=scrollbar.set)
+        self.tree.grid(row=0, column=0, sticky="nsew")
+        scrollbar.grid(row=0, column=1, sticky="ns")
+        self.columnconfigure(0, weight=1)
+        self.rowconfigure(0, weight=1)
+
+    def _format_float(self, value: Optional[float]) -> str:
+        if value is None:
+            return ""
+        try:
+            return f"{float(value):.3f}"
+        except Exception:
+            return str(value)
+
+    def add_gcp_row(
+        self,
+        gcp_id: int,
+        image_i: float,
+        image_j: float,
+        map_x: float,
+        map_y: float,
+        dx_pixels: Optional[float] = None,
+        dy_pixels: Optional[float] = None,
+        residual_px: Optional[float] = None,
+        enabled: bool = True,
+    ) -> str:
+        iid = f"gcp-{gcp_id}"
+        values = (
+            gcp_id,
+            self._format_float(image_i),
+            self._format_float(image_j),
+            self._format_float(map_x),
+            self._format_float(map_y),
+            self._format_float(dx_pixels),
+            self._format_float(dy_pixels),
+            self._format_float(residual_px),
+        )
+        return self.tree.insert("", "end", iid=iid, text="", values=values, checked=enabled)
+
+    def clear_rows(self):
+        self.tree.clear_rows()
+
+    def _on_checkbox_changed(self, _item_id: str, _enabled: bool):
+        if callable(self.on_row_toggle):
+            self.on_row_toggle(self.get_enabled_gcps())
+
+    def get_enabled_gcps(self) -> List[Dict[str, float]]:
+        enabled_rows: List[Dict[str, float]] = []
+        for item_id in self.tree.get_children():
+            if not self.tree.is_item_enabled(item_id):
+                continue
+            values = self.tree.item(item_id, "values")
+            try:
+                gcp_entry = {
+                    "id": int(values[0]),
+                    "image_i": float(values[1]),
+                    "image_j": float(values[2]),
+                    "map_x": float(values[3]),
+                    "map_y": float(values[4]),
+                    "dx_pixels": float(values[5]) if values[5] != "" else None,
+                    "dy_pixels": float(values[6]) if values[6] != "" else None,
+                    "residual_px": float(values[7]) if values[7] != "" else None,
+                }
+            except Exception:
+                continue
+            enabled_rows.append(gcp_entry)
+        return enabled_rows
+
+    def refresh_checkbox_positions(self):
+        self.tree._refresh_all_checkbuttons()
