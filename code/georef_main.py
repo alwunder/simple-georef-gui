@@ -15,7 +15,7 @@ from tkinter import ttk
 from PIL import Image, ImageTk
 
 from . import georef_actions, georef_menus
-from .georef_crs_trans import Inputs
+from .georef_crs_trans import Inputs, calculate_gcp_pixel_residuals, solve_affine_from_inputs
 from .georef_gcptable import GcpTablePanel
 
 # ---------------------------
@@ -475,9 +475,11 @@ class GeoRefApp(tk.Tk):
             inputs.nrows = zoom_widget.imheight
         inputs.image_path = self.current_image_path
 
+        all_gcps = []
         enabled_gcps = []
         if self.gcp_table_panel:
-            enabled_gcps = self.gcp_table_panel.get_enabled_gcps()
+            all_gcps = self.gcp_table_panel.get_all_gcps()
+            enabled_gcps = [g for g in all_gcps if g.get("enabled")]
         inputs.gcps = enabled_gcps
         if enabled_gcps:
             first_gcp = enabled_gcps[0]
@@ -501,6 +503,11 @@ class GeoRefApp(tk.Tk):
         if getattr(self, "azimuth_inputs", None):
             for key, value in self.azimuth_inputs.items():
                 setattr(inputs, key, value)
+
+        A, q = solve_affine_from_inputs(inputs)
+        if self.gcp_table_panel:
+            metrics = calculate_gcp_pixel_residuals(all_gcps, A, q)
+            self.gcp_table_panel.update_gcp_metrics(metrics)
 
         self.georef_inputs = inputs
 
