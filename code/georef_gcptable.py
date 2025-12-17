@@ -1,6 +1,6 @@
 import tkinter as tk
-from tkinter import ttk
-from typing import Callable, Dict, Iterable, List, Optional
+from tkinter import font as tkfont, ttk
+from typing import Callable, Dict, Iterable, List, Optional, Tuple
 
 
 class TreeviewGcpTable(ttk.Treeview):
@@ -14,10 +14,15 @@ class TreeviewGcpTable(ttk.Treeview):
         **kwargs,
     ):
         super().__init__(master, **kwargs)
-        self._checkbuttons: Dict[str, tuple[tk.BooleanVar, ttk.Checkbutton]] = {}
-        self._pending_checked: Dict[str, bool] = {}
+        self._checkbox_states: Dict[str, bool] = {}
         self.toggle_callback = toggle_callback
         self.edit_callback = edit_callback
+
+        self.checkbox_font = self._create_checkbox_font()
+        self.checkbox_checked_char, self.checkbox_unchecked_char = (
+            self._resolve_checkbox_glyphs(self.checkbox_font)
+        )
+        self._checkbox_labels: Dict[str, tk.Label] = {}
 
         self.bind("<Configure>", self._on_configure)
         self.bind("<ButtonRelease-1>", self._on_button_release, add="+")
@@ -104,44 +109,62 @@ class TreeviewGcpTable(ttk.Treeview):
         self.cell_entry.destroy()
         self.cell_entry = None
 
-    def insert(self, parent: str = '', index: str = 'end', iid: Optional[str] = None, checked: bool = False, **kw):
+    def insert(
+        self,
+        parent: str = "",
+        index: str = "end",
+        iid: Optional[str] = None,
+        checked: bool = False,
+        **kw,
+    ):
         item_id = super().insert(parent, index, iid=iid, **kw)
-        self._pending_checked[item_id] = checked
-        self.after_idle(self._create_checkbox_for_item, item_id)
+        self._checkbox_states[item_id] = checked
+        self._ensure_checkbox_label(item_id)
+        self._update_checkbox_display(item_id)
+        self.after_idle(self._update_checkbox_positions)
         return item_id
 
-    def _create_checkbox_for_item(self, item_id):
-        if item_id in self._checkbuttons:
+    def _update_checkbox_display(self, item_id: str):
+        if item_id not in self._checkbox_states:
             return
-        bbox = self.bbox(item_id, column="#0")
-        if not bbox:
-            self.after(50, self._create_checkbox_for_item, item_id)
-            return
-        x, y, width, height = bbox
-        default_value = self._pending_checked.pop(item_id, False)
-        var = tk.BooleanVar(value=default_value)
-        cb = ttk.Checkbutton(
-            self,
-            variable=var,
-            command=lambda i=item_id, v=var: self._on_checkbox_toggle(i, v),
-            style="TreeviewCheckbutton.TCheckbutton",
-            takefocus=0,
+        label = (
+            self.checkbox_checked_char
+            if self._checkbox_states[item_id]
+            else self.checkbox_unchecked_char
         )
-        size = min(width, height)
-        size = max(size, 20)
-        cb.place(x=x + width / 2 - size / 4, y=y + height / 2 - size / 2, width=size, height=size)
-        self._checkbuttons[item_id] = (var, cb)
-        self._update_checkbox_style_for_item(item_id)
-
-    def _update_checkbox_style_for_item(self, item_id):
-        if item_id not in self._checkbuttons:
+        try:
+            self.item(item_id, text="")
+        except tk.TclError:
             return
-        _, cb = self._checkbuttons[item_id]
-        if item_id in self.selection():
-            style_name = "TreeviewCheckbuttonSelected.TCheckbutton"
-        else:
-            style_name = "TreeviewCheckbutton.TCheckbutton"
-        cb.configure(style=style_name)
+        checkbox_label = self._checkbox_labels.get(item_id)
+        if checkbox_label:
+            checkbox_label.configure(text=label)
+
+    def _ensure_checkbox_label(self, item_id: str):
+        if item_id in self._checkbox_labels:
+            return
+        style = ttk.Style(self)
+        tree_bg = (
+            style.lookup("Treeview", "fieldbackground")
+            or style.lookup("Treeview", "background")
+            or "white"
+        )
+        checkbox_label = tk.Label(
+            self,
+            font=self.checkbox_font,
+            text=self.checkbox_unchecked_char,
+            bd=0,
+            highlightthickness=0,
+            pady=0,
+            padx=0,
+            relief="flat",
+            cursor="hand2",
+            bg=tree_bg,
+        )
+        checkbox_label.bind(
+            "<Button-1>", lambda _event, iid=item_id: self._toggle_checkbox(iid)
+        )
+        self._checkbox_labels[item_id] = checkbox_label
 
     def _enforce_min_tree_col_width(self):
         try:
@@ -152,22 +175,10 @@ class TreeviewGcpTable(ttk.Treeview):
             self.column("#0", width=40)
 
     def _on_configure(self, event=None):
-        self.after_idle(self._refresh_all_checkbuttons)
         if self._after_id:
             self.after_cancel(self._after_id)
         self._after_id = self.after_idle(self._refresh_entry)
-
-    def _refresh_all_checkbuttons(self):
-        for item_id, (var, cb) in self._checkbuttons.items():
-            bbox = self.bbox(item_id, column="#0")
-            if not bbox:
-                cb.place_forget()
-            else:
-                x, y, width, height = bbox
-                size = min(width, height)
-                size = max(size, 20)
-                cb.place(x=x + width / 2 - size / 4, y=y + height / 2 - size / 2, width=size, height=size)
-            self._update_checkbox_style_for_item(item_id)
+        self.after_idle(self._update_checkbox_positions)
 
     def _refresh_entry(self, event=None):
         if self._after_id:
@@ -186,42 +197,94 @@ class TreeviewGcpTable(ttk.Treeview):
             pass
 
     def _on_button_release(self, event):
+        if self.identify_region(event.x, event.y) == "tree" and self.identify_column(event.x) == "#0":
+            item_id = self.identify_row(event.y)
+            if item_id:
+                self._toggle_checkbox(item_id)
         self.after_idle(self._on_tree_col_resized)
 
     def _on_tree_col_resized(self):
         self._enforce_min_tree_col_width()
-        self._refresh_all_checkbuttons()
+        self.after_idle(self._update_checkbox_positions)
 
     def _on_treeview_select(self, event=None):
-        for item_id in list(self._checkbuttons.keys()):
-            self._update_checkbox_style_for_item(item_id)
+        self._after_id = self.after_idle(self._refresh_entry)
+
+    def _on_vertical_scroll(self):
+        self.after_idle(self._refresh_entry)
+        self.after_idle(self._update_checkbox_positions)
 
     def yview(self, *args):
         result = super().yview(*args)
-        self.after_idle(self._refresh_all_checkbuttons)
-        self.after_idle(self._refresh_entry)
+        self._on_vertical_scroll()
         return result
 
-    def _on_checkbox_toggle(self, item_id, var):
-        self._update_checkbox_style_for_item(item_id)
-        enabled = var.get()
+    def _toggle_checkbox(self, item_id: str):
+        if item_id not in self._checkbox_states:
+            return
+        self._checkbox_states[item_id] = not self._checkbox_states[item_id]
+        self._update_checkbox_display(item_id)
+        enabled = self._checkbox_states[item_id]
         if callable(self.toggle_callback):
             self.toggle_callback(item_id, enabled)
 
     def clear_rows(self):
-        for item_id, (_, cb) in list(self._checkbuttons.items()):
-            cb.destroy()
-        self._checkbuttons.clear()
-        self._pending_checked.clear()
+        self._checkbox_states.clear()
+        for checkbox in self._checkbox_labels.values():
+            try:
+                checkbox.destroy()
+            except tk.TclError:
+                pass
+        self._checkbox_labels.clear()
         for item in self.get_children():
             self.delete(item)
 
     def is_item_enabled(self, item_id: str) -> bool:
-        if item_id in self._checkbuttons:
-            return self._checkbuttons[item_id][0].get()
-        if item_id in self._pending_checked:
-            return bool(self._pending_checked[item_id])
+        if item_id in self._checkbox_states:
+            return bool(self._checkbox_states[item_id])
         return False
+
+
+    def _create_checkbox_font(self) -> tkfont.Font:
+        available_families = set(tkfont.families(self))
+        preferred_fonts = [
+            "Segoe Fluent Icons",
+            "Segoe MDL2 Assets",
+            "Segoe UI Symbol",
+        ]
+        base_font = tkfont.nametofont("TkDefaultFont").copy()
+        base_size = max(base_font.cget("size"), 10)
+        for family in preferred_fonts:
+            if family in available_families:
+                return tkfont.Font(family=family, size=base_size + 2)
+        base_font.configure(size=base_size + 2, weight="bold")
+        return base_font
+
+    def _resolve_checkbox_glyphs(self, font: tkfont.Font) -> Tuple[str, str]:
+        family = font.cget("family").lower()
+        if "segoe fluent" in family or "segoe mdl2" in family:
+            return "\uE73A", "\uE739"
+        return "☑", "☐"
+
+    def _update_checkbox_positions(self):
+        try:
+            visible_items = self.get_children()
+        except tk.TclError:
+            return
+        for item_id in visible_items:
+            checkbox_label = self._checkbox_labels.get(item_id)
+            if not checkbox_label:
+                continue
+            bbox = self.bbox(item_id, "#0")
+            if not bbox:
+                checkbox_label.place_forget()
+                continue
+            x, y, width, height = bbox
+            label_width = checkbox_label.winfo_reqwidth()
+            label_height = checkbox_label.winfo_reqheight()
+            offset_x = x + (width - label_width) // 2
+            offset_y = y + (height - label_height) // 2
+            checkbox_label.place(x=offset_x, y=offset_y)
 
 
 def setup_gcp_tree_styles(style: ttk.Style):
@@ -287,7 +350,7 @@ class GcpTablePanel(ttk.Frame):
             edit_callback=self._on_cell_value_changed,
         )
         self.tree.heading("#0", text="Enabled")
-        self.tree.column("#0", width=60, minwidth=60, anchor="center", stretch=False)
+        self.tree.column("#0", width=72, minwidth=60, anchor="center", stretch=False)
 
         self.tree.heading("id", text="ID")
         self.tree.heading("image_i", text="Image X")
@@ -304,7 +367,12 @@ class GcpTablePanel(ttk.Frame):
                 self.tree.column(col, anchor="center", width=80, stretch=True)
 
         scrollbar = ttk.Scrollbar(self, orient="vertical", command=self.tree.yview)
-        self.tree.configure(yscrollcommand=scrollbar.set)
+
+        def _on_tree_scroll(first: str, last: str):
+            scrollbar.set(first, last)
+            self.tree._on_vertical_scroll()
+
+        self.tree.configure(yscrollcommand=_on_tree_scroll)
         self.tree.grid(row=0, column=0, sticky="nsew")
         scrollbar.grid(row=0, column=1, sticky="ns")
         self.columnconfigure(0, weight=1)
@@ -413,4 +481,5 @@ class GcpTablePanel(ttk.Frame):
             self.tree.item(item_id, values=tuple(values))
 
     def refresh_checkbox_positions(self):
-        self.tree._refresh_all_checkbuttons()
+        for item_id in self.tree.get_children():
+            self.tree._update_checkbox_display(item_id)
