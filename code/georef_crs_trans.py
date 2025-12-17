@@ -84,7 +84,8 @@ def convert_dms_to_dd(dms_value: str, default_direction: str | None = None) -> f
         print(f"\r\nConverting DMS value '{dms_value}' to decimal degrees")
         cleaned = (dms_value.replace("°", " ")
                                .replace("'", " ")
-                               .replace("\"", " "))
+                               .replace("\"", " ")
+                               .replace("-", " "))
         parts = [p for p in cleaned.split() if p]
         direction = None
         if parts and parts[-1].upper() in ("N", "S", "E", "W"):
