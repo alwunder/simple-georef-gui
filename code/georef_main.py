@@ -601,7 +601,7 @@ class GeoRefApp(tk.Tk):
             "Affine matrix A:",
             f"[{a00:.6f}  {a01:.6f}]",
             f"[{a10:.6f}  {a11:.6f}]",
-            "Translation q:",
+            "Translation vector q:",
             f"[{q0:.6f}, {q1:.6f}]",
         ]
         if residual_rms is not None:
