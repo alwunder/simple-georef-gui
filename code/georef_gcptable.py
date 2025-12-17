@@ -210,10 +210,13 @@ class TreeviewGcpTable(ttk.Treeview):
     def _on_treeview_select(self, event=None):
         self._after_id = self.after_idle(self._refresh_entry)
 
-    def yview(self, *args):
-        result = super().yview(*args)
+    def _on_vertical_scroll(self):
         self.after_idle(self._refresh_entry)
         self.after_idle(self._update_checkbox_positions)
+
+    def yview(self, *args):
+        result = super().yview(*args)
+        self._on_vertical_scroll()
         return result
 
     def _toggle_checkbox(self, item_id: str):
@@ -364,7 +367,12 @@ class GcpTablePanel(ttk.Frame):
                 self.tree.column(col, anchor="center", width=80, stretch=True)
 
         scrollbar = ttk.Scrollbar(self, orient="vertical", command=self.tree.yview)
-        self.tree.configure(yscrollcommand=scrollbar.set)
+
+        def _on_tree_scroll(first: str, last: str):
+            scrollbar.set(first, last)
+            self.tree._on_vertical_scroll()
+
+        self.tree.configure(yscrollcommand=_on_tree_scroll)
         self.tree.grid(row=0, column=0, sticky="nsew")
         scrollbar.grid(row=0, column=1, sticky="ns")
         self.columnconfigure(0, weight=1)
