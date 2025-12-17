@@ -145,6 +145,9 @@ class GeoRefApp(tk.Tk):
 
         # click mode: "identify" / "ground_control_point" / "area_of_interest"
         self._click_mode = "identify"
+        self._canvas_cursor = "arrow"
+        self._pointer_inside_canvas = False
+        self._canvas_cursor_events_bound = False
 
         # UI
         self.create_menus()
@@ -191,8 +194,17 @@ class GeoRefApp(tk.Tk):
 
         self.toolbar_style = ttk.Style(self)
         self.toolbar_style.configure("Toolbar.TButton", padding=0)
-        self.toolbar_style.configure("ToolbarActive.TButton", padding=0)
-        #self.toolbar_style.map("ToolbarActive.TButton", background=[("!disabled", "#dbe9ff")])
+        self.toolbar_style.configure(
+            "ToolbarActive.TButton",
+            padding=0,
+            relief="sunken",
+            background="#dbe9ff",
+        )
+        self.toolbar_style.map(
+            "ToolbarActive.TButton",
+            background=[("active", "#dbe9ff"), ("!disabled", "#dbe9ff")],
+            relief=[("active", "sunken"), ("!disabled", "sunken")],
+        )
 
         self.toolbar, self.toolbar_buttons = georef_menus.create_toolbar(
             self.main_frame, self.actions.callbacks, button_style="Toolbar.TButton"
@@ -298,6 +310,35 @@ class GeoRefApp(tk.Tk):
             except tk.TclError as e:
                 print(f"Failed to set active style for {name}: {e.args[0]}")
                 button.configure(style="Toolbar.TButton")
+
+    def set_canvas_cursor(self, cursor_name="arrow"):
+        """Update the cursor used when the pointer is over the canvas."""
+        self._canvas_cursor = cursor_name or "arrow"
+        self._apply_canvas_cursor()
+
+    def _attach_canvas_cursor_events(self):
+        if getattr(self, "_canvas_cursor_events_bound", False):
+            return
+        zoom_widget = getattr(self, "zoom_widget", None)
+        if not zoom_widget:
+            return
+        canvas = zoom_widget.canvas
+        canvas.bind("<Enter>", self._on_canvas_enter, add="+")
+        canvas.bind("<Leave>", self._on_canvas_leave, add="+")
+        self._canvas_cursor_events_bound = True
+        self._apply_canvas_cursor()
+
+    def _on_canvas_enter(self, _event=None):
+        self._pointer_inside_canvas = True
+        self._apply_canvas_cursor()
+
+    def _on_canvas_leave(self, _event=None):
+        self._pointer_inside_canvas = False
+        self._apply_canvas_cursor()
+
+    def _apply_canvas_cursor(self):
+        cursor_to_use = self._canvas_cursor if self._pointer_inside_canvas else "arrow"
+        self.config(cursor=cursor_to_use)
 
     def set_instruction_text(self, message_text):
         self.set_message_text(message_text)

@@ -449,6 +449,8 @@ class GeoRefActions:
                 except Exception:
                     pass
                 controller.zoom_widget = None
+                controller._canvas_cursor_events_bound = False
+                controller._pointer_inside_canvas = False
 
             progress_pump = None
             if getattr(controller, "progress_dialog", None):
@@ -498,6 +500,7 @@ class GeoRefActions:
                 zoom_widget.set_status_label(controller.status_label)
                 zoom_widget.set_crosshair_leg_length(controller.center_crosshair_leg_length)
                 zoom_widget.set_crosshair_enabled(controller.center_crosshair_var.get())
+                controller._attach_canvas_cursor_events()
                 controller.set_message_text("Click the image to report pixel coordinates.")
                 controller.update_info_label()
                 controller.after(100, self.zoom_full_extent)
@@ -599,7 +602,7 @@ class GeoRefActions:
         controller.scale_line_points = []
         self._clear_scale_preview()
         controller._click_mode = "measure_scale"
-        controller.config(cursor='crosshair')
+        controller.set_canvas_cursor('crosshair')
         controller.set_active_tool_button("Measure Image Scale")
         controller.set_instruction_text("Click two points on the map representing a scale unit")
         controller.set_message_text("Scale measurement tool active. Click the first point on the scale bar.")
@@ -629,7 +632,7 @@ class GeoRefActions:
     def select_identify_tool(self):
         controller = self.controller
         controller._click_mode = "identify"
-        controller.config(cursor="arrow")
+        controller.set_canvas_cursor("arrow")
         controller.set_active_tool_button("Identify")
         controller.set_instruction_text("Click the image to report pixel coordinates.")
         if controller.zoom_widget:
@@ -655,7 +658,7 @@ class GeoRefActions:
         elif mode == "measure_scale":
             self.add_scale_point(event)
         else:
-            controller.config(cursor='arrow')
+            controller.set_canvas_cursor('arrow')
             px, py = controller.zoom_widget.canvas_to_image_coords(event.x, event.y)
             controller.set_message_text(f"Pixel: ({px}, {py})")
 
@@ -688,8 +691,8 @@ class GeoRefActions:
             messagebox.showerror("Projection Required", "Set a projection before adding reference points.")
             return
         controller._click_mode = "ground_control_point"
-        controller.config(cursor='crosshair')
-        controller.set_active_tool_button("Add Reference Point")
+        controller.set_canvas_cursor('crosshair')
+        controller.set_active_tool_button("Add Ground Control Point")
         controller.set_instruction_text(
             "Click the image to add reference points; enter map coordinates for each point."
         )
@@ -749,7 +752,7 @@ class GeoRefActions:
             messagebox.showerror("Projection Required", "Set a projection before using the azimuth tool.")
             return
         controller._click_mode = "ground_control_azimuth"
-        controller.config(cursor='crosshair')
+        controller.set_canvas_cursor('crosshair')
         controller.set_active_tool_button("Single GCP-Azimuth")
         controller.azimuth_line_points = []
         controller.azimuth_reference = None
@@ -896,7 +899,7 @@ class GeoRefActions:
         controller.area_of_interest_points = []
         controller.area_of_interest_map_coords = []
         controller._click_mode = "area_of_interest"
-        controller.config(cursor='crosshair')
+        controller.set_canvas_cursor('crosshair')
         controller.set_active_tool_button("Draw Area of Interest")
         controller.set_instruction_text(
             "Click to add area of interest points; double-click or press F2 to finish."
@@ -931,7 +934,7 @@ class GeoRefActions:
             messagebox.showerror("Area of Interest", "At least 3 area of interest points are required.")
             return
         controller._click_mode = "identify"
-        controller.config(cursor='arrow')
+        controller.set_canvas_cursor('arrow')
         controller.area_of_interest_map_coords = [(px, py) for px, py in controller.area_of_interest_points]
         controller.update_info_label()
         controller.set_active_tool_button("Identify")
@@ -1105,7 +1108,7 @@ class GeoRefActions:
     def _reset_scale_mode(self, message_text=None):
         controller = self.controller
         controller._click_mode = "identify"
-        controller.config(cursor='arrow')
+        controller.set_canvas_cursor('arrow')
         controller.set_active_tool_button("Identify")
         controller.set_instruction_text("Click the image to report pixel coordinates.")
         if controller.zoom_widget:
