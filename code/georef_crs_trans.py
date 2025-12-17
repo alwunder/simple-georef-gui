@@ -68,13 +68,24 @@ def coord_transform(in_id, out_id, map_x, map_y):
         print(f"An error has occurred: {exc.args[0]}")
 
 
-def convert_dms_to_dd(dms_value: str) -> float:
-    """Convert a DMS coordinate string (``dd mm ss.ss NSEW``) to decimal degrees."""
+def convert_dms_to_dd(dms_value: str, default_direction: str | None = None) -> float:
+    """Convert a DMS coordinate string (``dd mm ss.ss NSEW``) to decimal degrees.
+
+    Parameters
+    ----------
+    dms_value: str
+        Coordinate string containing degrees, minutes, and seconds.
+    default_direction: str, optional
+        Ordinal direction (``N``, ``S``, ``E``, or ``W``) to apply when none is
+        present in ``dms_value``. Use this when inferring hemisphere from the
+        coordinate context.
+    """
     try:
         print(f"\r\nConverting DMS value '{dms_value}' to decimal degrees")
         cleaned = (dms_value.replace("°", " ")
                                .replace("'", " ")
-                               .replace("\"", " "))
+                               .replace("\"", " ")
+                               .replace("-", " "))
         parts = [p for p in cleaned.split() if p]
         direction = None
         if parts and parts[-1].upper() in ("N", "S", "E", "W"):
@@ -88,6 +99,9 @@ def convert_dms_to_dd(dms_value: str) -> float:
                 direction = suffix
                 sec_str = sec_str[:-1]
                 break
+
+        if direction is None and default_direction:
+            direction = default_direction.upper()
 
         degrees = float(deg_str)
         minutes = float(min_str)
