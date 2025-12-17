@@ -143,6 +143,12 @@ class TreeviewGcpTable(ttk.Treeview):
     def _ensure_checkbox_label(self, item_id: str):
         if item_id in self._checkbox_labels:
             return
+        style = ttk.Style(self)
+        tree_bg = (
+            style.lookup("Treeview", "fieldbackground")
+            or style.lookup("Treeview", "background")
+            or "white"
+        )
         checkbox_label = tk.Label(
             self,
             font=self.checkbox_font,
@@ -153,7 +159,7 @@ class TreeviewGcpTable(ttk.Treeview):
             padx=0,
             relief="flat",
             cursor="hand2",
-            bg=self.cget("background"),
+            bg=tree_bg,
         )
         checkbox_label.bind(
             "<Button-1>", lambda _event, iid=item_id: self._toggle_checkbox(iid)
