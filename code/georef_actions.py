@@ -336,14 +336,22 @@ class GeoRefActions:
             "toggle_gcp_table": controller.toggle_gcp_table,
         }
 
-    def _parse_coordinate_input(self, coord_text):
+    def _parse_coordinate_input(self, coord_text, axis_label):
         cleaned = coord_text.strip()
         if not cleaned:
             raise ValueError("Coordinate value is required.")
-        try:
-            return convert_dms_to_dd(cleaned)
-        except Exception as exc:
-            print(f"DMS parsing failed for '{cleaned}': {exc}")
+        dms_delimiters = (" ", "-", "°", "'", "\"", ":")
+        has_dms_delimiter = any(delimiter in cleaned for delimiter in dms_delimiters)
+        if has_dms_delimiter:
+            default_direction = None
+            if axis_label.lower().startswith("y"):
+                default_direction = "N"
+            elif axis_label.lower().startswith("x"):
+                default_direction = "W"
+            try:
+                return convert_dms_to_dd(cleaned, default_direction=default_direction)
+            except Exception as exc:
+                print(f"DMS parsing failed for '{cleaned}': {exc}")
         try:
             return float(cleaned)
         except ValueError as exc:
@@ -710,8 +718,8 @@ class GeoRefActions:
             return
 
         try:
-            input_x = self._parse_coordinate_input(dialog.result["x"])
-            input_y = self._parse_coordinate_input(dialog.result["y"])
+            input_x = self._parse_coordinate_input(dialog.result["x"], axis_label="x")
+            input_y = self._parse_coordinate_input(dialog.result["y"], axis_label="y")
         except ValueError as exc:
             messagebox.showerror("Error", str(exc))
             return
@@ -779,8 +787,8 @@ class GeoRefActions:
             return
 
         try:
-            input_x = self._parse_coordinate_input(dialog.result["x"])
-            input_y = self._parse_coordinate_input(dialog.result["y"])
+            input_x = self._parse_coordinate_input(dialog.result["x"], axis_label="x")
+            input_y = self._parse_coordinate_input(dialog.result["y"], axis_label="y")
         except ValueError as exc:
             messagebox.showerror("Error", str(exc))
             return
