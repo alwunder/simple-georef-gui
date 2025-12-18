@@ -13,10 +13,17 @@ import math
 import os
 import tkinter as tk
 from tkinter import ttk
+
+import numpy as np
 from PIL import Image, ImageTk
 
 from . import georef_actions, georef_menus
-from .georef_crs_trans import Inputs, calculate_gcp_pixel_residuals, solve_affine_from_inputs
+from .georef_crs_trans import (
+    Inputs,
+    apply_affine,
+    calculate_gcp_pixel_residuals,
+    solve_affine_from_inputs,
+)
 from .georef_gcptable import GcpTablePanel
 
 # ---------------------------
@@ -98,6 +105,8 @@ class GeoRefApp(tk.Tk):
         self.area_of_interest_points = []
         self.area_of_interest_map_coords = []
         self.area_of_interest_preview_item = None
+        self.affine_matrix = None
+        self.translation_vector = None
         self.azimuth_reference = None
         self.azimuth_line_points = []
         self.azimuth_preview_item = None
@@ -133,8 +142,9 @@ class GeoRefApp(tk.Tk):
         self.active_tool_button = None
         self.center_crosshair_var = tk.BooleanVar(value=False)
         #self.ref_count_text = tk.StringVar(value="Ref Points: 0")
-        self.aoi_count_text = tk.StringVar(value="AOI Points: 0")
-        self.georef_info_text = tk.StringVar(value="")
+        #self.aoi_count_text = tk.StringVar(value="AOI Points: 0")
+        self.georef_info_text = tk.StringVar(value="Open an image to begin georeferencing.")
+        self.aoi_info_text = tk.StringVar(value="No area of interest points.")
         # Crosshair leg length in display pixels; adjust to taste when experimenting.
         self.center_crosshair_leg_length = 80
         self.georef_inputs = Inputs()
@@ -265,10 +275,10 @@ class GeoRefApp(tk.Tk):
             #self.thumbnail_frame, textvariable=self.ref_count_text, anchor="w", font=("TkDefaultFont", 9)
         #)
         #self.ref_count_label.grid(row=2, padx=5, pady=(0, 0), sticky="w")
-        self.aoi_count_label = ttk.Label(
-            self.thumbnail_frame, textvariable=self.aoi_count_text, anchor="w", font=("TkDefaultFont", 9)
-        )
-        self.aoi_count_label.grid(row=3, padx=5, pady=(0, 5), sticky="w")
+        #self.aoi_count_label = ttk.Label(
+            #self.thumbnail_frame, textvariable=self.aoi_count_text, anchor="w", font=("TkDefaultFont", 9)
+        #)
+        #self.aoi_count_label.grid(row=3, padx=5, pady=(0, 5), sticky="w")
         #   Add additional image information here (Color mode, DPI, etc.)
 
         # Application messages for tools below the thumbnail frame
@@ -300,6 +310,20 @@ class GeoRefApp(tk.Tk):
             font=("Consolas", 9),
         )
         self.georef_info_label.grid(row=0, padx=5, pady=(2, 4), sticky="w")
+
+        self.aoi_info_frame = ttk.LabelFrame(self.thumbnail_frame, text="Area of Interest:")
+        self.aoi_info_frame.grid(row=7, padx=5, pady=2, sticky="sew")
+
+        self.aoi_info_label = ttk.Label(
+            self.aoi_info_frame,
+            textvariable=self.aoi_info_text,
+            anchor="w",
+            justify="left",
+            width=32,
+            wraplength=230,
+            font=("Consolas", 8),
+        )
+        self.aoi_info_label.grid(row=0, padx=5, pady=(2, 4), sticky="w")
 
 
     def set_active_tool_button(self, button_key=None):
@@ -621,6 +645,11 @@ class GeoRefApp(tk.Tk):
 
         self._update_georef_info_text(A, q, len(enabled_gcps), len(all_gcps), residual_rms_value, residual_units_label)
 
+        self.affine_matrix = A
+        self.translation_vector = q
+
+        self.update_area_of_interest_map_coords()
+
         self.georef_inputs = inputs
 
     def _update_georef_info_text(self, A, q, enabled_count, all_count, residual_rms=None, residual_units="px"):
@@ -647,6 +676,49 @@ class GeoRefApp(tk.Tk):
         if residual_rms is not None:
             info_lines.append(f"RMS error: {residual_rms:.3f} {residual_units}")
         self.georef_info_text.set("\n".join(info_lines))
+
+    def predict_map_coordinates(self, pixel_x, pixel_y):
+        if self.affine_matrix is None or self.translation_vector is None:
+            return None
+        try:
+            ij = np.array([float(pixel_x), float(pixel_y)])
+            XY = self.affine_matrix @ ij + self.translation_vector
+            return XY[0], XY[1]
+        except Exception:
+            return None
+
+    def update_area_of_interest_map_coords(self):
+        points = getattr(self, "area_of_interest_points", []) or []
+        if not points:
+            self.area_of_interest_map_coords = []
+            self._update_area_of_interest_label()
+            return
+
+        if self.affine_matrix is None or self.translation_vector is None:
+            self.area_of_interest_map_coords = [None for _ in points]
+            self._update_area_of_interest_label()
+            return
+
+        try:
+            transformed = apply_affine(self.affine_matrix, self.translation_vector, np.array(points, float))
+            self.area_of_interest_map_coords = [tuple(map(float, pt)) for pt in transformed]
+        except Exception:
+            self.area_of_interest_map_coords = [None for _ in points]
+
+        self._update_area_of_interest_label()
+
+    def _update_area_of_interest_label(self):
+        lines = []
+        for idx, (px, py) in enumerate(self.area_of_interest_points, start=1):
+            map_coords = None
+            if idx - 1 < len(self.area_of_interest_map_coords):
+                map_coords = self.area_of_interest_map_coords[idx - 1]
+            pixel_text = f"px=({px:.1f}, {py:.1f})"
+            map_text = "n/a"
+            if map_coords is not None:
+                map_text = f"({map_coords[0]:.3f}, {map_coords[1]:.3f})"
+            lines.append(f"{idx:>3}: {pixel_text}  map={map_text}")
+        self.aoi_info_text.set("\n".join(lines) if lines else "No area of interest points.")
 
     # -------------------------
     # Action delegation
