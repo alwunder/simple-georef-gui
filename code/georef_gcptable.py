@@ -340,6 +340,9 @@ class GcpTablePanel(ttk.Frame):
             "dy_pixels",
             "residual_px",
         )
+        self.use_map_units = False
+        self.map_unit_label = "map units"
+        self.latest_metrics = {}
         self.tree = TreeviewGcpTable(
             self,
             columns=self.columns,
@@ -357,9 +360,7 @@ class GcpTablePanel(ttk.Frame):
         self.tree.heading("image_j", text="Image Y")
         self.tree.heading("map_x", text="Map X")
         self.tree.heading("map_y", text="Map Y")
-        self.tree.heading("dx_pixels", text="dX (pixels)")
-        self.tree.heading("dy_pixels", text="dY (pixels)")
-        self.tree.heading("residual_px", text="Residual (pixels)")
+        self._update_metric_headers()
         for col in self.columns:
             if col == "id":
                 self.tree.column(col, width=30, minwidth=30, anchor="center", stretch=False)
@@ -465,15 +466,36 @@ class GcpTablePanel(ttk.Frame):
             all_rows.append(gcp_entry)
         return all_rows
 
-    def update_gcp_metrics(self, metrics):
+    def update_gcp_metrics(self, metrics, use_map_units: Optional[bool] = None, map_unit_label: Optional[str] = None):
+        self.latest_metrics = metrics or {}
+        if use_map_units is not None:
+            self.use_map_units = bool(use_map_units)
+        if map_unit_label:
+            self.map_unit_label = map_unit_label
+        self._update_metric_headers()
+        self._apply_metrics()
+
+    def set_metric_display_mode(self, use_map_units: bool, map_unit_label: Optional[str] = None):
+        self.use_map_units = bool(use_map_units)
+        if map_unit_label:
+            self.map_unit_label = map_unit_label
+        self._update_metric_headers()
+        self._apply_metrics()
+
+    def _apply_metrics(self):
         for item_id in self.tree.get_children():
             values = list(self.tree.item(item_id, "values"))
             gcp_id = int(values[0])
-            metric_values = metrics.get(gcp_id)
+            metric_values = self.latest_metrics.get(gcp_id)
             if metric_values:
-                values[5] = self._format_float(metric_values.get("dx_pixels"))
-                values[6] = self._format_float(metric_values.get("dy_pixels"))
-                values[7] = self._format_float(metric_values.get("residual_px"))
+                if self.use_map_units:
+                    values[5] = self._format_float(metric_values.get("dx_map"))
+                    values[6] = self._format_float(metric_values.get("dy_map"))
+                    values[7] = self._format_float(metric_values.get("residual_map"))
+                else:
+                    values[5] = self._format_float(metric_values.get("dx_pixels"))
+                    values[6] = self._format_float(metric_values.get("dy_pixels"))
+                    values[7] = self._format_float(metric_values.get("residual_px"))
             else:
                 values[5] = ""
                 values[6] = ""
@@ -483,3 +505,14 @@ class GcpTablePanel(ttk.Frame):
     def refresh_checkbox_positions(self):
         for item_id in self.tree.get_children():
             self.tree._update_checkbox_display(item_id)
+
+    def _update_metric_headers(self):
+        if self.use_map_units:
+            unit_label = self.map_unit_label or "map units"
+            self.tree.heading("dx_pixels", text=f"dX ({unit_label})")
+            self.tree.heading("dy_pixels", text=f"dY ({unit_label})")
+            self.tree.heading("residual_px", text=f"Residual ({unit_label})")
+        else:
+            self.tree.heading("dx_pixels", text="dX (pixels)")
+            self.tree.heading("dy_pixels", text="dY (pixels)")
+            self.tree.heading("residual_px", text="Residual (pixels)")

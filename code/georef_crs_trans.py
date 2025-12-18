@@ -289,6 +289,9 @@ def calculate_gcp_pixel_residuals(gcps, A, q):
         dx_pixels = None
         dy_pixels = None
         residual_px = None
+        dx_map = None
+        dy_map = None
+        residual_map = None
 
         if inv_A is not None:
             ij_from_map = inv_A @ (XY - q)
@@ -296,10 +299,23 @@ def calculate_gcp_pixel_residuals(gcps, A, q):
             dy_pixels = ij[1] - ij_from_map[1]
             residual_px = math.sqrt(dx_pixels ** 2 + dy_pixels ** 2)
 
+        try:
+            XY_from_image = A @ ij + q
+            dx_map = XY[0] - XY_from_image[0]
+            dy_map = XY[1] - XY_from_image[1]
+            residual_map = math.sqrt(dx_map ** 2 + dy_map ** 2)
+        except Exception:
+            dx_map = None
+            dy_map = None
+            residual_map = None
+
         residuals[gcp_id] = {
             "dx_pixels": dx_pixels,
             "dy_pixels": dy_pixels,
             "residual_px": residual_px,
+            "dx_map": dx_map,
+            "dy_map": dy_map,
+            "residual_map": residual_map,
         }
 
     return residuals

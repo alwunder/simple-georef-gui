@@ -140,6 +140,7 @@ class GeoRefApp(tk.Tk):
         self.georef_inputs = Inputs()
         self.gcp_table_panel = None
         self.gcp_table_frame = None
+        self.gcp_show_map_units_var = tk.BooleanVar(value=False)
 
         self.actions = georef_actions.GeoRefActions(self)
 
@@ -220,6 +221,13 @@ class GeoRefApp(tk.Tk):
             on_row_toggle=self._on_gcp_rows_changed,
         )
         self.gcp_table_panel.grid(row=0, column=0, sticky="ew")
+        self.gcp_units_checkbox = ttk.Checkbutton(
+            self.gcp_table_frame,
+            text="Show residuals in map units",
+            variable=self.gcp_show_map_units_var,
+            command=self._on_toggle_gcp_units,
+        )
+        self.gcp_units_checkbox.grid(row=1, column=0, sticky="w", pady=(2, 0))
         self.hide_gcp_table()
 
 
@@ -522,6 +530,19 @@ class GeoRefApp(tk.Tk):
     def _on_gcp_rows_changed(self, _rows=None):
         self.update_georef_inputs()
 
+    def _on_toggle_gcp_units(self):
+        if self.gcp_table_panel:
+            self.gcp_table_panel.set_metric_display_mode(
+                self.gcp_show_map_units_var.get(), self.projection_units or "map units"
+            )
+        self.update_georef_inputs()
+
+    def update_gcp_table_units(self):
+        if self.gcp_table_panel:
+            self.gcp_table_panel.set_metric_display_mode(
+                self.gcp_show_map_units_var.get(), self.projection_units or "map units"
+            )
+
     def reset_georef_inputs(self):
         self.georef_inputs = Inputs()
         self.update_georef_inputs()
@@ -567,23 +588,42 @@ class GeoRefApp(tk.Tk):
         metrics = {}
         if self.gcp_table_panel:
             metrics = calculate_gcp_pixel_residuals(all_gcps, A, q)
-            self.gcp_table_panel.update_gcp_metrics(metrics)
+            self.gcp_table_panel.update_gcp_metrics(
+                metrics,
+                use_map_units=self.gcp_show_map_units_var.get(),
+                map_unit_label=self.projection_units or "map units",
+            )
 
-        residual_rms = None
+        residual_rms_px = None
+        residual_rms_map = None
         if A is not None and q is not None and enabled_gcps:
-            residual_values = []
+            residual_px_values = []
+            residual_map_values = []
             for gcp in enabled_gcps:
                 metric = metrics.get(int(gcp["id"])) if self.gcp_table_panel else None
                 if metric and metric.get("residual_px") is not None:
-                    residual_values.append(metric["residual_px"])
-            if residual_values:
-                residual_rms = math.sqrt(sum(v ** 2 for v in residual_values) / len(residual_values))
+                    residual_px_values.append(metric["residual_px"])
+                if metric and metric.get("residual_map") is not None:
+                    residual_map_values.append(metric["residual_map"])
+            if residual_px_values:
+                residual_rms_px = math.sqrt(sum(v ** 2 for v in residual_px_values) / len(residual_px_values))
+            if residual_map_values:
+                residual_rms_map = math.sqrt(sum(v ** 2 for v in residual_map_values) / len(residual_map_values))
 
-        self._update_georef_info_text(A, q, len(enabled_gcps), residual_rms)
+        use_map_units = self.gcp_show_map_units_var.get()
+        residual_units_label = "px"
+        residual_rms_value = residual_rms_px
+        if use_map_units and residual_rms_map is not None:
+            residual_rms_value = residual_rms_map
+            residual_units_label = self.projection_units or "map units"
+        elif residual_rms_px is not None:
+            residual_units_label = "px"
+
+        self._update_georef_info_text(A, q, len(enabled_gcps), residual_rms_value, residual_units_label)
 
         self.georef_inputs = inputs
 
-    def _update_georef_info_text(self, A, q, enabled_count, residual_rms=None):
+    def _update_georef_info_text(self, A, q, enabled_count, residual_rms=None, residual_units="px"):
         if A is None or q is None:
             if enabled_count == 0:
                 self.georef_info_text.set("Add GCPs to solve least-squares affine")
@@ -605,7 +645,7 @@ class GeoRefApp(tk.Tk):
             f"[{q0:.6f}, {q1:.6f}]",
         ]
         if residual_rms is not None:
-            info_lines.append(f"RMS error: {residual_rms:.3f} px")
+            info_lines.append(f"RMS error: {residual_rms:.3f} {residual_units}")
         self.georef_info_text.set("\n".join(info_lines))
 
     # -------------------------
