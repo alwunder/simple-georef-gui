@@ -636,6 +636,7 @@ class GeoRefActions:
                 except Exception as exc:
                     messagebox.showerror("Invalid projection", f"Could not set projection: {exc}")
         controller.update_info_label()
+        controller.update_gcp_table_units()
 
     def select_identify_tool(self):
         controller = self.controller
