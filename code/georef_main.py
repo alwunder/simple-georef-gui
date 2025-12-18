@@ -132,7 +132,7 @@ class GeoRefApp(tk.Tk):
         self.toolbar_buttons = {}
         self.active_tool_button = None
         self.center_crosshair_var = tk.BooleanVar(value=False)
-        self.ref_count_text = tk.StringVar(value="Ref Points: 0")
+        #self.ref_count_text = tk.StringVar(value="Ref Points: 0")
         self.aoi_count_text = tk.StringVar(value="AOI Points: 0")
         self.georef_info_text = tk.StringVar(value="")
         # Crosshair leg length in display pixels; adjust to taste when experimenting.
@@ -261,10 +261,10 @@ class GeoRefApp(tk.Tk):
         )
 
         # Reference information below the thumbnail
-        self.ref_count_label = ttk.Label(
-            self.thumbnail_frame, textvariable=self.ref_count_text, anchor="w", font=("TkDefaultFont", 9)
-        )
-        self.ref_count_label.grid(row=2, padx=5, pady=(0, 0), sticky="w")
+        #self.ref_count_label = ttk.Label(
+            #self.thumbnail_frame, textvariable=self.ref_count_text, anchor="w", font=("TkDefaultFont", 9)
+        #)
+        #self.ref_count_label.grid(row=2, padx=5, pady=(0, 0), sticky="w")
         self.aoi_count_label = ttk.Label(
             self.thumbnail_frame, textvariable=self.aoi_count_text, anchor="w", font=("TkDefaultFont", 9)
         )
@@ -481,8 +481,8 @@ class GeoRefApp(tk.Tk):
                 info_parts.append(f"Projection: {epsg_text}{self.projection_value} ({self.projection_units})")
             self.map_info_label.config(text="  ".join(info_parts))
 
-        if getattr(self, "ref_count_text", None):
-            self.ref_count_text.set(f"Ref Points: {len(self.ref_points)}")
+        #if getattr(self, "ref_count_text", None):
+            #self.ref_count_text.set(f"Ref Points: {len(self.ref_points)}")
         if getattr(self, "aoi_count_text", None):
             self.aoi_count_text.set(f"AOI Points: {len(self.area_of_interest_points)}")
 
@@ -619,11 +619,11 @@ class GeoRefApp(tk.Tk):
         elif residual_rms_px is not None:
             residual_units_label = "px"
 
-        self._update_georef_info_text(A, q, len(enabled_gcps), residual_rms_value, residual_units_label)
+        self._update_georef_info_text(A, q, len(enabled_gcps), len(all_gcps), residual_rms_value, residual_units_label)
 
         self.georef_inputs = inputs
 
-    def _update_georef_info_text(self, A, q, enabled_count, residual_rms=None, residual_units="px"):
+    def _update_georef_info_text(self, A, q, enabled_count, all_count, residual_rms=None, residual_units="px"):
         if A is None or q is None:
             if enabled_count == 0:
                 self.georef_info_text.set("Add GCPs to solve least-squares affine")
@@ -637,7 +637,7 @@ class GeoRefApp(tk.Tk):
         a10, a11 = A[1, 0], A[1, 1]
         q0, q1 = q[0], q[1]
         info_lines = [
-            f"Enabled GCPs: {enabled_count}",
+            f"GCPs: {enabled_count}/{all_count} (enabled/total)",
             "Affine matrix A:",
             f"[{a00:.6f}  {a01:.6f}]",
             f"[{a10:.6f}  {a11:.6f}]",
