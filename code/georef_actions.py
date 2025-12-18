@@ -669,7 +669,13 @@ class GeoRefActions:
         else:
             controller.set_canvas_cursor('arrow')
             px, py = controller.zoom_widget.canvas_to_image_coords(event.x, event.y)
-            controller.set_message_text(f"Pixel: ({px}, {py})")
+            predicted = controller.predict_map_coordinates(px, py)
+            if predicted:
+                controller.set_message_text(
+                    f"Pixel: ({px}, {py})\nMap: ({predicted[0]:.3f}, {predicted[1]:.3f})"
+                )
+            else:
+                controller.set_message_text(f"Pixel: ({px}, {py})")
 
     def add_scale_point(self, event):
         controller = self.controller
@@ -917,6 +923,7 @@ class GeoRefActions:
             "Area of interest tool active. Click to add points; double-click or press F2 to finish."
         )
         self._bind_area_of_interest_finish_controls()
+        controller.update_area_of_interest_map_coords()
         self._update_area_of_interest_preview()
 
     def add_area_of_interest_point(self, event):
@@ -926,10 +933,15 @@ class GeoRefActions:
             return
         pixel_x, pixel_y = controller.zoom_widget.canvas_to_image_coords(event.x, event.y)
         controller.area_of_interest_points.append((pixel_x, pixel_y))
+        controller.update_area_of_interest_map_coords()
         count = len(controller.area_of_interest_points)
+        map_prediction = controller.predict_map_coordinates(pixel_x, pixel_y)
+        map_text = (
+            f" Map: ({map_prediction[0]:.3f}, {map_prediction[1]:.3f})." if map_prediction else ""
+        )
         status_message = (
-            f"Area of interest point {count} added at pixel ({pixel_x}, {pixel_y}). "
-            "\r\nDouble-click or press F2 to finish."
+            f"Area of interest point {count} added at pixel ({pixel_x}, {pixel_y})."
+            f"{map_text} \r\nDouble-click or press F2 to finish."
         )
         controller.set_message_text(status_message)
         controller.update_info_label()
@@ -944,7 +956,6 @@ class GeoRefActions:
             return
         controller._click_mode = "identify"
         controller.set_canvas_cursor('arrow')
-        controller.area_of_interest_map_coords = [(px, py) for px, py in controller.area_of_interest_points]
         controller.update_info_label()
         controller.set_active_tool_button("Identify")
         controller.set_instruction_text("Click the image to report pixel coordinates.")
@@ -956,6 +967,7 @@ class GeoRefActions:
                 "\r\nIdentify tool active."
             )
         )
+        controller.update_area_of_interest_map_coords()
 
     def _on_area_of_interest_motion(self, event):
         self._update_area_of_interest_preview(event)
