@@ -142,8 +142,8 @@ class GeoRefApp(tk.Tk):
         self.active_tool_button = None
         self.center_crosshair_var = tk.BooleanVar(value=False)
         #self.ref_count_text = tk.StringVar(value="Ref Points: 0")
-        self.aoi_count_text = tk.StringVar(value="AOI Points: 0")
-        self.georef_info_text = tk.StringVar(value="")
+        #self.aoi_count_text = tk.StringVar(value="AOI Points: 0")
+        self.georef_info_text = tk.StringVar(value="Open an image to begin georeferencing.")
         self.aoi_info_text = tk.StringVar(value="No area of interest points.")
         # Crosshair leg length in display pixels; adjust to taste when experimenting.
         self.center_crosshair_leg_length = 80
@@ -275,10 +275,10 @@ class GeoRefApp(tk.Tk):
             #self.thumbnail_frame, textvariable=self.ref_count_text, anchor="w", font=("TkDefaultFont", 9)
         #)
         #self.ref_count_label.grid(row=2, padx=5, pady=(0, 0), sticky="w")
-        self.aoi_count_label = ttk.Label(
-            self.thumbnail_frame, textvariable=self.aoi_count_text, anchor="w", font=("TkDefaultFont", 9)
-        )
-        self.aoi_count_label.grid(row=3, padx=5, pady=(0, 5), sticky="w")
+        #self.aoi_count_label = ttk.Label(
+            #self.thumbnail_frame, textvariable=self.aoi_count_text, anchor="w", font=("TkDefaultFont", 9)
+        #)
+        #self.aoi_count_label.grid(row=3, padx=5, pady=(0, 5), sticky="w")
         #   Add additional image information here (Color mode, DPI, etc.)
 
         # Application messages for tools below the thumbnail frame
