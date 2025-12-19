@@ -170,7 +170,7 @@ def create_toolbar(parent, callbacks, button_style="Toolbar.TButton"):
         (
             "Single GCP-Azimuth",
             callbacks["define_ground_control_azimuth"],
-            "code/assets/PanMode_ece9.png",
+            "code/assets/GCPAzimuth_eb3c.png",
             "Add a ground control point with an azimuth line",
         ),
         (
@@ -182,13 +182,13 @@ def create_toolbar(parent, callbacks, button_style="Toolbar.TButton"):
         (
             "Add Ground Control Point",
             callbacks["define_ground_control_point"],
-            "code/assets/ClicktoDo_eb1d.png",
+            "code/assets/GCPCoords_eb1d.png",
             "Add a ground control point and define map coordinates",
         ),
         (
             "Toggle GCP Table",
             callbacks["toggle_gcp_table"],
-            "code/assets/BulletedList_e8fd.png",
+            "code/assets/AllApps_e71d.png",
             "Show or hide the ground control point table",
         ),
         (
@@ -200,7 +200,7 @@ def create_toolbar(parent, callbacks, button_style="Toolbar.TButton"):
         (
             "Draw Area of Interest",
             callbacks["draw_area_of_interest"],
-            "code/assets/RectangularClipping_f407.png",
+            "code/assets/AreaOfInterest_ebd2.png",
             "Define an area of interest from multiple points (requires 3 GCPs)",
         ),
         (
