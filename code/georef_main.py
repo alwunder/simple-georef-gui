@@ -120,6 +120,7 @@ class GeoRefApp(tk.Tk):
         self.j_sb1 = None
         self.Dm_scale = None
         self.scale_value = None
+        self.map_units_per_pixel = None
         self.projection_value = None
         self.projection_epsg = None
         self.projection_units = None
@@ -496,10 +497,6 @@ class GeoRefApp(tk.Tk):
     def update_info_label(self):
         if getattr(self, "map_info_label", None):
             info_parts = []
-            if getattr(self, "Dm_scale", None) is not None:
-                info_parts.append(f"Scale: {self.Dm_scale} map units")
-            elif getattr(self, "scale_value", None) is not None:
-                info_parts.append(f"Scale: {self.scale_value}")
             if getattr(self, "projection_value", None) is not None:
                 epsg_text = f"EPSG:{self.projection_epsg} " if getattr(self, "projection_epsg", None) else ""
                 info_parts.append(f"Projection: {epsg_text}{self.projection_value} ({self.projection_units})")
@@ -603,6 +600,17 @@ class GeoRefApp(tk.Tk):
             inputs.i_sb1 = self.i_sb1
         if getattr(self, "j_sb1", None) is not None:
             inputs.j_sb1 = self.j_sb1
+
+        map_units_per_pixel = getattr(self, "map_units_per_pixel", None)
+        if map_units_per_pixel is None and getattr(self, "Dm_scale", None) is not None:
+            if len(self.scale_line_points) >= 2:
+                dx_scale = self.scale_line_points[1][0] - self.scale_line_points[0][0]
+                dy_scale = self.scale_line_points[1][1] - self.scale_line_points[0][1]
+                pixel_distance = math.hypot(dx_scale, dy_scale)
+                if pixel_distance > 0:
+                    map_units_per_pixel = self.Dm_scale / pixel_distance
+                    self.map_units_per_pixel = map_units_per_pixel
+        inputs.map_units_per_pixel = map_units_per_pixel
 
         if getattr(self, "azimuth_inputs", None):
             for key, value in self.azimuth_inputs.items():
