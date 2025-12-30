@@ -120,6 +120,10 @@ class GeoRefApp(tk.Tk):
         self.j_sb1 = None
         self.Dm_scale = None
         self.scale_value = None
+        self.map_units_per_pixel = None
+        self.georef_solution_method = None
+        self.synthetic_control_points = None
+        self.georef_mode = "standard"
         self.projection_value = None
         self.projection_epsg = None
         self.projection_units = None
@@ -237,7 +241,11 @@ class GeoRefApp(tk.Tk):
             variable=self.gcp_show_map_units_var,
             command=self._on_toggle_gcp_units,
         )
-        self.gcp_units_checkbox.grid(row=1, column=0, sticky="w", pady=(2, 0))
+        self.gcp_units_checkbox.grid(row=1, column=1, sticky="w", pady=(2, 0))
+        self.gcp_method_label = ttk.Label(self.gcp_table_frame, text="Method: —", anchor="e")
+        self.gcp_method_label.grid(row=1, column=0, sticky="e", padx=(12, 0))
+        self.gcp_table_frame.columnconfigure(1, weight=0)
+        self._update_gcp_method_label(self.georef_solution_method)
         self.hide_gcp_table()
 
 
@@ -496,10 +504,6 @@ class GeoRefApp(tk.Tk):
     def update_info_label(self):
         if getattr(self, "map_info_label", None):
             info_parts = []
-            if getattr(self, "Dm_scale", None) is not None:
-                info_parts.append(f"Scale: {self.Dm_scale} map units")
-            elif getattr(self, "scale_value", None) is not None:
-                info_parts.append(f"Scale: {self.scale_value}")
             if getattr(self, "projection_value", None) is not None:
                 epsg_text = f"EPSG:{self.projection_epsg} " if getattr(self, "projection_epsg", None) else ""
                 info_parts.append(f"Projection: {epsg_text}{self.projection_value} ({self.projection_units})")
@@ -535,10 +539,16 @@ class GeoRefApp(tk.Tk):
         if self.gcp_table_panel:
             self.gcp_table_panel.clear_rows()
         self.ref_points = []
+        self.georef_solution_method = None
+        self.synthetic_control_points = None
+        self.georef_mode = "standard"
         self.update_info_label()
         self.update_georef_inputs()
+        self._update_gcp_method_label(self.georef_solution_method)
 
     def add_reference_point(self, pixel_x, pixel_y, map_x, map_y):
+        self.georef_mode = "standard"
+        self._update_gcp_method_label(self.georef_solution_method)
         self.ref_points.append((pixel_x, pixel_y, map_x, map_y))
         if self.gcp_table_panel:
             self.gcp_table_panel.add_gcp_row(
@@ -591,7 +601,7 @@ class GeoRefApp(tk.Tk):
             inputs.j1 = first_gcp["image_j"]
             inputs.X1 = first_gcp["map_x"]
             inputs.Y1 = first_gcp["map_y"]
-        inputs.use_ls = len(enabled_gcps) >= 3
+        inputs.use_ls = len(enabled_gcps) >= 3 and self.georef_mode != "synthetic"
 
         if getattr(self, "Dm_scale", None) is not None:
             inputs.Dm_scale = self.Dm_scale
@@ -604,11 +614,27 @@ class GeoRefApp(tk.Tk):
         if getattr(self, "j_sb1", None) is not None:
             inputs.j_sb1 = self.j_sb1
 
+        map_units_per_pixel = getattr(self, "map_units_per_pixel", None)
+        if map_units_per_pixel is None and getattr(self, "Dm_scale", None) is not None:
+            if len(self.scale_line_points) >= 2:
+                dx_scale = self.scale_line_points[1][0] - self.scale_line_points[0][0]
+                dy_scale = self.scale_line_points[1][1] - self.scale_line_points[0][1]
+                pixel_distance = math.hypot(dx_scale, dy_scale)
+                if pixel_distance > 0:
+                    map_units_per_pixel = self.Dm_scale / pixel_distance
+                    self.map_units_per_pixel = map_units_per_pixel
+        inputs.map_units_per_pixel = map_units_per_pixel
+
         if getattr(self, "azimuth_inputs", None):
             for key, value in self.azimuth_inputs.items():
                 setattr(inputs, key, value)
 
-        A, q = solve_affine_from_inputs(inputs)
+        allow_synthetic = getattr(self, "georef_mode", "standard") == "synthetic"
+        A, q, ctr, solution_method = solve_affine_from_inputs(inputs, allow_synthetic=allow_synthetic)
+        self.georef_solution_method = solution_method
+        self.synthetic_control_points = ctr
+        self._update_gcp_table_for_solution(ctr, solution_method)
+        self._update_gcp_method_label(solution_method)
         metrics = {}
         if self.gcp_table_panel:
             metrics = calculate_gcp_pixel_residuals(all_gcps, A, q)
@@ -719,6 +745,41 @@ class GeoRefApp(tk.Tk):
                 map_text = f"({map_coords[0]:.3f}, {map_coords[1]:.3f})"
             lines.append(f"{idx:>3}: {pixel_text}  map={map_text}")
         self.aoi_info_text.set("\n".join(lines) if lines else "No area of interest points.")
+
+    def _update_gcp_table_for_solution(self, ctr, solution_method):
+        if not self.gcp_table_panel:
+            return
+        if solution_method == "synthetic" and ctr:
+            self.gcp_table_panel.clear_rows()
+            points = [
+                ("P1", ctr.get("P1_img"), ctr.get("P1_map")),
+                ("P2", ctr.get("P2_img"), ctr.get("P2_map")),
+                ("P3", ctr.get("P3_img"), ctr.get("P3_map")),
+            ]
+            for idx, (_label, img_pt, map_pt) in enumerate(points, start=1):
+                if not img_pt or not map_pt:
+                    continue
+                self.gcp_table_panel.add_gcp_row(
+                    idx,
+                    img_pt[0],
+                    img_pt[1],
+                    map_pt[0],
+                    map_pt[1],
+                    enabled=True,
+                    disabled=True,
+                )
+        elif solution_method == "least_squares":
+            self.gcp_table_panel.refresh_checkbox_positions()
+
+    def _update_gcp_method_label(self, solution_method):
+        if not getattr(self, "gcp_method_label", None):
+            return
+        label_text = "Method: —"
+        if getattr(self, "georef_mode", None) == "synthetic":
+            label_text = "Method: Synthetic (Scale + Azimuth)"
+        elif solution_method == "least_squares" or getattr(self, "georef_mode", None) == "standard":
+            label_text = "Method: Standard GCPs"
+        self.gcp_method_label.config(text=label_text)
 
     # -------------------------
     # Action delegation
