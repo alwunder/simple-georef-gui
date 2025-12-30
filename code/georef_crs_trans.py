@@ -204,10 +204,10 @@ def synthetic_affine_from_scale_and_azimuth(inp: Inputs):
     az_type = (inp.az_type or "").upper()
     if az_type == "NORTH":
         uN = (ux, uy)
-        uE = (uy, -ux)
+        uE = (-uy, ux)
     elif az_type == "EAST":
         uE = (ux, uy)
-        uN = (-uy, ux)
+        uN = (uy, -ux)
     else:
         raise ValueError("Azimuth type must be 'NORTH' or 'EAST'.")
 
@@ -312,20 +312,23 @@ def apply_affine(A, q, pts):
         raise
 
 
-def solve_affine_from_inputs(inp: Inputs):
+def solve_affine_from_inputs(inp: Inputs, allow_synthetic: bool = True):
     try:
         gcps = getattr(inp, "gcps", None) or []
         if inp.use_ls and len(gcps) >= 3:
             ij = np.array([[g["image_i"], g["image_j"]] for g in gcps], float)
             XY = np.array([[g["map_x"], g["map_y"]] for g in gcps], float)
-            return ls_affine_from_gcps(ij, XY)
+            A, q = ls_affine_from_gcps(ij, XY)
+            return A, q, None, "least_squares"
+        if not allow_synthetic:
+            return None, None, None, None
         A, q, _ctr, map_units_per_pixel = synthetic_affine_from_scale_and_azimuth(inp)
         if map_units_per_pixel is not None:
             inp.map_units_per_pixel = map_units_per_pixel
-        return A, q
+        return A, q, _ctr, "synthetic"
     except Exception as exc:
         print(f"Error solving affine from inputs: {exc}")
-        return None, None
+        return None, None, None, None
 
 
 def calculate_gcp_pixel_residuals(gcps, A, q):

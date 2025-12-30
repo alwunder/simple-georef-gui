@@ -115,10 +115,14 @@ class TreeviewGcpTable(ttk.Treeview):
         index: str = "end",
         iid: Optional[str] = None,
         checked: bool = False,
+        disabled: bool = False,
         **kw,
     ):
         item_id = super().insert(parent, index, iid=iid, **kw)
         self._checkbox_states[item_id] = checked
+        if not hasattr(self, "_disabled_checkboxes"):
+            self._disabled_checkboxes = {}
+        self._disabled_checkboxes[item_id] = bool(disabled)
         self._ensure_checkbox_label(item_id)
         self._update_checkbox_display(item_id)
         self.after_idle(self._update_checkbox_positions)
@@ -138,7 +142,12 @@ class TreeviewGcpTable(ttk.Treeview):
             return
         checkbox_label = self._checkbox_labels.get(item_id)
         if checkbox_label:
-            checkbox_label.configure(text=label)
+            is_disabled = getattr(self, "_disabled_checkboxes", {}).get(item_id, False)
+            checkbox_label.configure(
+                text=label,
+                fg="#888888" if is_disabled else "",
+                cursor="arrow" if is_disabled else "hand2",
+            )
 
     def _ensure_checkbox_label(self, item_id: str):
         if item_id in self._checkbox_labels:
@@ -220,6 +229,8 @@ class TreeviewGcpTable(ttk.Treeview):
         return result
 
     def _toggle_checkbox(self, item_id: str):
+        if getattr(self, "_disabled_checkboxes", {}).get(item_id, False):
+            return
         if item_id not in self._checkbox_states:
             return
         self._checkbox_states[item_id] = not self._checkbox_states[item_id]
@@ -230,6 +241,8 @@ class TreeviewGcpTable(ttk.Treeview):
 
     def clear_rows(self):
         self._checkbox_states.clear()
+        if hasattr(self, "_disabled_checkboxes"):
+            self._disabled_checkboxes.clear()
         for checkbox in self._checkbox_labels.values():
             try:
                 checkbox.destroy()
@@ -398,6 +411,7 @@ class GcpTablePanel(ttk.Frame):
         dy_pixels: Optional[float] = None,
         residual_px: Optional[float] = None,
         enabled: bool = True,
+        disabled: bool = False,
     ) -> str:
         iid = f"gcp-{gcp_id}"
         values = (
@@ -410,7 +424,9 @@ class GcpTablePanel(ttk.Frame):
             self._format_float(dy_pixels),
             self._format_float(residual_px),
         )
-        return self.tree.insert("", "end", iid=iid, text="", values=values, checked=enabled)
+        return self.tree.insert(
+            "", "end", iid=iid, text="", values=values, checked=enabled, disabled=disabled
+        )
 
     def clear_rows(self):
         self.tree.clear_rows()
