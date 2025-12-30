@@ -69,13 +69,15 @@ def create_menubar(root, callbacks):
     menubar.add_cascade(label="View", menu=view_menu)
 
     georef_menu = tk.Menu(menubar, tearoff=0)
-    georef_menu.add_command(label="Measure Image Scale", command=callbacks["set_scale"])
     georef_menu.add_command(label="Set Projection", command=callbacks["set_projection"])
+    georef_menu.add_command(label="Toggle GCP Table", command=callbacks["toggle_gcp_table"])
     georef_menu.add_separator()
-    georef_menu.add_command(label="Add Reference Point", command=callbacks["define_ground_control_point"])
+    georef_menu.add_command(label="Measure Image Scale", command=callbacks["set_scale"])
     georef_menu.add_command(
-        label="Ground Control / Azimuth", command=callbacks["define_ground_control_azimuth"]
+        label="Add Single GCP / Azimuth", command=callbacks["define_ground_control_azimuth"]
     )
+    georef_menu.add_command(label="Add Ground Control Point", command=callbacks["define_ground_control_point"])
+    georef_menu.add_separator()
     georef_menu.add_command(label="Draw Area of Interest", command=callbacks["draw_area_of_interest"])
     georef_menu.add_separator()
     georef_menu.add_command(label="Save Georeferencing Info", command=callbacks["save_georef_info"])
@@ -156,6 +158,12 @@ def create_toolbar(parent, callbacks, button_style="Toolbar.TButton"):
             "Specify the EPSG coordinate reference system",
         ),
         (
+            "Toggle GCP Table",
+            callbacks["toggle_gcp_table"],
+            "code/assets/AllApps_e71d.png",
+            "Show or hide the ground control point table",
+        ),
+        (
             "Separator",
             "",
             "",
@@ -174,22 +182,10 @@ def create_toolbar(parent, callbacks, button_style="Toolbar.TButton"):
             "Add a ground control point with an azimuth line",
         ),
         (
-            "Separator",
-            "",
-            "",
-            "",
-        ),
-        (
             "Add Ground Control Point",
             callbacks["define_ground_control_point"],
             "code/assets/GCPCoords_eb1d.png",
             "Add a ground control point and define map coordinates",
-        ),
-        (
-            "Toggle GCP Table",
-            callbacks["toggle_gcp_table"],
-            "code/assets/AllApps_e71d.png",
-            "Show or hide the ground control point table",
         ),
         (
             "Separator",
