@@ -241,7 +241,7 @@ class GeoRefApp(tk.Tk):
             variable=self.gcp_show_map_units_var,
             command=self._on_toggle_gcp_units,
         )
-        self.gcp_units_checkbox.grid(row=1, column=1, sticky="w", pady=(2, 0))
+        self.gcp_units_checkbox.grid(row=1, column=0, sticky="w", pady=(2, 0))
         self.gcp_method_label = ttk.Label(self.gcp_table_frame, text="Method: —", anchor="e")
         self.gcp_method_label.grid(row=1, column=0, sticky="e", padx=(12, 0))
         self.gcp_table_frame.columnconfigure(1, weight=0)
