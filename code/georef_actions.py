@@ -357,6 +357,19 @@ class GeoRefActions:
         except ValueError as exc:
             raise ValueError(f"Could not parse coordinate value '{coord_text}'.") from exc
 
+    def _get_map_units_per_pixel(self):
+        controller = self.controller
+        map_units_per_pixel = getattr(controller, "map_units_per_pixel", None)
+        if map_units_per_pixel is None and getattr(controller, "Dm_scale", None) is not None:
+            if len(controller.scale_line_points) >= 2:
+                dx_scale = controller.scale_line_points[1][0] - controller.scale_line_points[0][0]
+                dy_scale = controller.scale_line_points[1][1] - controller.scale_line_points[0][1]
+                pixel_distance = math.hypot(dx_scale, dy_scale)
+                if pixel_distance > 0:
+                    map_units_per_pixel = controller.Dm_scale / pixel_distance
+                    controller.map_units_per_pixel = map_units_per_pixel
+        return map_units_per_pixel
+
     def open_file(self):
         controller = self.controller
         if self._open_file_active:
@@ -498,6 +511,8 @@ class GeoRefActions:
                 controller.j_sb1 = None
                 controller.Dm_scale = None
                 controller.scale_value = None
+                controller.map_units_per_pixel = None
+                controller.georef_mode = "standard"
                 controller.projection_value = None
                 controller.projection_units = None
                 controller.projection_epsg = None
@@ -702,6 +717,37 @@ class GeoRefActions:
         if not controller.zoom_widget:
             messagebox.showerror("Error", "Open an image first.")
             return
+        if getattr(controller, "georef_mode", None) == "synthetic":
+            keep_point = None
+            if getattr(controller, "synthetic_control_points", None):
+                img_pt = controller.synthetic_control_points.get("P1_img")
+                map_pt = controller.synthetic_control_points.get("P1_map")
+                if img_pt and map_pt:
+                    keep_point = (img_pt, map_pt)
+            elif getattr(controller, "azimuth_reference", None):
+                keep_point = (
+                    controller.azimuth_reference.get("pixel"),
+                    controller.azimuth_reference.get("map"),
+                )
+            confirm_switch = messagebox.askyesno(
+                "Switch to Standard GCPs",
+                (
+                    "Switching to the standard GCP method will keep only the initial control point and "
+                    "remove synthetic control points. Continue?"
+                ),
+            )
+            if not confirm_switch:
+                return
+            controller.reset_gcp_table()
+            controller.georef_mode = "standard"
+            controller._update_gcp_method_label(controller.georef_solution_method)
+            controller.azimuth_inputs = None
+            controller.azimuth_reference = None
+            controller.azimuth_line_points = []
+            if keep_point and keep_point[0] and keep_point[1]:
+                controller.add_reference_point(
+                    keep_point[0][0], keep_point[0][1], keep_point[1][0], keep_point[1][1]
+                )
         if not getattr(controller, "projection_epsg", None):
             messagebox.showerror("Projection Required", "Set a projection before adding reference points.")
             return
@@ -763,9 +809,30 @@ class GeoRefActions:
         if not controller.zoom_widget:
             messagebox.showerror("Error", "Open an image first.")
             return
+        existing_gcps = []
+        if getattr(controller, "gcp_table_panel", None):
+            existing_gcps = controller.gcp_table_panel.get_all_gcps()
+        if existing_gcps:
+            confirm = messagebox.askyesno(
+                "Switch to Synthetic Method",
+                (
+                    "Using the synthetic method will remove all existing ground control points. "
+                    "Do you want to continue?"
+                ),
+            )
+            if not confirm:
+                return
+            controller.reset_gcp_table()
         if not getattr(controller, "projection_epsg", None):
             messagebox.showerror("Projection Required", "Set a projection before using the azimuth tool.")
             return
+        map_units_per_pixel = self._get_map_units_per_pixel()
+        if not map_units_per_pixel or map_units_per_pixel <= 0:
+            messagebox.showerror("Scale Required", "Measure the map scale first to compute map units per pixel.")
+            controller.set_message_text("Use the Measure Scale tool before defining a GCP with azimuth.")
+            return
+        controller.georef_mode = "synthetic"
+        controller._update_gcp_method_label(controller.georef_solution_method)
         controller._click_mode = "ground_control_azimuth"
         controller.set_canvas_cursor('crosshair')
         controller.set_active_tool_button("Single GCP-Azimuth")
@@ -785,6 +852,11 @@ class GeoRefActions:
         controller = self.controller
         if not getattr(controller, "projection_epsg", None):
             messagebox.showerror("Error", "Set a projection before using the azimuth tool.")
+            self.select_identify_tool()
+            return
+        if not self._get_map_units_per_pixel():
+            messagebox.showerror("Scale Required", "Measure the map scale first to compute map units per pixel.")
+            controller.set_message_text("Use the Measure Scale tool before defining a GCP with azimuth.")
             self.select_identify_tool()
             return
         pixel_x, pixel_y = controller.zoom_widget.canvas_to_image_coords(event.x, event.y)
@@ -1145,6 +1217,16 @@ class GeoRefActions:
         if zoom_widget:
             zoom_widget.set_motion_handler(None)
 
+        p1 = controller.scale_line_points[0]
+        p2 = controller.scale_line_points[1]
+        pixel_distance = math.hypot(p2[0] - p1[0], p2[1] - p1[1])
+        if pixel_distance == 0:
+            messagebox.showerror("Invalid measurement", "Scale points must be two distinct locations.")
+            self._clear_scale_preview()
+            controller.scale_line_points = []
+            self._reset_scale_mode("Scale measurement canceled. Identify tool active.")
+            return
+
         scale_units = self._prompt_scale_units()
         if scale_units is None:
             self._clear_scale_preview()
@@ -1152,14 +1234,13 @@ class GeoRefActions:
             self._reset_scale_mode("Scale measurement canceled. Identify tool active.")
             return
 
-        p1 = controller.scale_line_points[0]
-        p2 = controller.scale_line_points[1]
         controller.i_sb0 = float(p1[0])
         controller.j_sb0 = float(p1[1])
         controller.i_sb1 = float(p2[0])
         controller.j_sb1 = float(p2[1])
         controller.Dm_scale = float(scale_units)
         controller.scale_value = controller.Dm_scale
+        controller.map_units_per_pixel = controller.Dm_scale / pixel_distance
 
         if zoom_widget:
             start_canvas = zoom_widget.image_to_canvas_coords(*p1)
@@ -1167,9 +1248,11 @@ class GeoRefActions:
             self._update_scale_preview(start_canvas, end_canvas)
 
         controller.update_info_label()
+        unit_label = controller.projection_units or "map units"
         message_text = (
             f"Stored scale line from ({p1[0]}, {p1[1]}) to ({p2[0]}, {p2[1]}) "
-            f"representing {controller.Dm_scale} map units."
+            f"representing {controller.Dm_scale} {unit_label}.\n"
+            f"Map units per pixel: {controller.map_units_per_pixel:.6f} {unit_label}/px."
         )
         controller.update_georef_inputs()
         self._reset_scale_mode(message_text)

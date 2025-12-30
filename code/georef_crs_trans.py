@@ -143,6 +143,7 @@ class Inputs:
     i_sb1: float = 600.0;
     j_sb1: float = 800.0
     Dm_scale: float = 1000.0
+    map_units_per_pixel: float | None = None
     # Azimuth line endpoints (pixels) + type (drawn from origin to ordinal)
     i_az0: float = 300.0;
     j_az0: float = 900.0;
@@ -160,40 +161,96 @@ class Inputs:
     corners_geojson_path: str = "image_corners.geojson"
 
 
-def synth_controls(inp: Inputs):
-    dx_sb = inp.i_sb1 - inp.i_sb0;
-    dy_sb = inp.j_sb1 - inp.j_sb0
-    Dp = (dx_sb ** 2 + dy_sb ** 2) ** 0.5
-    if Dp == 0: raise ValueError("Scale bar endpoints are identical")
-    dx_az = inp.i_az1 - inp.i_az0;
+def synthetic_affine_from_scale_and_azimuth(inp: Inputs):
+    try:
+        required_values = (
+            inp.i1,
+            inp.j1,
+            inp.X1,
+            inp.Y1,
+            inp.i_sb0,
+            inp.j_sb0,
+            inp.i_sb1,
+            inp.j_sb1,
+            inp.Dm_scale,
+            inp.i_az0,
+            inp.j_az0,
+            inp.i_az1,
+            inp.j_az1,
+            inp.az_type,
+        )
+    except AttributeError:
+        return None, None, None, None
+
+    if any(value is None for value in required_values):
+        return None, None, None, None
+
+    dx_scale = inp.i_sb1 - inp.i_sb0
+    dy_scale = inp.j_sb1 - inp.j_sb0
+    Dp = math.hypot(dx_scale, dy_scale)
+    if Dp == 0:
+        raise ValueError("Scale bar endpoints are identical")
+
+    map_units_per_pixel = inp.Dm_scale / Dp
+
+    dx_az = inp.i_az1 - inp.i_az0
     dy_az = inp.j_az1 - inp.j_az0
-    theta_raw = math.atan2(dy_az, dx_az)
-    if inp.az_type.upper() == "NORTH":
-        thetaE = theta_raw - math.pi / 2;
-        thetaN = theta_raw
+    az_length = math.hypot(dx_az, dy_az)
+    if az_length == 0:
+        raise ValueError("Azimuth endpoints are identical")
+    ux = dx_az / az_length
+    uy = dy_az / az_length
+
+    az_type = (inp.az_type or "").upper()
+    if az_type == "NORTH":
+        uN = (ux, uy)
+        uE = (-uy, ux)
+    elif az_type == "EAST":
+        uE = (ux, uy)
+        uN = (uy, -ux)
     else:
-        thetaE = theta_raw;
-        thetaN = theta_raw + math.pi / 2
-    Dp_step = inp.k * Dp;
-    Dm_step = inp.k * inp.Dm_scale
+        raise ValueError("Azimuth type must be 'NORTH' or 'EAST'.")
+
+    step_factor = getattr(inp, "k", 1) or 1
+    Dp_step = step_factor * Dp
+    Dm_step = step_factor * inp.Dm_scale
+
     i1, j1, X1, Y1 = inp.i1, inp.j1, inp.X1, inp.Y1
-    i2 = i1 + Dp_step * math.cos(thetaE);
-    j2 = j1 + Dp_step * math.sin(thetaE)
-    X2 = X1 + Dm_step;
+    i2 = i1 + Dp_step * uE[0]
+    j2 = j1 + Dp_step * uE[1]
+    X2 = X1 + Dm_step
     Y2 = Y1
-    i3 = i1 + Dp_step * math.cos(thetaN);
-    j3 = j1 + Dp_step * math.sin(thetaN)
-    X3 = X1;
+    i3 = i1 + Dp_step * uN[0]
+    j3 = j1 + Dp_step * uN[1]
+    X3 = X1
     Y3 = Y1 + Dm_step
+
     P = np.array([[1, i1, j1], [1, i2, j2], [1, i3, j3]], float)
-    Xvec = np.array([X1, X2, X3], float);
+    Xvec = np.array([X1, X2, X3], float)
     Yvec = np.array([Y1, Y2, Y3], float)
-    a0, a1, a2 = np.linalg.solve(P, Xvec);
-    b0, b1, b2 = np.linalg.solve(P, Yvec)
-    A = np.array([[a1, a2], [b1, b2]], float);
+    try:
+        a0, a1, a2 = np.linalg.solve(P, Xvec)
+        b0, b1, b2 = np.linalg.solve(P, Yvec)
+    except np.linalg.LinAlgError as exc:
+        raise ValueError(f"Failed to solve synthetic affine system: {exc}") from exc
+
+    A = np.array([[a1, a2], [b1, b2]], float)
     q = np.array([a0, b0], float)
-    ctr = {"P1_img": (i1, j1), "P2_img": (i2, j2), "P3_img": (i3, j3),
-           "P1_map": (X1, Y1), "P2_map": (X2, Y2), "P3_map": (X3, Y3)}
+    ctr = {
+        "P1_img": (i1, j1),
+        "P2_img": (i2, j2),
+        "P3_img": (i3, j3),
+        "P1_map": (X1, Y1),
+        "P2_map": (X2, Y2),
+        "P3_map": (X3, Y3),
+    }
+    return A, q, ctr, map_units_per_pixel
+
+
+def synth_controls(inp: Inputs):
+    A, q, ctr, _ = synthetic_affine_from_scale_and_azimuth(inp)
+    if A is None or q is None:
+        raise ValueError("Synthetic control computation failed.")
     return A, q, ctr
 
 
@@ -255,17 +312,23 @@ def apply_affine(A, q, pts):
         raise
 
 
-def solve_affine_from_inputs(inp: Inputs):
+def solve_affine_from_inputs(inp: Inputs, allow_synthetic: bool = True):
     try:
         gcps = getattr(inp, "gcps", None) or []
         if inp.use_ls and len(gcps) >= 3:
             ij = np.array([[g["image_i"], g["image_j"]] for g in gcps], float)
             XY = np.array([[g["map_x"], g["map_y"]] for g in gcps], float)
-            return ls_affine_from_gcps(ij, XY)
-        return None, None
+            A, q = ls_affine_from_gcps(ij, XY)
+            return A, q, None, "least_squares"
+        if not allow_synthetic:
+            return None, None, None, None
+        A, q, _ctr, map_units_per_pixel = synthetic_affine_from_scale_and_azimuth(inp)
+        if map_units_per_pixel is not None:
+            inp.map_units_per_pixel = map_units_per_pixel
+        return A, q, _ctr, "synthetic"
     except Exception as exc:
         print(f"Error solving affine from inputs: {exc}")
-        return None, None
+        return None, None, None, None
 
 
 def calculate_gcp_pixel_residuals(gcps, A, q):
