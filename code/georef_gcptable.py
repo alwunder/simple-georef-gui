@@ -122,6 +122,13 @@ class TreeviewGcpTable(ttk.Treeview):
         self._checkbox_states[item_id] = checked
         if not hasattr(self, "_disabled_checkboxes"):
             self._disabled_checkboxes = {}
+        if not hasattr(self, "_checkbox_default_fg"):
+            try:
+                sample_label = tk.Label(self)
+                self._checkbox_default_fg = sample_label.cget("fg")
+                sample_label.destroy()
+            except Exception:
+                self._checkbox_default_fg = "black"
         self._disabled_checkboxes[item_id] = bool(disabled)
         self._ensure_checkbox_label(item_id)
         self._update_checkbox_display(item_id)
@@ -143,9 +150,10 @@ class TreeviewGcpTable(ttk.Treeview):
         checkbox_label = self._checkbox_labels.get(item_id)
         if checkbox_label:
             is_disabled = getattr(self, "_disabled_checkboxes", {}).get(item_id, False)
+            default_fg = getattr(self, "_checkbox_default_fg", None) or checkbox_label.cget("fg")
             checkbox_label.configure(
                 text=label,
-                fg="#888888" if is_disabled else "",
+                fg="#888888" if is_disabled else default_fg,
                 cursor="arrow" if is_disabled else "hand2",
             )
 
