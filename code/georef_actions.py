@@ -979,9 +979,22 @@ class GeoRefActions:
 
     def draw_area_of_interest(self):
         controller = self.controller
-        if len(controller.ref_points) < 3:
-            messagebox.showerror("Error", "At least 3 reference points are required to define a area of interest.")
+        has_standard_gcps = len(controller.ref_points) >= 3
+        has_synthetic = (
+            getattr(controller, "georef_mode", None) == "synthetic"
+            and getattr(controller, "synthetic_control_points", None) is not None
+        )
+        if not has_standard_gcps and not has_synthetic:
+            messagebox.showerror(
+                "Error",
+                "Define at least three reference points or compute a synthetic solution before drawing an area of interest.",
+            )
             return
+        if controller.affine_matrix is None or controller.translation_vector is None:
+            controller.update_georef_inputs()
+            if controller.affine_matrix is None or controller.translation_vector is None:
+                messagebox.showerror("Error", "A valid georeferencing solution is required to define an area of interest.")
+                return
         self._clear_area_of_interest_preview()
         controller.area_of_interest_points = []
         controller.area_of_interest_map_coords = []
@@ -1294,8 +1307,13 @@ class GeoRefActions:
 
     def save_georef_info(self):
         controller = self.controller
-        if not controller.ref_points:
-            messagebox.showerror("Error", "No reference points defined.")
+        has_standard_gcps = bool(controller.ref_points)
+        synthetic_ctr = getattr(controller, "synthetic_control_points", None)
+        has_synthetic = synthetic_ctr is not None and all(
+            synthetic_ctr.get(key) for key in ("P1_img", "P2_img", "P3_img", "P1_map", "P2_map", "P3_map")
+        )
+        if not has_standard_gcps and not has_synthetic:
+            messagebox.showerror("Error", "No control points available to save.")
             return
         filename = filedialog.asksaveasfilename(
             title="Save Georeferencing Info",
@@ -1305,9 +1323,20 @@ class GeoRefActions:
         if filename:
             try:
                 with open(filename, "w", encoding="utf-8") as outfile:
-                    outfile.write("SourceX\tSourceY\tMapX\tMapY\n")
-                    for ref in controller.ref_points:
-                        outfile.write(f"{ref[0]}\t{ref[1]}\t{ref[2]}\t{ref[3]}\n")
+                    method_label = getattr(controller, "georef_mode", "standard").title()
+                    outfile.write(f"Georeferencing Method:\t{method_label}\n\n")
+                    outfile.write("ID\tSourceX\tSourceY\tMapX\tMapY\n")
+                    if has_standard_gcps:
+                        for idx, ref in enumerate(controller.ref_points, start=1):
+                            outfile.write(f"{idx}\t{ref[0]}\t{ref[1]}\t{ref[2]}\t{ref[3]}\n")
+                    if has_synthetic:
+                        synthetic_points = [
+                            ("P1", synthetic_ctr.get("P1_img"), synthetic_ctr.get("P1_map")),
+                            ("P2", synthetic_ctr.get("P2_img"), synthetic_ctr.get("P2_map")),
+                            ("P3", synthetic_ctr.get("P3_img"), synthetic_ctr.get("P3_map")),
+                        ]
+                        for label, img_pt, map_pt in synthetic_points:
+                            outfile.write(f"{label}\t{img_pt[0]}\t{img_pt[1]}\t{map_pt[0]}\t{map_pt[1]}\n")
                     if hasattr(controller, "area_of_interest_map_coords"):
                         outfile.write("\nArea of Interest Points:\n")
                         for pt in controller.area_of_interest_map_coords:
