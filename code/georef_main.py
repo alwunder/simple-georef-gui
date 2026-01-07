@@ -105,6 +105,7 @@ class GeoRefApp(tk.Tk):
         self.area_of_interest_points = []
         self.area_of_interest_map_coords = []
         self.area_of_interest_preview_item = None
+        self.area_of_interest_shape_item = None
         self.affine_matrix = None
         self.translation_vector = None
         self.azimuth_reference = None
@@ -819,6 +820,9 @@ class GeoRefApp(tk.Tk):
 
     def draw_area_of_interest(self):
         self.actions.draw_area_of_interest()
+
+    def draw_area_of_interest_from_extent(self):
+        self.actions.draw_area_of_interest_from_extent()
 
     def add_area_of_interest_point(self, event):
         return self.actions.add_area_of_interest_point(event)

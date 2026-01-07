@@ -309,6 +309,9 @@ class AzimuthOrientationDialog(simpledialog.Dialog):
 class GeoRefActions:
     """Encapsulate command callbacks operating on a :class:`GeoRefApp`."""
 
+    AOI_OUTLINE_COLOR = "#2c7bb6"
+    AOI_FILL_COLOR = "#abd9e9a6"
+
     def __init__(self, controller):
         self.controller = controller
         self._open_file_active = False
@@ -327,6 +330,7 @@ class GeoRefActions:
             "define_ground_control_point": self.define_ground_control_point,
             "select_identify_tool": self.select_identify_tool,
             "draw_area_of_interest": self.draw_area_of_interest,
+            "draw_area_of_interest_from_extent": self.draw_area_of_interest_from_extent,
             "set_scale": self.set_scale,
             "set_projection": self.set_projection,
             "save_georef_info": self.save_georef_info,
@@ -498,6 +502,7 @@ class GeoRefActions:
                 controller.area_of_interest_points = []
                 controller.area_of_interest_map_coords = []
                 controller.area_of_interest_preview_item = None
+                controller.area_of_interest_shape_item = None
                 controller.azimuth_reference = None
                 controller.azimuth_line_points = []
                 controller.azimuth_preview_item = None
@@ -977,8 +982,11 @@ class GeoRefActions:
         }
         controller.update_georef_inputs()
 
-    def draw_area_of_interest(self):
+    def _validate_area_of_interest_requirements(self):
         controller = self.controller
+        if not controller.zoom_widget:
+            messagebox.showerror("Error", "Open an image before defining an area of interest.")
+            return False
         has_standard_gcps = len(controller.ref_points) >= 3
         has_synthetic = (
             getattr(controller, "georef_mode", None) == "synthetic"
@@ -989,15 +997,91 @@ class GeoRefActions:
                 "Error",
                 "Define at least three reference points or compute a synthetic solution before drawing an area of interest.",
             )
-            return
+            return False
         if controller.affine_matrix is None or controller.translation_vector is None:
             controller.update_georef_inputs()
             if controller.affine_matrix is None or controller.translation_vector is None:
                 messagebox.showerror("Error", "A valid georeferencing solution is required to define an area of interest.")
-                return
+                return False
+        return True
+
+    def _prompt_export_existing_aoi(self):
+        controller = self.controller
+        if not getattr(controller, "area_of_interest_points", []):
+            return True
+        prompt = messagebox.askyesnocancel(
+            "Area of Interest",
+            "An area of interest already exists. Export it before creating a new one?",
+        )
+        if prompt is None:
+            return False
+        if prompt:
+            return bool(self.save_georef_info())
+        return True
+
+    def _clear_area_of_interest_shape(self):
+        controller = self.controller
+        zoom_widget = getattr(controller, "zoom_widget", None)
+        if zoom_widget and getattr(controller, "area_of_interest_shape_item", None):
+            try:
+                zoom_widget.canvas.delete(controller.area_of_interest_shape_item)
+            except Exception:
+                pass
+        controller.area_of_interest_shape_item = None
+
+    def _reset_area_of_interest_state(self):
+        controller = self.controller
         self._clear_area_of_interest_preview()
+        self._clear_area_of_interest_shape()
         controller.area_of_interest_points = []
         controller.area_of_interest_map_coords = []
+        controller.update_area_of_interest_map_coords()
+        controller.update_info_label()
+
+    def _update_area_of_interest_shape(self):
+        controller = self.controller
+        zoom_widget = getattr(controller, "zoom_widget", None)
+        if not zoom_widget:
+            return
+        points = getattr(controller, "area_of_interest_points", [])
+        if len(points) < 3:
+            self._clear_area_of_interest_shape()
+            return
+        canvas_points = [zoom_widget.image_to_canvas_coords(px, py) for px, py in points]
+        coords = []
+        for pt in canvas_points:
+            coords.extend(pt)
+        canvas = zoom_widget.canvas
+        shape_item = getattr(controller, "area_of_interest_shape_item", None)
+        try:
+            if shape_item and canvas.type(shape_item) == 'polygon':
+                canvas.coords(shape_item, *coords)
+                canvas.itemconfigure(
+                    shape_item,
+                    outline=self.AOI_OUTLINE_COLOR,
+                    fill=self.AOI_FILL_COLOR,
+                    width=2,
+                )
+            else:
+                self._clear_area_of_interest_shape()
+                controller.area_of_interest_shape_item = canvas.create_polygon(
+                    *coords,
+                    outline=self.AOI_OUTLINE_COLOR,
+                    fill=self.AOI_FILL_COLOR,
+                    width=2,
+                    tags=('aoi-shape',),
+                )
+            canvas.tag_raise(controller.area_of_interest_shape_item)
+        except Exception:
+            self._clear_area_of_interest_shape()
+
+    def draw_area_of_interest(self):
+        controller = self.controller
+        if not self._validate_area_of_interest_requirements():
+            return
+        if not self._prompt_export_existing_aoi():
+            return
+        self._reset_area_of_interest_state()
         controller._click_mode = "area_of_interest"
         controller.set_canvas_cursor('crosshair')
         controller.set_active_tool_button("Draw Area of Interest")
@@ -1010,6 +1094,34 @@ class GeoRefActions:
         self._bind_area_of_interest_finish_controls()
         controller.update_area_of_interest_map_coords()
         self._update_area_of_interest_preview()
+
+    def draw_area_of_interest_from_extent(self):
+        controller = self.controller
+        if not self._validate_area_of_interest_requirements():
+            return
+        if not self._prompt_export_existing_aoi():
+            return
+        zoom_widget = controller.zoom_widget
+        if not zoom_widget:
+            return
+        max_x = max(0, int(zoom_widget.imwidth) - 1)
+        max_y = max(0, int(zoom_widget.imheight) - 1)
+        self._unbind_area_of_interest_finish_controls()
+        self._reset_area_of_interest_state()
+        controller.area_of_interest_points = [
+            (0, 0),
+            (max_x, 0),
+            (max_x, max_y),
+            (0, max_y),
+        ]
+        controller.update_area_of_interest_map_coords()
+        self._update_area_of_interest_shape()
+        controller._click_mode = "identify"
+        controller.set_canvas_cursor('arrow')
+        controller.set_active_tool_button("Identify")
+        controller.set_instruction_text("Click the image to report pixel coordinates.")
+        controller.set_message_text("Area of interest set from image extent. Identify tool active.")
+        controller.update_info_label()
 
     def add_area_of_interest_point(self, event):
         controller = self.controller
@@ -1046,6 +1158,7 @@ class GeoRefActions:
         controller.set_instruction_text("Click the image to report pixel coordinates.")
         self._unbind_area_of_interest_finish_controls()
         self._clear_area_of_interest_preview()
+        self._update_area_of_interest_shape()
         controller.set_message_text(
             (
                 f"Area of interest set from {len(controller.area_of_interest_points)} point(s). "
@@ -1314,36 +1427,39 @@ class GeoRefActions:
         )
         if not has_standard_gcps and not has_synthetic:
             messagebox.showerror("Error", "No control points available to save.")
-            return
+            return False
         filename = filedialog.asksaveasfilename(
             title="Save Georeferencing Info",
             defaultextension=".txt",
             filetypes=[("Text Files", "*.txt")]
         )
-        if filename:
-            try:
-                with open(filename, "w", encoding="utf-8") as outfile:
-                    method_label = getattr(controller, "georef_mode", "standard").title()
-                    outfile.write(f"Georeferencing Method:\t{method_label}\n\n")
-                    outfile.write("ID\tSourceX\tSourceY\tMapX\tMapY\n")
-                    if has_standard_gcps:
-                        for idx, ref in enumerate(controller.ref_points, start=1):
-                            outfile.write(f"{idx}\t{ref[0]}\t{ref[1]}\t{ref[2]}\t{ref[3]}\n")
-                    if has_synthetic:
-                        synthetic_points = [
-                            ("P1", synthetic_ctr.get("P1_img"), synthetic_ctr.get("P1_map")),
-                            ("P2", synthetic_ctr.get("P2_img"), synthetic_ctr.get("P2_map")),
-                            ("P3", synthetic_ctr.get("P3_img"), synthetic_ctr.get("P3_map")),
-                        ]
-                        for label, img_pt, map_pt in synthetic_points:
-                            outfile.write(f"{label}\t{img_pt[0]}\t{img_pt[1]}\t{map_pt[0]}\t{map_pt[1]}\n")
-                    if hasattr(controller, "area_of_interest_map_coords"):
-                        outfile.write("\nArea of Interest Points:\n")
-                        for pt in controller.area_of_interest_map_coords:
-                            outfile.write(f"{pt[0]}\t{pt[1]}\n")
-                messagebox.showinfo("Save", "Georeferencing info saved successfully.")
-            except Exception as exc:
-                messagebox.showerror("Error", f"Failed to save file: {exc}")
+        if not filename:
+            return False
+        try:
+            with open(filename, "w", encoding="utf-8") as outfile:
+                method_label = getattr(controller, "georef_mode", "standard").title()
+                outfile.write(f"Georeferencing Method:\t{method_label}\n\n")
+                outfile.write("ID\tSourceX\tSourceY\tMapX\tMapY\n")
+                if has_standard_gcps:
+                    for idx, ref in enumerate(controller.ref_points, start=1):
+                        outfile.write(f"{idx}\t{ref[0]}\t{ref[1]}\t{ref[2]}\t{ref[3]}\n")
+                if has_synthetic:
+                    synthetic_points = [
+                        ("P1", synthetic_ctr.get("P1_img"), synthetic_ctr.get("P1_map")),
+                        ("P2", synthetic_ctr.get("P2_img"), synthetic_ctr.get("P2_map")),
+                        ("P3", synthetic_ctr.get("P3_img"), synthetic_ctr.get("P3_map")),
+                    ]
+                    for label, img_pt, map_pt in synthetic_points:
+                        outfile.write(f"{label}\t{img_pt[0]}\t{img_pt[1]}\t{map_pt[0]}\t{map_pt[1]}\n")
+                if hasattr(controller, "area_of_interest_map_coords"):
+                    outfile.write("\nArea of Interest Points:\n")
+                    for pt in controller.area_of_interest_map_coords:
+                        outfile.write(f"{pt[0]}\t{pt[1]}\n")
+            messagebox.showinfo("Save", "Georeferencing info saved successfully.")
+            return True
+        except Exception as exc:
+            messagebox.showerror("Error", f"Failed to save file: {exc}")
+            return False
 
     def save_image_as(self):
         controller = self.controller
