@@ -598,11 +598,13 @@ class GeoRefActions:
         z._ZoomPanCanvas__show_image()
         z._update_status_label()
         controller.update_thumbnail_viewport()
+        self._refresh_overlay_graphics()
 
     def zoom_1_1(self):
         controller = self.controller
         if controller.zoom_widget:
             controller.zoom_widget._reset_zoom()
+            self._refresh_overlay_graphics()
 
     def zoom_in(self):
         controller = self.controller
@@ -615,6 +617,26 @@ class GeoRefActions:
         if controller.zoom_widget:
             controller.zoom_widget.zoom_at_canvas_center(0.9)
             controller.zoom_widget._update_status_label()
+
+    def _refresh_overlay_graphics(self):
+        controller = self.controller
+        zoom_widget = getattr(controller, "zoom_widget", None)
+        if not zoom_widget:
+            return
+        if len(getattr(controller, "area_of_interest_points", [])) >= 3:
+            self._update_area_of_interest_shape()
+            if getattr(controller, "_click_mode", None) == "area_of_interest":
+                self._update_area_of_interest_preview()
+        azimuth_points = getattr(controller, "azimuth_line_points", [])
+        if len(azimuth_points) >= 2:
+            start_canvas = zoom_widget.image_to_canvas_coords(*azimuth_points[0])
+            end_canvas = zoom_widget.image_to_canvas_coords(*azimuth_points[1])
+            self._update_azimuth_preview(start_canvas, end_canvas)
+        scale_points = getattr(controller, "scale_line_points", [])
+        if len(scale_points) >= 2:
+            start_canvas = zoom_widget.image_to_canvas_coords(*scale_points[0])
+            end_canvas = zoom_widget.image_to_canvas_coords(*scale_points[1])
+            self._update_scale_preview(start_canvas, end_canvas)
 
     def toggle_center_crosshair(self):
         controller = self.controller
