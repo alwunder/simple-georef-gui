@@ -310,7 +310,8 @@ class GeoRefActions:
     """Encapsulate command callbacks operating on a :class:`GeoRefApp`."""
 
     AOI_OUTLINE_COLOR = "#2c7bb6"
-    AOI_FILL_COLOR = "#abd9e9a6"
+    AOI_FILL_COLOR = "#abd9e9"
+    AOI_STIPPLE_PATTERN = "gray12"
 
     def __init__(self, controller):
         self.controller = controller
@@ -1060,6 +1061,7 @@ class GeoRefActions:
                     shape_item,
                     outline=self.AOI_OUTLINE_COLOR,
                     fill=self.AOI_FILL_COLOR,
+                    stipple=self.AOI_STIPPLE_PATTERN,
                     width=2,
                 )
             else:
@@ -1068,9 +1070,14 @@ class GeoRefActions:
                     *coords,
                     outline=self.AOI_OUTLINE_COLOR,
                     fill=self.AOI_FILL_COLOR,
+                    stipple=self.AOI_STIPPLE_PATTERN,
                     width=2,
                     tags=('aoi-shape',),
                 )
+            if getattr(controller, "aoi_visibility_var", None) and not controller.aoi_visibility_var.get():
+                canvas.itemconfigure(controller.area_of_interest_shape_item, state="hidden")
+            else:
+                canvas.itemconfigure(controller.area_of_interest_shape_item, state="normal")
             canvas.tag_raise(controller.area_of_interest_shape_item)
         except Exception:
             self._clear_area_of_interest_shape()

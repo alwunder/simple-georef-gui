@@ -150,6 +150,7 @@ class GeoRefApp(tk.Tk):
         #self.aoi_count_text = tk.StringVar(value="AOI Points: 0")
         self.georef_info_text = tk.StringVar(value="Open an image to begin georeferencing.")
         self.aoi_info_text = tk.StringVar(value="No area of interest points.")
+        self.aoi_visibility_var = tk.BooleanVar(value=True)
         # Crosshair leg length in display pixels; adjust to taste when experimenting.
         self.center_crosshair_leg_length = 80
         self.georef_inputs = Inputs()
@@ -333,6 +334,13 @@ class GeoRefApp(tk.Tk):
             font=("Consolas", 8),
         )
         self.aoi_info_label.grid(row=0, padx=5, pady=(2, 4), sticky="w")
+        self.aoi_visibility_check = ttk.Checkbutton(
+            self.aoi_info_frame,
+            text="Show AOI",
+            variable=self.aoi_visibility_var,
+            command=self.toggle_area_of_interest_visibility,
+        )
+        self.aoi_visibility_check.grid(row=1, padx=5, pady=(0, 4), sticky="w")
 
 
     def set_active_tool_button(self, button_key=None):
@@ -719,11 +727,13 @@ class GeoRefApp(tk.Tk):
         if not points:
             self.area_of_interest_map_coords = []
             self._update_area_of_interest_label()
+            self._update_area_of_interest_visibility_control()
             return
 
         if self.affine_matrix is None or self.translation_vector is None:
             self.area_of_interest_map_coords = [None for _ in points]
             self._update_area_of_interest_label()
+            self._update_area_of_interest_visibility_control()
             return
 
         try:
@@ -733,6 +743,7 @@ class GeoRefApp(tk.Tk):
             self.area_of_interest_map_coords = [None for _ in points]
 
         self._update_area_of_interest_label()
+        self._update_area_of_interest_visibility_control()
 
     def _update_area_of_interest_label(self):
         lines = []
@@ -746,6 +757,30 @@ class GeoRefApp(tk.Tk):
                 map_text = f"({map_coords[0]:.3f}, {map_coords[1]:.3f})"
             lines.append(f"{idx:>3}: {pixel_text}  map={map_text}")
         self.aoi_info_text.set("\n".join(lines) if lines else "No area of interest points.")
+
+    def _update_area_of_interest_visibility_control(self):
+        if not getattr(self, "aoi_visibility_check", None):
+            return
+        has_aoi = len(getattr(self, "area_of_interest_points", [])) >= 3
+        if has_aoi:
+            self.aoi_visibility_check.state(["!disabled"])
+        else:
+            self.aoi_visibility_var.set(True)
+            self.aoi_visibility_check.state(["disabled"])
+            self.toggle_area_of_interest_visibility()
+
+    def toggle_area_of_interest_visibility(self):
+        zoom_widget = getattr(self, "zoom_widget", None)
+        if not zoom_widget:
+            return
+        shape_item = getattr(self, "area_of_interest_shape_item", None)
+        if not shape_item:
+            return
+        try:
+            desired_state = "normal" if self.aoi_visibility_var.get() else "hidden"
+            zoom_widget.canvas.itemconfigure(shape_item, state=desired_state)
+        except Exception:
+            pass
 
     def _update_gcp_table_for_solution(self, ctr, solution_method):
         if not self.gcp_table_panel:
