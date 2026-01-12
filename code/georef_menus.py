@@ -206,7 +206,7 @@ def create_toolbar(parent, callbacks, button_style="Toolbar.TButton"):
         (
             "AOI From Image Extent",
             callbacks["draw_area_of_interest_from_extent"],
-            "code/assets/RectangularClipping_f407.png",
+            "code/assets/ExportImageAOI_ee71.png",
             "Create an area of interest from the image extent (requires 3 GCPs)",
         ),
         (
