@@ -79,6 +79,10 @@ def create_menubar(root, callbacks):
     georef_menu.add_command(label="Add Ground Control Point", command=callbacks["define_ground_control_point"])
     georef_menu.add_separator()
     georef_menu.add_command(label="Draw Area of Interest", command=callbacks["draw_area_of_interest"])
+    georef_menu.add_command(
+        label="Area of Interest from Image Extent",
+        command=callbacks["draw_area_of_interest_from_extent"],
+    )
     georef_menu.add_separator()
     georef_menu.add_command(label="Save Georeferencing Info", command=callbacks["save_georef_info"])
     menubar.add_cascade(label="Georeference", menu=georef_menu)
@@ -198,6 +202,12 @@ def create_toolbar(parent, callbacks, button_style="Toolbar.TButton"):
             callbacks["draw_area_of_interest"],
             "code/assets/AreaOfInterest_ebd2.png",
             "Define an area of interest from multiple points (requires 3 GCPs)",
+        ),
+        (
+            "AOI From Image Extent",
+            callbacks["draw_area_of_interest_from_extent"],
+            "code/assets/RectangularClipping_f407.png",
+            "Create an area of interest from the image extent (requires 3 GCPs)",
         ),
         (
             "Separator",
