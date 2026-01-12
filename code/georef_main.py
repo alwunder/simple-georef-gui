@@ -1,13 +1,4 @@
-"""
-merged_georef_with_zoompan.py — v1.03-baseline-stable
-
-- Polished, stable baseline with perfected Full Extent centering
-- Consistent terminology: "Add reference point", "Define area of interest"
-- Single zoom system (canvas.scale), no drift
-- Middle-mouse pan (hand cursor), Space+Drag pan, wheel zoom
-- 1:1 zoom preserves current view center (Z1)
-- Status label shows Zoom and Origin (image px, top-left of view)
-"""
+"""Main application functions for the Simple Georef GUI"""
 
 import math
 import os

@@ -1,3 +1,5 @@
+"""Custom Tkinter Treeview for Ground Control Point table for Simple Georef GUI."""
+
 import tkinter as tk
 from tkinter import font as tkfont, ttk
 from typing import Callable, Dict, Iterable, List, Optional, Tuple
