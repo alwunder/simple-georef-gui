@@ -313,12 +313,17 @@ def list_gdb_layer_tree(gdb_path: str) -> Dict[str, Any]:
             gdal_module.OF_VECTOR,
             allowed_drivers=["OpenFileGDB", "FileGDB"],
         )
-    except RuntimeError:
-        return {"name": os.path.basename(gdb_path), "groups": [], "layers": [], "error": "permission_denied"}
+    except RuntimeError as exc:
+        error_text = str(exc).lower()
+        error_code = "permission_denied" if "permission" in error_text else "open_failed"
+        return {"name": os.path.basename(gdb_path), "groups": [], "layers": [], "error": error_code}
     if dataset is None or not hasattr(dataset, "GetRootGroup"):
-        return {"name": os.path.basename(gdb_path), "groups": [], "layers": []}
+        return {"name": os.path.basename(gdb_path), "groups": [], "layers": [], "empty": True}
     root = dataset.GetRootGroup()
-    return _build_group_tree(root, os.path.basename(gdb_path))
+    tree = _build_group_tree(root, os.path.basename(gdb_path))
+    if not tree.get("groups") and not tree.get("layers"):
+        tree["empty"] = True
+    return tree
 
 
 def list_layer_fields(output_path: str, output_format: str, layer_name: str) -> List[str]:

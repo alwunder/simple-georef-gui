@@ -1834,6 +1834,17 @@ class GeoRefActions:
                     "Unable to open the File Geodatabase. Check file permissions and try again.",
                 )
                 return
+            if gdb_tree.get("error") == "open_failed":
+                messagebox.showerror(
+                    "Export Vector Features",
+                    "Unable to open the File Geodatabase. It may be empty or contain empty feature datasets.",
+                )
+                return
+            if gdb_tree.get("empty"):
+                messagebox.showinfo(
+                    "Export Vector Features",
+                    "The File Geodatabase appears to be empty. Select a target group and enter a new name to create a feature class.",
+                )
             selection = LayerSelectionDialog.prompt(
                 controller,
                 os.path.basename(output_path),
