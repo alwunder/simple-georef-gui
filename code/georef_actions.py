@@ -2056,7 +2056,6 @@ class GeoRefActions:
             payload = transform_payload(payload, controller.projection_epsg, target_epsg)
 
         field_info = self._resolve_arcgis_attribute_field(target_layer, payload.get("image_name"))
-        attributes = field_info["attributes"]
 
         from arcgis.features import Feature
 
@@ -2069,7 +2068,9 @@ class GeoRefActions:
             geometry = {"rings": [ring]}
             if spatial_ref:
                 geometry["spatialReference"] = spatial_ref
-            feature = Feature(geometry=geometry, attributes=attributes if attributes else None)
+            feature_attributes = dict(feature_payload.get("attributes", {}))
+            feature_attributes.update(field_info.get("attributes", {}))
+            feature = Feature(geometry=geometry, attributes=feature_attributes if feature_attributes else None)
             features.append(feature)
 
         if not features:

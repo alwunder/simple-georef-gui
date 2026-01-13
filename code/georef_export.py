@@ -41,7 +41,7 @@ def build_feature_export_payload(
                 {
                     "name": "custom_aoi",
                     "geometry": custom_ring,
-                    "attributes": {"image_name": image_name},
+                    "attributes": {"image_name": image_name, "aoi_type": "custom"},
                 }
             )
 
@@ -52,7 +52,7 @@ def build_feature_export_payload(
                 {
                     "name": "image_extent_aoi",
                     "geometry": extent_ring,
-                    "attributes": {"image_name": image_name},
+                    "attributes": {"image_name": image_name, "aoi_type": "image"},
                 }
             )
 
@@ -198,11 +198,15 @@ def export_features_with_gdal(
         layer = dataset.CreateLayer(layer_name, spatial_reference, ogr.wkbPolygon)
         if layer is None:
             return {"success": False, "message": "Unable to create output layer."}
-        field_defn = ogr.FieldDefn("image_name", ogr.OFTString)
-        field_defn.SetWidth(255)
-        layer.CreateField(field_defn)
+        image_field_defn = ogr.FieldDefn("image_name", ogr.OFTString)
+        image_field_defn.SetWidth(255)
+        layer.CreateField(image_field_defn)
+        aoi_field_defn = ogr.FieldDefn("aoi_type", ogr.OFTString)
+        aoi_field_defn.SetWidth(40)
+        layer.CreateField(aoi_field_defn)
 
     attribute_field_name = _resolve_attribute_field(layer, attribute_field)
+    aoi_field_name = _resolve_optional_field(layer, "aoi_type")
 
     for feature_payload in payload.get("features", []):
         geometry = _build_polygon_geometry(ogr, feature_payload.get("geometry", []))
@@ -211,6 +215,8 @@ def export_features_with_gdal(
         feature = ogr.Feature(layer.GetLayerDefn())
         if attribute_field_name:
             feature.SetField(attribute_field_name, payload.get("image_name"))
+        if aoi_field_name:
+            feature.SetField(aoi_field_name, feature_payload.get("attributes", {}).get("aoi_type"))
         feature.SetGeometry(geometry)
         layer.CreateFeature(feature)
         feature = None
@@ -254,8 +260,11 @@ def export_features_with_arcpy(
         image_field_name = attribute_field if attribute_field in field_names else "image_name"
         if image_field_name not in field_names:
             arcpy_module.management.AddField(target_path, image_field_name, "TEXT", field_length=255)
+        aoi_field_name = "aoi_type"
+        if aoi_field_name not in field_names:
+            arcpy_module.management.AddField(target_path, aoi_field_name, "TEXT", field_length=40)
 
-        fields = ["SHAPE@", image_field_name] if image_field_name else ["SHAPE@"]
+        fields = ["SHAPE@", image_field_name, aoi_field_name] if image_field_name else ["SHAPE@", aoi_field_name]
         cursor = arcpy_module.da.InsertCursor(target_path, fields)
         for feature_payload in payload.get("features", []):
             geometry = feature_payload.get("geometry") or []
@@ -264,10 +273,11 @@ def export_features_with_arcpy(
             array = arcpy_module.Array([arcpy_module.Point(x, y) for x, y in geometry])
             polygon = arcpy_module.Polygon(array, spatial_ref)
             image_name = payload.get("image_name")
+            aoi_type = feature_payload.get("attributes", {}).get("aoi_type")
             if image_field_name:
-                cursor.insertRow([polygon, image_name])
+                cursor.insertRow([polygon, image_name, aoi_type])
             else:
-                cursor.insertRow([polygon])
+                cursor.insertRow([polygon, aoi_type])
         del cursor
     except Exception as exc:
         return {"success": False, "message": f"ArcPy export failed: {exc}"}
@@ -549,6 +559,16 @@ def _resolve_attribute_field(layer, attribute_field: Optional[str]) -> Optional[
         return "image_name"
     if attribute_field and attribute_field in available_fields:
         return attribute_field
+    return None
+
+
+def _resolve_optional_field(layer, field_name: str) -> Optional[str]:
+    if layer is None:
+        return None
+    layer_defn = layer.GetLayerDefn()
+    available_fields = [layer_defn.GetFieldDefn(idx).GetName() for idx in range(layer_defn.GetFieldCount())]
+    if field_name in available_fields:
+        return field_name
     return None
 
 
