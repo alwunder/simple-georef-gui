@@ -12,6 +12,14 @@ from PIL import Image
 
 from .georef_canvas import ZoomPanCanvas
 from .georef_crs_trans import coord_transform, convert_dms_to_dd, epsg_pyproj
+from .georef_export import (
+    EXPORT_FORMATS,
+    build_feature_export_payload,
+    calculate_image_extent_coords,
+    export_features,
+    list_layer_fields,
+    list_polygon_layers,
+)
 
 _fitz_spec = importlib.util.find_spec("fitz")
 fitz = importlib.import_module("fitz") if _fitz_spec else None
@@ -173,6 +181,112 @@ class TiffOptionsDialog(tk.Toplevel):
         return dialog.result
 
 
+class ExportVectorFeaturesDialog(tk.Toplevel):
+    """Dialog for selecting export vector feature options."""
+
+    NOTE_TEXT = (
+        "Export vector features derived from the georeferenced image. "
+        "Choose a format and which AOI features to include. "
+        "Exporting requires at least three GCPs."
+    )
+
+    def __init__(self, parent, has_custom_aoi=False):
+        super().__init__(parent)
+        self.title("Export Vector Features")
+        self.transient(parent)
+        self.resizable(False, False)
+        self.protocol("WM_DELETE_WINDOW", self._on_cancel)
+        self.result = None
+
+        self.format_var = tk.StringVar(value=EXPORT_FORMATS[0])
+        self.custom_aoi_var = tk.BooleanVar(value=has_custom_aoi)
+        self.image_extent_var = tk.BooleanVar(value=True)
+
+        main = ttk.Frame(self, padding=8)
+        main.grid(row=0, column=0, sticky="nsew")
+        main.columnconfigure(0, weight=1)
+
+        note_label = ttk.Label(main, text="Export Notes")
+        note_label.grid(row=0, column=0, sticky="w")
+
+        note_text = tk.Text(main, height=3, width=52, wrap="word")
+        note_text.grid(row=1, column=0, sticky="ew", pady=(4, 10))
+        note_text.insert("1.0", self.NOTE_TEXT)
+        note_text.config(state="disabled", background="#f4f4f4")
+
+        format_frame = ttk.LabelFrame(main, text="Export Format")
+        format_frame.grid(row=2, column=0, sticky="ew", pady=(0, 8))
+        for idx, option in enumerate(EXPORT_FORMATS):
+            ttk.Radiobutton(
+                format_frame,
+                text=option,
+                value=option,
+                variable=self.format_var,
+            ).grid(row=idx, column=0, sticky="w", padx=6, pady=2)
+
+        options_frame = ttk.LabelFrame(main, text="AOI Options")
+        options_frame.grid(row=3, column=0, sticky="ew")
+        custom_aoi_check = ttk.Checkbutton(
+            options_frame,
+            text="Export custom AOI",
+            variable=self.custom_aoi_var,
+        )
+        custom_aoi_check.grid(row=0, column=0, sticky="w", padx=6, pady=2)
+        if not has_custom_aoi:
+            custom_aoi_check.state(["disabled"])
+            self.custom_aoi_var.set(False)
+
+        ttk.Checkbutton(
+            options_frame,
+            text="Export image extent as AOI",
+            variable=self.image_extent_var,
+        ).grid(row=1, column=0, sticky="w", padx=6, pady=2)
+
+        button_frame = ttk.Frame(main)
+        button_frame.grid(row=4, column=0, sticky="e", pady=(12, 0))
+        ttk.Button(button_frame, text="OK", command=self._on_ok).grid(row=0, column=0, padx=(0, 6))
+        ttk.Button(button_frame, text="Cancel", command=self._on_cancel).grid(row=0, column=1)
+
+        self.bind("<Return>", lambda _event: self._on_ok())
+        self.bind("<Escape>", lambda _event: self._on_cancel())
+
+        self.after(10, self._center_over_parent)
+        self.grab_set()
+
+    def _center_over_parent(self):
+        parent = self.master
+        if not parent:
+            return
+        self.update_idletasks()
+        parent_x = parent.winfo_rootx()
+        parent_y = parent.winfo_rooty()
+        parent_w = parent.winfo_width()
+        parent_h = parent.winfo_height()
+        width = self.winfo_reqwidth()
+        height = self.winfo_reqheight()
+        x = parent_x + max(0, (parent_w - width) // 2)
+        y = parent_y + max(0, (parent_h - height) // 2)
+        self.geometry(f"{width}x{height}+{x}+{y}")
+
+    def _on_ok(self):
+        self.result = {
+            "format": self.format_var.get(),
+            "include_custom_aoi": self.custom_aoi_var.get(),
+            "include_image_extent": self.image_extent_var.get(),
+        }
+        self.destroy()
+
+    def _on_cancel(self):
+        self.result = None
+        self.destroy()
+
+    @classmethod
+    def prompt(cls, parent, has_custom_aoi=False):
+        dialog = cls(parent, has_custom_aoi=has_custom_aoi)
+        parent.wait_window(dialog)
+        return dialog.result
+
+
 class ReferencePointDialog(simpledialog.Dialog):
     """Dialog to capture map coordinates and input CRS for a reference point."""
 
@@ -324,6 +438,7 @@ class GeoRefActions:
         return {
             "open_file": self.open_file,
             "save_image_as": self.save_image_as,
+            "export_vector_features": self.export_vector_features,
             "zoom_full_extent": self.zoom_full_extent,
             "zoom_1_1": self.zoom_1_1,
             "zoom_in": self.zoom_in,
@@ -1446,6 +1561,210 @@ class GeoRefActions:
                 controller.zoom_widget.set_double_click_handler(None)
             except Exception:
                 pass
+
+    def _get_image_extent_pixels(self):
+        controller = self.controller
+        zoom_widget = getattr(controller, "zoom_widget", None)
+        if not zoom_widget:
+            return []
+        max_x = max(0, int(zoom_widget.imwidth) - 1)
+        max_y = max(0, int(zoom_widget.imheight) - 1)
+        return [(0, 0), (max_x, 0), (max_x, max_y), (0, max_y)]
+
+    def _has_custom_aoi(self):
+        controller = self.controller
+        aoi_points = getattr(controller, "area_of_interest_points", []) or []
+        if len(aoi_points) < 3:
+            return False
+        return aoi_points != self._get_image_extent_pixels()
+
+    def _prompt_layer_choice(self, layer_names, default_name, prompt_title, prompt_message):
+        if not layer_names:
+            return default_name
+        layer_list = ", ".join(layer_names)
+        prompt_text = f"{prompt_message}\n\nAvailable polygon layers: {layer_list}"
+        return simpledialog.askstring(prompt_title, prompt_text, initialvalue=default_name)
+
+    def export_vector_features(self):
+        controller = self.controller
+        if not controller.zoom_widget:
+            messagebox.showerror("Export Vector Features", "Open an image before exporting vector features.")
+            return
+        if len(controller.ref_points) < 3:
+            messagebox.showerror(
+                "Export Vector Features",
+                "Define at least three ground control points before exporting vector features.",
+            )
+            return
+        if controller.affine_matrix is None or controller.translation_vector is None:
+            controller.update_georef_inputs()
+        if controller.affine_matrix is None or controller.translation_vector is None:
+            messagebox.showerror("Export Vector Features", "A valid georeferencing solution is required for export.")
+            return
+
+        has_custom_aoi = self._has_custom_aoi()
+        dialog_result = ExportVectorFeaturesDialog.prompt(controller, has_custom_aoi=has_custom_aoi)
+        if not dialog_result:
+            return
+        if not dialog_result["include_custom_aoi"] and not dialog_result["include_image_extent"]:
+            messagebox.showerror("Export Vector Features", "Select at least one AOI option to export.")
+            return
+
+        if dialog_result["include_custom_aoi"] and not has_custom_aoi:
+            messagebox.showerror("Export Vector Features", "No custom AOI is available to export.")
+            return
+
+        image_name = controller.current_image_display_name
+        if not image_name and controller.current_image_path:
+            image_name = os.path.basename(controller.current_image_path)
+        image_name = image_name or "georef_image"
+
+        custom_aoi_coords = None
+        if dialog_result["include_custom_aoi"]:
+            custom_aoi_coords = getattr(controller, "area_of_interest_map_coords", []) or None
+            if not custom_aoi_coords or any(pt is None for pt in custom_aoi_coords):
+                messagebox.showerror("Export Vector Features", "Custom AOI map coordinates are not available.")
+                return
+
+        image_extent_coords = None
+        if dialog_result["include_image_extent"]:
+            image_extent_coords = calculate_image_extent_coords(
+                controller.affine_matrix,
+                controller.translation_vector,
+                controller.zoom_widget.imwidth,
+                controller.zoom_widget.imheight,
+            )
+
+        payload = build_feature_export_payload(
+            image_name=image_name,
+            epsg_code=controller.projection_epsg,
+            custom_aoi_coords=custom_aoi_coords,
+            image_extent_coords=image_extent_coords,
+        )
+        if not payload.get("features"):
+            messagebox.showerror("Export Vector Features", "No features were prepared for export.")
+            return
+
+        output_format = dialog_result["format"]
+        filetypes = {
+            "GeoJSON": [("GeoJSON", "*.geojson"), ("JSON", "*.json"), ("All Files", "*.*")],
+            "KML/KMZ": [("KML", "*.kml"), ("KMZ", "*.kmz"), ("All Files", "*.*")],
+            "Shapefile": [("Shapefile", "*.shp"), ("All Files", "*.*")],
+            "OGC GeoPackage": [("GeoPackage", "*.gpkg"), ("All Files", "*.*")],
+            "File Geodatabase feature class": [("File Geodatabase", "*.gdb"), ("All Files", "*.*")],
+        }
+        default_extensions = {
+            "GeoJSON": ".geojson",
+            "KML/KMZ": ".kml",
+            "Shapefile": ".shp",
+            "OGC GeoPackage": ".gpkg",
+            "File Geodatabase feature class": ".gdb",
+        }
+        output_path = filedialog.asksaveasfilename(
+            title="Export Vector Features",
+            defaultextension=default_extensions.get(output_format, ""),
+            filetypes=filetypes.get(output_format, [("All Files", "*.*")]),
+            initialfile=os.path.splitext(image_name)[0],
+        )
+        if not output_path:
+            return
+
+        append_mode = False
+        attribute_field = None
+        layer_name_override = None
+
+        if output_format == "File Geodatabase feature class":
+            if output_path.lower().endswith(".gdb") or os.path.isdir(output_path):
+                default_fc = os.path.splitext(image_name)[0]
+                feature_class_name = simpledialog.askstring(
+                    "Feature Class Name",
+                    "Enter feature class name:",
+                    initialvalue=default_fc,
+                )
+                if not feature_class_name:
+                    return
+                output_path = os.path.join(output_path, feature_class_name)
+            normalized_path = output_path.replace("\\", "/")
+            gdb_index = normalized_path.lower().find(".gdb")
+            if gdb_index == -1:
+                messagebox.showerror("Export Vector Features", "Invalid File Geodatabase path.")
+                return
+            dataset_path = normalized_path[: gdb_index + 4]
+            layer_name_override = normalized_path[gdb_index + 5 :].lstrip("/").strip()
+            if os.path.isdir(dataset_path):
+                polygon_layers = list_polygon_layers(dataset_path, output_format)
+                if layer_name_override in polygon_layers:
+                    append_mode = True
+                elif polygon_layers:
+                    chosen_layer = self._prompt_layer_choice(
+                        polygon_layers,
+                        layer_name_override or polygon_layers[0],
+                        "Select Feature Class",
+                        "Enter a polygon feature class name to append or create:",
+                    )
+                    if not chosen_layer:
+                        return
+                    layer_name_override = chosen_layer
+                    output_path = f"{dataset_path}|{layer_name_override}"
+                    append_mode = chosen_layer in polygon_layers
+            if layer_name_override:
+                output_path = f"{dataset_path}|{layer_name_override}"
+
+        if output_format == "OGC GeoPackage" and os.path.exists(output_path):
+            polygon_layers = list_polygon_layers(output_path, output_format)
+            chosen_layer = self._prompt_layer_choice(
+                polygon_layers,
+                os.path.splitext(os.path.basename(output_path))[0],
+                "Select GeoPackage Layer",
+                "Enter a polygon layer name to append or create:",
+            )
+            if not chosen_layer:
+                return
+            output_path = f"{output_path}|{chosen_layer}"
+            append_mode = chosen_layer in polygon_layers
+
+        if output_format == "Shapefile" and os.path.exists(output_path):
+            append_mode = True
+
+        if output_format in {"GeoJSON", "KML/KMZ"} and os.path.exists(output_path):
+            overwrite = messagebox.askyesno(
+                "Overwrite Export",
+                f"The file '{output_path}' already exists. Overwrite it?",
+            )
+            if not overwrite:
+                return
+
+        if append_mode:
+            layer_name_for_fields = None
+            if "|" in output_path:
+                layer_name_for_fields = output_path.split("|", 1)[1]
+            elif output_format == "Shapefile":
+                layer_name_for_fields = os.path.splitext(os.path.basename(output_path))[0]
+            if layer_name_for_fields:
+                field_names = list_layer_fields(output_path, output_format, layer_name_for_fields)
+                if field_names and "image_name" not in field_names:
+                    field_list = ", ".join(field_names)
+                    chosen_field = simpledialog.askstring(
+                        "Attribute Field",
+                        f"Existing fields: {field_list}\nEnter the field to store the image name (optional):",
+                    )
+                    if chosen_field:
+                        attribute_field = chosen_field
+
+        export_result = export_features(
+            payload,
+            output_path,
+            output_format,
+            append=append_mode,
+            attribute_field=attribute_field,
+        )
+        if export_result.get("success"):
+            messagebox.showinfo("Export Vector Features", export_result.get("message", "Export completed."))
+        else:
+            messagebox.showerror(
+                "Export Vector Features",
+                export_result.get("message", "Export failed. See console for details."),
+            )
 
     def save_georef_info(self):
         controller = self.controller
