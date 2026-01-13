@@ -1891,7 +1891,7 @@ class GeoRefActions:
             return None
         return importlib.import_module("arcgis")
 
-    def _connect_arcgis(self):
+    def _connect_arcgis(self, force_prompt=False):
         controller = self.controller
         arcgis_module = self._get_arcgis_module()
         if arcgis_module is None:
@@ -1902,7 +1902,7 @@ class GeoRefActions:
             return None
 
         existing_session = getattr(controller, "arcgis_session", None)
-        if existing_session and existing_session.get("gis") is not None:
+        if not force_prompt and existing_session and existing_session.get("gis") is not None:
             try:
                 _ = existing_session["gis"].users.me
                 return existing_session
@@ -1922,6 +1922,7 @@ class GeoRefActions:
 
         from arcgis.gis import GIS
 
+        print(f"ArcGIS Online: Signing in to {login_result['portal_url']} as {login_result['username']}")
         controller.show_progress("ArcGIS Online", "Signing in...")
         gis = None
         try:
@@ -1931,8 +1932,10 @@ class GeoRefActions:
                 login_result["password"],
             )
             _ = gis.users.me
+            print(f"ArcGIS Online: Signed in as {gis.users.me.username}")
         except Exception as exc:
             controller.hide_progress()
+            print(f"ArcGIS Online: Sign-in failed: {exc}")
             messagebox.showerror("ArcGIS Online", f"Unable to sign in: {exc}")
             return None
         finally:
@@ -1955,11 +1958,13 @@ class GeoRefActions:
             items = gis.content.search(query=query_string, max_items=-1)
         except Exception:
             items = []
+        print(f"ArcGIS Online: Search query '{query_string}' returned {len(items)} items")
         for item in items:
             try:
                 layers = list(item.layers or [])
             except Exception:
                 layers = []
+            print(f"ArcGIS Online: Item '{item.title}' ({item.id}) has {len(layers)} layers")
             for layer in layers:
                 try:
                     capabilities = getattr(layer.properties, "capabilities", "") or ""
@@ -1967,11 +1972,15 @@ class GeoRefActions:
                 except Exception:
                     capabilities = ""
                     geometry_type = ""
+                layer_name = getattr(layer.properties, "name", None) or layer.url.split("/")[-1]
+                print(
+                    "ArcGIS Online: Layer "
+                    f"'{layer_name}' capabilities='{capabilities}' geometry='{geometry_type}'"
+                )
                 if "Editing" not in capabilities:
                     continue
                 if "Polygon" not in geometry_type:
                     continue
-                layer_name = getattr(layer.properties, "name", None) or layer.url.split("/")[-1]
                 item_label = f"{item.title} ({item.id})"
                 editable_layers.append(
                     {
@@ -2031,24 +2040,27 @@ class GeoRefActions:
 
     def _export_arcgis_features(self, payload):
         controller = self.controller
-        session = self._connect_arcgis()
-        if not session:
-            return False
-        gis = session["gis"]
-        controller.show_progress("ArcGIS Online", "Loading hosted feature layers...")
-        layers = self._get_arcgis_editable_layers(gis)
-        controller.hide_progress()
-        if not layers:
+        prompt_login = False
+        while True:
+            session = self._connect_arcgis(force_prompt=prompt_login)
+            if not session:
+                return "retry_export_dialog"
+            gis = session["gis"]
+            controller.show_progress("ArcGIS Online", "Loading hosted feature layers...")
+            layers = self._get_arcgis_editable_layers(gis)
+            controller.hide_progress()
+            if layers:
+                break
             messagebox.showerror(
                 "ArcGIS Online",
                 "No editable hosted polygon layers were found in your ArcGIS Online content.",
             )
-            return False
+            prompt_login = True
 
         portal_label = f"{session.get('portal_url', 'ArcGIS Online')} ({session.get('username', '')})"
         selection = ArcGISLayerSelectionDialog.prompt(controller, portal_label, layers)
         if not selection:
-            return False
+            return "retry_export_dialog"
 
         target_layer = selection["layer"]
         target_epsg = self._get_arcgis_layer_epsg(target_layer)
@@ -2075,7 +2087,7 @@ class GeoRefActions:
 
         if not features:
             messagebox.showerror("ArcGIS Online", "No features were prepared for upload.")
-            return False
+            return "retry_export_dialog"
 
         controller.show_progress("ArcGIS Online", "Uploading features...")
         try:
@@ -2083,18 +2095,18 @@ class GeoRefActions:
         except Exception as exc:
             controller.hide_progress()
             messagebox.showerror("ArcGIS Online", f"Upload failed: {exc}")
-            return False
+            return "retry_export_dialog"
 
         controller.hide_progress()
         add_results = edit_result.get("addResults") if isinstance(edit_result, dict) else None
         if add_results and all(result.get("success") for result in add_results):
             messagebox.showinfo("ArcGIS Online", "Features uploaded successfully.")
-            return True
+            return "success"
         if isinstance(edit_result, dict) and edit_result.get("error"):
             messagebox.showerror("ArcGIS Online", f"Upload failed: {edit_result['error']}")
-            return False
+            return "retry_export_dialog"
         messagebox.showerror("ArcGIS Online", "Upload failed. Check ArcGIS Online for details.")
-        return False
+        return "retry_export_dialog"
 
     def export_vector_features(self):
         controller = self.controller
@@ -2163,7 +2175,9 @@ class GeoRefActions:
 
         output_format = dialog_result["format"]
         if output_format == "ArcGIS Online Hosted Feature Layer":
-            self._export_arcgis_features(payload)
+            arcgis_result = self._export_arcgis_features(payload)
+            if arcgis_result == "retry_export_dialog":
+                self.export_vector_features()
             return
         filetypes = {
             "GeoJSON": [("GeoJSON", "*.geojson"), ("JSON", "*.json"), ("All Files", "*.*")],
