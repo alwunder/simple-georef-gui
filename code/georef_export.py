@@ -264,9 +264,13 @@ def _get_gdal_modules():
     if ogr_spec is None:
         return None, None
     try:
-        from osgeo import ogr, osr
+        from osgeo import gdal, ogr, osr
     except Exception:
         return None, None
+    try:
+        gdal.UseExceptions()
+    except Exception:
+        pass
     return ogr, osr
 
 
