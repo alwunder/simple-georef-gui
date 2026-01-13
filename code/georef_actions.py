@@ -1799,10 +1799,12 @@ class GeoRefActions:
             if not output_path:
                 return
         elif output_format == "OGC GeoPackage":
-            output_path = filedialog.askopenfilename(
-                title="Select GeoPackage",
+            output_path = filedialog.asksaveasfilename(
+                title="Export GeoPackage",
                 defaultextension=default_extensions.get(output_format, ""),
                 filetypes=filetypes.get(output_format, [("All Files", "*.*")]),
+                initialfile=os.path.splitext(image_name)[0],
+                confirmoverwrite=False,
             )
             if not output_path:
                 return
@@ -1848,23 +1850,44 @@ class GeoRefActions:
             output_path = f"{output_path}|{layer_name_override}"
 
         if output_format == "OGC GeoPackage":
-            if not os.path.exists(output_path):
-                messagebox.showerror("Export Vector Features", "Select an existing GeoPackage.")
-                return
-            gpkg_layers = list_gpkg_layers(output_path)
-            selection = LayerSelectionDialog.prompt(
-                controller,
-                os.path.basename(output_path),
-                flat_layers=gpkg_layers,
-            )
-            if not selection:
-                return
-            if selection["mode"] == "append":
-                layer_name_override = selection["layer_path"]
-                append_mode = True
-            else:
-                layer_name_override = selection["layer_name"]
-            output_path = f"{output_path}|{layer_name_override}"
+            if os.path.exists(output_path):
+                append_choice = messagebox.askyesnocancel(
+                    "GeoPackage Exists",
+                    (
+                        "The GeoPackage already exists.\n\n"
+                        "Yes: Append features\n"
+                        "No: Overwrite existing GeoPackage"
+                    ),
+                )
+                if append_choice is None:
+                    return
+                if append_choice:
+                    gpkg_layers = list_gpkg_layers(output_path)
+                    selection = LayerSelectionDialog.prompt(
+                        controller,
+                        os.path.basename(output_path),
+                        flat_layers=gpkg_layers,
+                    )
+                    if not selection:
+                        return
+                    if selection["mode"] == "append":
+                        layer_name_override = selection["layer_path"]
+                        append_mode = True
+                    else:
+                        layer_name_override = selection["layer_name"]
+                    output_path = f"{output_path}|{layer_name_override}"
+                else:
+                    try:
+                        os.remove(output_path)
+                    except Exception:
+                        messagebox.showerror(
+                            "Export Vector Features",
+                            "Unable to remove the existing GeoPackage. Check file permissions and try again.",
+                        )
+                        return
+            if not append_mode:
+                layer_name_override = os.path.splitext(os.path.basename(output_path))[0]
+                output_path = f"{output_path}|{layer_name_override}"
 
         if output_format == "Shapefile" and os.path.exists(output_path):
             append_choice = messagebox.askyesnocancel(
