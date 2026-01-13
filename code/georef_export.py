@@ -129,14 +129,27 @@ def export_features_with_gdal(
         if layer is None:
             return {"success": False, "message": f"Layer '{layer_name}' not found in {dataset_path}."}
     else:
-        if os.path.exists(dataset_path):
-            try:
-                driver.DeleteDataSource(dataset_path)
-            except Exception:
-                pass
-        dataset = driver.CreateDataSource(dataset_path)
+        dataset_exists = os.path.exists(dataset_path)
+        multi_layer_format = output_format in {"OGC GeoPackage", "File Geodatabase feature class"}
+        if dataset_exists and multi_layer_format:
+            dataset = ogr.Open(dataset_path, 1)
+        else:
+            if dataset_exists:
+                try:
+                    driver.DeleteDataSource(dataset_path)
+                except Exception:
+                    pass
+            dataset = driver.CreateDataSource(dataset_path)
         if dataset is None:
             return {"success": False, "message": f"Unable to create dataset: {dataset_path}."}
+
+        if multi_layer_format:
+            existing_layer = dataset.GetLayerByName(layer_name)
+            if existing_layer is not None:
+                try:
+                    dataset.DeleteLayer(existing_layer.GetName())
+                except Exception:
+                    return {"success": False, "message": f"Layer '{layer_name}' already exists in {dataset_path}."}
 
         spatial_reference = _build_spatial_reference(osr, payload.get("spatial_reference", {}))
         layer = dataset.CreateLayer(layer_name, spatial_reference, ogr.wkbPolygon)
