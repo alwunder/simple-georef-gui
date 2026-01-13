@@ -1953,7 +1953,9 @@ class GeoRefActions:
     def _get_arcgis_editable_layers(self, gis):
         editable_layers = []
         user = gis.users.me
-        query_string = f"owner:{user.username} type:\"Feature Layer Collection\""
+        query_string = (
+            f"owner:{user.username} type:(\"Feature Layer Collection\" OR \"Feature Layer\")"
+        )
         try:
             items = gis.content.search(query=query_string, max_items=-1)
         except Exception:
