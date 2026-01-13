@@ -1590,10 +1590,15 @@ class GeoRefActions:
         if not controller.zoom_widget:
             messagebox.showerror("Export Vector Features", "Open an image before exporting vector features.")
             return
-        if len(controller.ref_points) < 3:
+        has_standard_gcps = len(controller.ref_points) >= 3
+        synthetic_ctr = getattr(controller, "synthetic_control_points", None)
+        has_synthetic = synthetic_ctr is not None and all(
+            synthetic_ctr.get(key) for key in ("P1_img", "P2_img", "P3_img", "P1_map", "P2_map", "P3_map")
+        )
+        if not has_standard_gcps and not has_synthetic:
             messagebox.showerror(
                 "Export Vector Features",
-                "Define at least three ground control points before exporting vector features.",
+                "Define at least three ground control points or compute a synthetic solution before exporting.",
             )
             return
         if controller.affine_matrix is None or controller.translation_vector is None:
