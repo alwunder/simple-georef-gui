@@ -131,6 +131,12 @@ def export_features_with_gdal(
     else:
         dataset_exists = os.path.exists(dataset_path)
         multi_layer_format = output_format in {"OGC GeoPackage", "File Geodatabase feature class"}
+        if output_format == "GeoJSON" and dataset_exists:
+            try:
+                os.remove(dataset_path)
+                dataset_exists = False
+            except Exception:
+                pass
         if dataset_exists and multi_layer_format:
             dataset = ogr.Open(dataset_path, 1)
         else:
