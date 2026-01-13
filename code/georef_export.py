@@ -300,7 +300,10 @@ def list_gdb_layer_tree(gdb_path: str) -> Dict[str, Any]:
     gdal_module = _get_gdal_module()
     if gdal_module is None:
         return {"name": os.path.basename(gdb_path), "groups": [], "layers": []}
-    dataset = gdal_module.OpenEx(gdb_path, gdal_module.OF_VECTOR)
+    try:
+        dataset = gdal_module.OpenEx(gdb_path, gdal_module.OF_VECTOR)
+    except RuntimeError:
+        return {"name": os.path.basename(gdb_path), "groups": [], "layers": [], "error": "permission_denied"}
     if dataset is None or not hasattr(dataset, "GetRootGroup"):
         return {"name": os.path.basename(gdb_path), "groups": [], "layers": []}
     root = dataset.GetRootGroup()

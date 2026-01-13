@@ -1826,6 +1826,12 @@ class GeoRefActions:
                 messagebox.showerror("Export Vector Features", "Select a valid File Geodatabase folder.")
                 return
             gdb_tree = list_gdb_layer_tree(output_path)
+            if gdb_tree.get("error") == "permission_denied":
+                messagebox.showerror(
+                    "Export Vector Features",
+                    "Unable to open the File Geodatabase. Check file permissions and try again.",
+                )
+                return
             selection = LayerSelectionDialog.prompt(
                 controller,
                 os.path.basename(output_path),
