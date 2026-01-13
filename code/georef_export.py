@@ -17,6 +17,7 @@ EXPORT_FORMATS = (
     "Shapefile",
     "OGC GeoPackage",
     "File Geodatabase feature class",
+    "ArcGIS Online Hosted Feature Layer",
 )
 
 

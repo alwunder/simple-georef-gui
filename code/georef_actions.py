@@ -400,6 +400,182 @@ class LayerSelectionDialog(tk.Toplevel):
         return dialog.result
 
 
+class ArcGISLoginDialog(tk.Toplevel):
+    """Dialog to collect ArcGIS Online portal credentials."""
+
+    def __init__(self, parent, portal_url="", username=""):
+        super().__init__(parent)
+        self.title("ArcGIS Online Sign In")
+        self.transient(parent)
+        self.resizable(False, False)
+        self.protocol("WM_DELETE_WINDOW", self._on_cancel)
+        self.result = None
+
+        self.portal_var = tk.StringVar(value=portal_url)
+        self.username_var = tk.StringVar(value=username)
+        self.password_var = tk.StringVar()
+
+        main = ttk.Frame(self, padding=8)
+        main.grid(row=0, column=0, sticky="nsew")
+        main.columnconfigure(1, weight=1)
+
+        ttk.Label(main, text="Portal URL:").grid(row=0, column=0, sticky="e", padx=(0, 6), pady=4)
+        portal_entry = ttk.Entry(main, textvariable=self.portal_var, width=42)
+        portal_entry.grid(row=0, column=1, sticky="ew", pady=4)
+
+        ttk.Label(main, text="Username:").grid(row=1, column=0, sticky="e", padx=(0, 6), pady=4)
+        username_entry = ttk.Entry(main, textvariable=self.username_var, width=32)
+        username_entry.grid(row=1, column=1, sticky="w", pady=4)
+
+        ttk.Label(main, text="Password:").grid(row=2, column=0, sticky="e", padx=(0, 6), pady=4)
+        password_entry = ttk.Entry(main, textvariable=self.password_var, width=32, show="*")
+        password_entry.grid(row=2, column=1, sticky="w", pady=4)
+
+        button_frame = ttk.Frame(main)
+        button_frame.grid(row=3, column=0, columnspan=2, sticky="e", pady=(12, 0))
+        ttk.Button(button_frame, text="OK", command=self._on_ok).grid(row=0, column=0, padx=(0, 6))
+        ttk.Button(button_frame, text="Cancel", command=self._on_cancel).grid(row=0, column=1)
+
+        self.bind("<Return>", lambda _event: self._on_ok())
+        self.bind("<Escape>", lambda _event: self._on_cancel())
+
+        self.after(10, self._center_over_parent)
+        self.grab_set()
+        portal_entry.focus_set()
+
+    def _center_over_parent(self):
+        parent = self.master
+        if not parent:
+            return
+        self.update_idletasks()
+        parent_x = parent.winfo_rootx()
+        parent_y = parent.winfo_rooty()
+        parent_w = parent.winfo_width()
+        parent_h = parent.winfo_height()
+        width = self.winfo_reqwidth()
+        height = self.winfo_reqheight()
+        x = parent_x + max(0, (parent_w - width) // 2)
+        y = parent_y + max(0, (parent_h - height) // 2)
+        self.geometry(f"{width}x{height}+{x}+{y}")
+
+    def _on_ok(self):
+        portal_url = self.portal_var.get().strip()
+        username = self.username_var.get().strip()
+        password = self.password_var.get()
+        if not portal_url or not username or not password:
+            messagebox.showerror("Sign In", "Portal URL, username, and password are required.")
+            return
+        self.result = {"portal_url": portal_url, "username": username, "password": password}
+        self.destroy()
+
+    def _on_cancel(self):
+        self.result = None
+        self.destroy()
+
+    @classmethod
+    def prompt(cls, parent, portal_url="", username=""):
+        dialog = cls(parent, portal_url=portal_url, username=username)
+        parent.wait_window(dialog)
+        return dialog.result
+
+
+class ArcGISLayerSelectionDialog(tk.Toplevel):
+    """Dialog to select a hosted feature layer for upload."""
+
+    def __init__(self, parent, portal_label, layers):
+        super().__init__(parent)
+        self.title("Select Hosted Feature Layer")
+        self.transient(parent)
+        self.resizable(False, False)
+        self.protocol("WM_DELETE_WINDOW", self._on_cancel)
+        self.result = None
+
+        self.layer_lookup = {}
+
+        main = ttk.Frame(self, padding=8)
+        main.grid(row=0, column=0, sticky="nsew")
+        main.columnconfigure(0, weight=1)
+
+        ttk.Label(main, text="Select an editable polygon layer to receive the AOI features.").grid(
+            row=0, column=0, sticky="w", pady=(0, 6)
+        )
+
+        self.tree = ttk.Treeview(main, show="tree", selectmode="browse", height=12)
+        self.tree.grid(row=1, column=0, sticky="nsew")
+
+        root_id = self.tree.insert("", "end", text=portal_label, values=("root", ""))
+        item_nodes = {}
+        for layer_info in layers:
+            item_title = layer_info["item_label"]
+            if item_title not in item_nodes:
+                item_nodes[item_title] = self.tree.insert(
+                    root_id,
+                    "end",
+                    text=item_title,
+                    values=("service", item_title),
+                )
+            layer_text = f"{layer_info['layer_name']} ({layer_info['geometry_type']})"
+            layer_id = self.tree.insert(
+                item_nodes[item_title],
+                "end",
+                text=layer_text,
+                values=("layer", layer_info["layer_name"]),
+            )
+            self.layer_lookup[layer_id] = layer_info
+
+        self.tree.item(root_id, open=True)
+        for node_id in item_nodes.values():
+            self.tree.item(node_id, open=True)
+
+        button_frame = ttk.Frame(main)
+        button_frame.grid(row=2, column=0, sticky="e", pady=(12, 0))
+        ttk.Button(button_frame, text="OK", command=self._on_ok).grid(row=0, column=0, padx=(0, 6))
+        ttk.Button(button_frame, text="Cancel", command=self._on_cancel).grid(row=0, column=1)
+
+        self.bind("<Return>", lambda _event: self._on_ok())
+        self.bind("<Escape>", lambda _event: self._on_cancel())
+
+        self.after(10, self._center_over_parent)
+        self.grab_set()
+
+    def _center_over_parent(self):
+        parent = self.master
+        if not parent:
+            return
+        self.update_idletasks()
+        parent_x = parent.winfo_rootx()
+        parent_y = parent.winfo_rooty()
+        parent_w = parent.winfo_width()
+        parent_h = parent.winfo_height()
+        width = self.winfo_reqwidth()
+        height = self.winfo_reqheight()
+        x = parent_x + max(0, (parent_w - width) // 2)
+        y = parent_y + max(0, (parent_h - height) // 2)
+        self.geometry(f"{width}x{height}+{x}+{y}")
+
+    def _on_ok(self):
+        selected = self.tree.selection()
+        if not selected:
+            messagebox.showerror("Selection Required", "Select a hosted feature layer before continuing.")
+            return
+        item_id = selected[0]
+        if item_id not in self.layer_lookup:
+            messagebox.showerror("Selection Required", "Select a hosted feature layer (not a folder) to continue.")
+            return
+        self.result = self.layer_lookup[item_id]
+        self.destroy()
+
+    def _on_cancel(self):
+        self.result = None
+        self.destroy()
+
+    @classmethod
+    def prompt(cls, parent, portal_label, layers):
+        dialog = cls(parent, portal_label, layers)
+        parent.wait_window(dialog)
+        return dialog.result
+
+
 class ReferencePointDialog(simpledialog.Dialog):
     """Dialog to capture map coordinates and input CRS for a reference point."""
 
@@ -1710,6 +1886,215 @@ class GeoRefActions:
                     return False
         return True
 
+    def _get_arcgis_module(self):
+        if importlib.util.find_spec("arcgis") is None:
+            return None
+        return importlib.import_module("arcgis")
+
+    def _connect_arcgis(self):
+        controller = self.controller
+        arcgis_module = self._get_arcgis_module()
+        if arcgis_module is None:
+            messagebox.showerror(
+                "ArcGIS Online",
+                "ArcGIS API for Python is not available. Install the 'arcgis' package to use this feature.",
+            )
+            return None
+
+        existing_session = getattr(controller, "arcgis_session", None)
+        if existing_session and existing_session.get("gis") is not None:
+            try:
+                _ = existing_session["gis"].users.me
+                return existing_session
+            except Exception:
+                controller.arcgis_session = None
+
+        portal_url = ""
+        username = ""
+        if existing_session:
+            portal_url = existing_session.get("portal_url", "")
+            username = existing_session.get("username", "")
+        portal_url = portal_url or "https://www.arcgis.com"
+
+        login_result = ArcGISLoginDialog.prompt(controller, portal_url=portal_url, username=username)
+        if not login_result:
+            return None
+
+        from arcgis.gis import GIS
+
+        controller.show_progress("ArcGIS Online", "Signing in...")
+        gis = None
+        try:
+            gis = GIS(
+                login_result["portal_url"],
+                login_result["username"],
+                login_result["password"],
+            )
+            _ = gis.users.me
+        except Exception as exc:
+            controller.hide_progress()
+            messagebox.showerror("ArcGIS Online", f"Unable to sign in: {exc}")
+            return None
+        finally:
+            if login_result.get("password"):
+                login_result["password"] = ""
+
+        controller.hide_progress()
+        controller.arcgis_session = {
+            "gis": gis,
+            "portal_url": login_result["portal_url"],
+            "username": login_result["username"],
+        }
+        return controller.arcgis_session
+
+    def _get_arcgis_editable_layers(self, gis):
+        editable_layers = []
+        user = gis.users.me
+        query_string = f"owner:{user.username} type:\"Feature Layer Collection\""
+        try:
+            items = gis.content.search(query=query_string, max_items=-1)
+        except Exception:
+            items = []
+        for item in items:
+            try:
+                layers = list(item.layers or [])
+            except Exception:
+                layers = []
+            for layer in layers:
+                try:
+                    capabilities = getattr(layer.properties, "capabilities", "") or ""
+                    geometry_type = getattr(layer.properties, "geometryType", "") or ""
+                except Exception:
+                    capabilities = ""
+                    geometry_type = ""
+                if "Editing" not in capabilities:
+                    continue
+                if "Polygon" not in geometry_type:
+                    continue
+                layer_name = getattr(layer.properties, "name", None) or layer.url.split("/")[-1]
+                item_label = f"{item.title} ({item.id})"
+                editable_layers.append(
+                    {
+                        "item_label": item_label,
+                        "item_title": item.title,
+                        "item_id": item.id,
+                        "layer_name": layer_name,
+                        "layer": layer,
+                        "geometry_type": geometry_type.replace("esriGeometry", ""),
+                    }
+                )
+        return editable_layers
+
+    def _get_arcgis_layer_epsg(self, layer):
+        spatial_ref = None
+        try:
+            spatial_ref = getattr(layer.properties, "spatialReference", None)
+        except Exception:
+            spatial_ref = None
+        if not spatial_ref:
+            try:
+                spatial_ref = layer.properties.extent.spatialReference
+            except Exception:
+                spatial_ref = None
+        if spatial_ref:
+            wkid = spatial_ref.get("wkid") or spatial_ref.get("latestWkid")
+            if wkid:
+                return str(wkid)
+        return None
+
+    def _resolve_arcgis_attribute_field(self, layer, image_name):
+        try:
+            fields = list(layer.properties.fields or [])
+        except Exception:
+            fields = []
+        field_names = [field.get("name") for field in fields if field.get("name")]
+        if "image_name" in field_names:
+            return {"field_name": "image_name", "attributes": {"image_name": image_name}}
+
+        text_fields = [
+            field.get("name")
+            for field in fields
+            if field.get("type") == "esriFieldTypeString" and field.get("name")
+        ]
+        if not text_fields:
+            return {"field_name": None, "attributes": {}}
+        field_list = ", ".join(text_fields)
+        chosen_field = simpledialog.askstring(
+            "Attribute Field",
+            f"Existing text fields: {field_list}\nEnter the field to store the image name (optional):",
+        )
+        if chosen_field and chosen_field in text_fields:
+            return {"field_name": chosen_field, "attributes": {chosen_field: image_name}}
+        if chosen_field and chosen_field not in text_fields:
+            messagebox.showerror("Attribute Field", "Selected field does not exist on the layer.")
+        return {"field_name": None, "attributes": {}}
+
+    def _export_arcgis_features(self, payload):
+        controller = self.controller
+        session = self._connect_arcgis()
+        if not session:
+            return False
+        gis = session["gis"]
+        controller.show_progress("ArcGIS Online", "Loading hosted feature layers...")
+        layers = self._get_arcgis_editable_layers(gis)
+        controller.hide_progress()
+        if not layers:
+            messagebox.showerror(
+                "ArcGIS Online",
+                "No editable hosted polygon layers were found in your ArcGIS Online content.",
+            )
+            return False
+
+        portal_label = f"{session.get('portal_url', 'ArcGIS Online')} ({session.get('username', '')})"
+        selection = ArcGISLayerSelectionDialog.prompt(controller, portal_label, layers)
+        if not selection:
+            return False
+
+        target_layer = selection["layer"]
+        target_epsg = self._get_arcgis_layer_epsg(target_layer)
+        if target_epsg and controller.projection_epsg:
+            payload = transform_payload(payload, controller.projection_epsg, target_epsg)
+
+        field_info = self._resolve_arcgis_attribute_field(target_layer, payload.get("image_name"))
+        attributes = field_info["attributes"]
+
+        from arcgis.features import Feature
+
+        features = []
+        spatial_ref = {"wkid": int(target_epsg)} if target_epsg and target_epsg.isdigit() else None
+        for feature_payload in payload.get("features", []):
+            ring = feature_payload.get("geometry", [])
+            if not ring:
+                continue
+            geometry = {"rings": [ring]}
+            if spatial_ref:
+                geometry["spatialReference"] = spatial_ref
+            feature = Feature(geometry=geometry, attributes=attributes if attributes else None)
+            features.append(feature)
+
+        if not features:
+            messagebox.showerror("ArcGIS Online", "No features were prepared for upload.")
+            return False
+
+        controller.show_progress("ArcGIS Online", "Uploading features...")
+        try:
+            edit_result = target_layer.edit_features(adds=features)
+        except Exception as exc:
+            controller.hide_progress()
+            messagebox.showerror("ArcGIS Online", f"Upload failed: {exc}")
+            return False
+
+        controller.hide_progress()
+        add_results = edit_result.get("addResults") if isinstance(edit_result, dict) else None
+        if add_results and all(result.get("success") for result in add_results):
+            messagebox.showinfo("ArcGIS Online", "Features uploaded successfully.")
+            return True
+        if isinstance(edit_result, dict) and edit_result.get("error"):
+            messagebox.showerror("ArcGIS Online", f"Upload failed: {edit_result['error']}")
+            return False
+        messagebox.showerror("ArcGIS Online", "Upload failed. Check ArcGIS Online for details.")
+        return False
+
     def export_vector_features(self):
         controller = self.controller
         if not controller.zoom_widget:
@@ -1776,6 +2161,9 @@ class GeoRefActions:
             return
 
         output_format = dialog_result["format"]
+        if output_format == "ArcGIS Online Hosted Feature Layer":
+            self._export_arcgis_features(payload)
+            return
         filetypes = {
             "GeoJSON": [("GeoJSON", "*.geojson"), ("JSON", "*.json"), ("All Files", "*.*")],
             "KML/KMZ": [("KML", "*.kml"), ("KMZ", "*.kmz"), ("All Files", "*.*")],
