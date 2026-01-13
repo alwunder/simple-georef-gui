@@ -58,6 +58,7 @@ def create_menubar(root, callbacks):
     file_menu = tk.Menu(menubar, tearoff=0)
     file_menu.add_command(label="Open Image...", command=callbacks["open_file"], accelerator="Ctrl+O")
     file_menu.add_command(label="Save Image As...", command=callbacks["save_image_as"], accelerator="Ctrl+Shift+S")
+    file_menu.add_command(label="Export Vector Features...", command=callbacks["export_vector_features"])
     file_menu.add_separator()
     file_menu.add_command(label="Exit", command=callbacks["exit"], accelerator="Alt+F4")
     menubar.add_cascade(label="File", menu=file_menu)
@@ -221,6 +222,12 @@ def create_toolbar(parent, callbacks, button_style="Toolbar.TButton"):
             callbacks["save_georef_info"],
             "code/assets/SaveAs_e792.png",
             "Save georeferencing information",
+        ),
+        (
+            "Export Vector Features",
+            callbacks["export_vector_features"],
+            "code/assets/ExportWith_e7ac.png",
+            "Export vector AOI features from the georeferenced image",
         ),
     ]
 
