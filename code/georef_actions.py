@@ -1585,6 +1585,18 @@ class GeoRefActions:
         prompt_text = f"{prompt_message}\n\nAvailable polygon layers: {layer_list}"
         return simpledialog.askstring(prompt_title, prompt_text, initialvalue=default_name)
 
+    def _remove_shapefile_components(self, shapefile_path):
+        base_path = os.path.splitext(shapefile_path)[0]
+        extensions = [".shp", ".dbf", ".shx", ".prj", ".cpg", ".qpj", ".sbn", ".sbx", ".shp.xml"]
+        for extension in extensions:
+            candidate = f"{base_path}{extension}"
+            if os.path.exists(candidate):
+                try:
+                    os.remove(candidate)
+                except Exception:
+                    return False
+        return True
+
     def export_vector_features(self):
         controller = self.controller
         if not controller.zoom_widget:
@@ -1670,6 +1682,7 @@ class GeoRefActions:
             defaultextension=default_extensions.get(output_format, ""),
             filetypes=filetypes.get(output_format, [("All Files", "*.*")]),
             initialfile=os.path.splitext(image_name)[0],
+            confirmoverwrite=False,
         )
         if not output_path:
             return
@@ -1729,7 +1742,25 @@ class GeoRefActions:
             append_mode = chosen_layer in polygon_layers
 
         if output_format == "Shapefile" and os.path.exists(output_path):
-            append_mode = True
+            append_choice = messagebox.askyesnocancel(
+                "Shapefile Exists",
+                (
+                    "The shapefile already exists.\n\n"
+                    "Yes: Append features\n"
+                    "No: Overwrite existing shapefile"
+                ),
+            )
+            if append_choice is None:
+                return
+            if append_choice:
+                append_mode = True
+            else:
+                if not self._remove_shapefile_components(output_path):
+                    messagebox.showerror(
+                        "Export Vector Features",
+                        "Unable to remove the existing shapefile. Check file permissions and try again.",
+                    )
+                    return
 
         if output_format in {"GeoJSON", "KML/KMZ"} and os.path.exists(output_path):
             overwrite = messagebox.askyesno(
