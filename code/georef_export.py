@@ -79,16 +79,16 @@ def export_features(
     append: bool = False,
     attribute_field: Optional[str] = None,
 ) -> Dict[str, str]:
-    """Export features using GDAL and ArcGIS API for Python when available."""
+    """Export features using GDAL and ArcPy when available."""
     if output_format == "File Geodatabase feature class":
-        arcgis_result = export_features_with_arcgis(
+        arcpy_result = export_features_with_arcpy(
             payload,
             output_path,
             append=append,
             attribute_field=attribute_field,
         )
-        if arcgis_result and arcgis_result.get("success"):
-            return arcgis_result
+        if arcpy_result and arcpy_result.get("success"):
+            return arcpy_result
 
     return export_features_with_gdal(
         payload,
@@ -218,51 +218,58 @@ def export_features_with_gdal(
     return {"success": True, "message": "Vector features exported successfully."}
 
 
-def export_features_with_arcgis(
+def export_features_with_arcpy(
     payload: Dict[str, Any],
     output_path: str,
     append: bool = False,
     attribute_field: Optional[str] = None,
 ) -> Optional[Dict[str, str]]:
-    arcgis_module = _get_arcgis_module()
-    if arcgis_module is None:
+    arcpy_module = _get_arcpy_module()
+    if arcpy_module is None:
         return None
 
+    dataset_path, layer_name = _split_dataset_and_layer(output_path, "File Geodatabase feature class", None)
     try:
-        from arcgis.features import FeatureSet
-    except Exception:
-        return None
+        spatial_ref = None
+        epsg_code = payload.get("spatial_reference", {}).get("epsg")
+        if epsg_code:
+            spatial_ref = arcpy_module.SpatialReference(int(epsg_code))
 
-    spatial_reference = {}
-    epsg_code = payload.get("spatial_reference", {}).get("epsg")
-    if epsg_code:
-        try:
-            spatial_reference = {"wkid": int(epsg_code)}
-        except ValueError:
-            spatial_reference = {}
+        target_path = _build_arcpy_layer_path(dataset_path, layer_name)
+        if append and arcpy_module.Exists(target_path):
+            target_path = target_path
+        else:
+            if arcpy_module.Exists(target_path):
+                arcpy_module.management.Delete(target_path)
+            out_path, out_name = _split_arcpy_output_path(dataset_path, layer_name)
+            target_path = arcpy_module.management.CreateFeatureclass(
+                out_path,
+                out_name,
+                "POLYGON",
+                spatial_reference=spatial_ref,
+            )[0]
 
-    features = []
-    for feature_payload in payload.get("features", []):
-        geometry = feature_payload.get("geometry") or []
-        if len(geometry) < 4:
-            continue
-        rings = [[list(coord) for coord in geometry]]
-        attributes = dict(feature_payload.get("attributes", {}))
-        if attribute_field and "image_name" in attributes:
-            attributes[attribute_field] = attributes.pop("image_name")
-        features.append({"geometry": {"rings": rings, "spatialReference": spatial_reference}, "attributes": attributes})
+        field_names = [field.name for field in arcpy_module.ListFields(target_path)]
+        image_field_name = attribute_field if attribute_field in field_names else "image_name"
+        if image_field_name not in field_names:
+            arcpy_module.management.AddField(target_path, image_field_name, "TEXT", field_length=255)
 
-    if not features:
-        return {"success": False, "message": "No features available to export."}
-
-    try:
-        feature_set = FeatureSet(features=features, geometry_type="esriGeometryPolygon", spatial_reference=spatial_reference)
-        result = feature_set.save(output_path, append=append)
+        fields = ["SHAPE@", image_field_name] if image_field_name else ["SHAPE@"]
+        cursor = arcpy_module.da.InsertCursor(target_path, fields)
+        for feature_payload in payload.get("features", []):
+            geometry = feature_payload.get("geometry") or []
+            if len(geometry) < 4:
+                continue
+            array = arcpy_module.Array([arcpy_module.Point(x, y) for x, y in geometry])
+            polygon = arcpy_module.Polygon(array, spatial_ref)
+            image_name = payload.get("image_name")
+            if image_field_name:
+                cursor.insertRow([polygon, image_name])
+            else:
+                cursor.insertRow([polygon])
+        del cursor
     except Exception as exc:
-        return {"success": False, "message": f"ArcGIS API export failed: {exc}"}
-
-    if isinstance(result, str):
-        return {"success": True, "message": f"Vector features exported to {result}."}
+        return {"success": False, "message": f"ArcPy export failed: {exc}"}
 
     return {"success": True, "message": "Vector features exported successfully."}
 
@@ -301,7 +308,11 @@ def list_gdb_layer_tree(gdb_path: str) -> Dict[str, Any]:
     if gdal_module is None:
         return {"name": os.path.basename(gdb_path), "groups": [], "layers": []}
     try:
-        dataset = gdal_module.OpenEx(gdb_path, gdal_module.OF_VECTOR)
+        dataset = gdal_module.OpenEx(
+            gdb_path,
+            gdal_module.OF_VECTOR,
+            allowed_drivers=["OpenFileGDB", "FileGDB"],
+        )
     except RuntimeError:
         return {"name": os.path.basename(gdb_path), "groups": [], "layers": [], "error": "permission_denied"}
     if dataset is None or not hasattr(dataset, "GetRootGroup"):
@@ -315,7 +326,7 @@ def list_layer_fields(output_path: str, output_format: str, layer_name: str) -> 
     if ogr is None:
         return []
     dataset_path, _ = _split_dataset_and_layer(output_path, output_format, None)
-    dataset = ogr.Open(dataset_path, 0)
+    dataset = _open_vector_dataset(dataset_path, output_format)
     if dataset is None:
         return []
     layer = _get_existing_layer(dataset, layer_name)
@@ -330,7 +341,7 @@ def get_layer_epsg(output_path: str, output_format: str, layer_name: str) -> Opt
     if ogr is None:
         return None
     dataset_path, _ = _split_dataset_and_layer(output_path, output_format, None)
-    dataset = ogr.Open(dataset_path, 0)
+    dataset = _open_vector_dataset(dataset_path, output_format)
     if dataset is None:
         return None
     layer = _get_existing_layer(dataset, layer_name)
@@ -382,10 +393,10 @@ def _get_gdal_module():
     return gdal
 
 
-def _get_arcgis_module():
-    if importlib.util.find_spec("arcgis") is None:
+def _get_arcpy_module():
+    if importlib.util.find_spec("arcpy") is None:
         return None
-    return importlib.import_module("arcgis")
+    return importlib.import_module("arcpy")
 
 
 def _get_pyproj_transformer(source_epsg: str, target_epsg: str):
@@ -409,6 +420,40 @@ def _get_gdal_driver_name(output_format: str) -> Optional[str]:
         "OGC GeoPackage": "GPKG",
         "File Geodatabase feature class": "FileGDB",
     }.get(output_format)
+
+
+def _open_vector_dataset(dataset_path: str, output_format: str):
+    if output_format != "File Geodatabase feature class":
+        ogr, _ = _get_gdal_modules()
+        if ogr is None:
+            return None
+        return ogr.Open(dataset_path, 0)
+    gdal_module = _get_gdal_module()
+    if gdal_module is None:
+        return None
+    return gdal_module.OpenEx(
+        dataset_path,
+        gdal_module.OF_VECTOR,
+        allowed_drivers=["OpenFileGDB", "FileGDB"],
+    )
+
+
+def _build_arcpy_layer_path(dataset_path: str, layer_name: str) -> str:
+    if not layer_name:
+        return dataset_path
+    parts = [dataset_path] + [segment for segment in layer_name.split("/") if segment]
+    return os.path.join(*parts)
+
+
+def _split_arcpy_output_path(dataset_path: str, layer_name: str) -> Tuple[str, str]:
+    parts = [segment for segment in layer_name.split("/") if segment]
+    if len(parts) > 1:
+        out_path = os.path.join(dataset_path, *parts[:-1])
+        out_name = parts[-1]
+    else:
+        out_path = dataset_path
+        out_name = parts[0] if parts else "export_features"
+    return out_path, out_name
 
 
 def _build_group_tree(group, group_name: str) -> Dict[str, Any]:
