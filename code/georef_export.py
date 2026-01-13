@@ -99,6 +99,42 @@ def export_features(
     )
 
 
+def transform_payload(
+    payload: Dict[str, Any],
+    source_epsg: Optional[str],
+    target_epsg: Optional[str],
+) -> Dict[str, Any]:
+    if not source_epsg or not target_epsg or source_epsg == target_epsg:
+        return payload
+    transformer = _get_pyproj_transformer(source_epsg, target_epsg)
+    if transformer is None:
+        return payload
+    transformed = {
+        "image_name": payload.get("image_name"),
+        "spatial_reference": {"epsg": target_epsg},
+        "features": [],
+    }
+    for feature_payload in payload.get("features", []):
+        geometry = feature_payload.get("geometry", [])
+        if not geometry:
+            continue
+        transformed_coords = []
+        for x_coord, y_coord in geometry:
+            try:
+                new_x, new_y = transformer.transform(x_coord, y_coord)
+            except Exception:
+                new_x, new_y = x_coord, y_coord
+            transformed_coords.append((float(new_x), float(new_y)))
+        transformed["features"].append(
+            {
+                "name": feature_payload.get("name"),
+                "geometry": transformed_coords,
+                "attributes": dict(feature_payload.get("attributes", {})),
+            }
+        )
+    return transformed
+
+
 def export_features_with_gdal(
     payload: Dict[str, Any],
     output_path: str,
@@ -250,6 +286,27 @@ def list_polygon_layers(output_path: str, output_format: str) -> List[str]:
     return polygon_layers
 
 
+def list_gpkg_layers(gpkg_path: str) -> List[str]:
+    ogr, _ = _get_gdal_modules()
+    if ogr is None:
+        return []
+    dataset = ogr.Open(gpkg_path, 0)
+    if dataset is None:
+        return []
+    return [dataset.GetLayerByIndex(idx).GetName() for idx in range(dataset.GetLayerCount())]
+
+
+def list_gdb_layer_tree(gdb_path: str) -> Dict[str, Any]:
+    gdal_module = _get_gdal_module()
+    if gdal_module is None:
+        return {"name": os.path.basename(gdb_path), "groups": [], "layers": []}
+    dataset = gdal_module.OpenEx(gdb_path, gdal_module.OF_VECTOR)
+    if dataset is None or not hasattr(dataset, "GetRootGroup"):
+        return {"name": os.path.basename(gdb_path), "groups": [], "layers": []}
+    root = dataset.GetRootGroup()
+    return _build_group_tree(root, os.path.basename(gdb_path))
+
+
 def list_layer_fields(output_path: str, output_format: str, layer_name: str) -> List[str]:
     ogr, _ = _get_gdal_modules()
     if ogr is None:
@@ -263,6 +320,33 @@ def list_layer_fields(output_path: str, output_format: str, layer_name: str) -> 
         return []
     layer_defn = layer.GetLayerDefn()
     return [layer_defn.GetFieldDefn(idx).GetName() for idx in range(layer_defn.GetFieldCount())]
+
+
+def get_layer_epsg(output_path: str, output_format: str, layer_name: str) -> Optional[str]:
+    ogr, _ = _get_gdal_modules()
+    if ogr is None:
+        return None
+    dataset_path, _ = _split_dataset_and_layer(output_path, output_format, None)
+    dataset = ogr.Open(dataset_path, 0)
+    if dataset is None:
+        return None
+    layer = _get_existing_layer(dataset, layer_name)
+    if layer is None:
+        return None
+    spatial_ref = layer.GetSpatialRef()
+    if spatial_ref is None:
+        return None
+    epsg_code = spatial_ref.GetAuthorityCode(None)
+    if epsg_code:
+        return str(epsg_code)
+    try:
+        spatial_ref.AutoIdentifyEPSG()
+    except Exception:
+        return None
+    epsg_code = spatial_ref.GetAuthorityCode(None)
+    if epsg_code:
+        return str(epsg_code)
+    return None
 
 
 def _get_gdal_modules():
@@ -280,10 +364,38 @@ def _get_gdal_modules():
     return ogr, osr
 
 
+def _get_gdal_module():
+    ogr_spec = importlib.util.find_spec("osgeo")
+    if ogr_spec is None:
+        return None
+    try:
+        from osgeo import gdal
+    except Exception:
+        return None
+    try:
+        gdal.UseExceptions()
+    except Exception:
+        pass
+    return gdal
+
+
 def _get_arcgis_module():
     if importlib.util.find_spec("arcgis") is None:
         return None
     return importlib.import_module("arcgis")
+
+
+def _get_pyproj_transformer(source_epsg: str, target_epsg: str):
+    try:
+        from pyproj import CRS, Transformer
+    except Exception:
+        return None
+    try:
+        source_crs = CRS.from_user_input(f"EPSG:{source_epsg}")
+        target_crs = CRS.from_user_input(f"EPSG:{target_epsg}")
+        return Transformer.from_crs(source_crs, target_crs, always_xy=True)
+    except Exception:
+        return None
 
 
 def _get_gdal_driver_name(output_format: str) -> Optional[str]:
@@ -294,6 +406,27 @@ def _get_gdal_driver_name(output_format: str) -> Optional[str]:
         "OGC GeoPackage": "GPKG",
         "File Geodatabase feature class": "FileGDB",
     }.get(output_format)
+
+
+def _build_group_tree(group, group_name: str) -> Dict[str, Any]:
+    tree = {"name": group_name, "groups": [], "layers": []}
+    try:
+        layer_names = group.GetVectorLayerNames()
+    except Exception:
+        layer_names = []
+    tree["layers"] = list(layer_names or [])
+    try:
+        group_names = group.GetGroupNames()
+    except Exception:
+        group_names = []
+    for name in group_names or []:
+        try:
+            subgroup = group.OpenGroup(name)
+        except Exception:
+            subgroup = None
+        if subgroup:
+            tree["groups"].append(_build_group_tree(subgroup, name))
+    return tree
 
 
 def _split_dataset_and_layer(

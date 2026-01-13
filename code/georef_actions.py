@@ -17,8 +17,12 @@ from .georef_export import (
     build_feature_export_payload,
     calculate_image_extent_coords,
     export_features,
+    get_layer_epsg,
+    list_gdb_layer_tree,
     list_layer_fields,
+    list_gpkg_layers,
     list_polygon_layers,
+    transform_payload,
 )
 
 _fitz_spec = importlib.util.find_spec("fitz")
@@ -283,6 +287,115 @@ class ExportVectorFeaturesDialog(tk.Toplevel):
     @classmethod
     def prompt(cls, parent, has_custom_aoi=False):
         dialog = cls(parent, has_custom_aoi=has_custom_aoi)
+        parent.wait_window(dialog)
+        return dialog.result
+
+
+class LayerSelectionDialog(tk.Toplevel):
+    """Dialog to select or create a layer within a dataset."""
+
+    def __init__(self, parent, dataset_label, tree_data=None, flat_layers=None):
+        super().__init__(parent)
+        self.title("Select Target Layer")
+        self.transient(parent)
+        self.resizable(False, False)
+        self.protocol("WM_DELETE_WINDOW", self._on_cancel)
+        self.result = None
+
+        self.dataset_label = dataset_label
+        self.tree_data = tree_data
+        self.flat_layers = flat_layers or []
+        self.new_layer_var = tk.StringVar()
+
+        main = ttk.Frame(self, padding=8)
+        main.grid(row=0, column=0, sticky="nsew")
+        main.columnconfigure(0, weight=1)
+
+        ttk.Label(main, text="Select an existing layer to append, or select a group/root and provide a new name.").grid(
+            row=0, column=0, sticky="w", pady=(0, 6)
+        )
+
+        self.tree = ttk.Treeview(main, show="tree", selectmode="browse", height=10)
+        self.tree.grid(row=1, column=0, sticky="nsew")
+
+        if self.tree_data:
+            root_id = self.tree.insert("", "end", text=self.dataset_label, values=("group", ""))
+            self._build_tree_nodes(root_id, self.tree_data, "")
+            self.tree.item(root_id, open=True)
+        else:
+            root_id = self.tree.insert("", "end", text=self.dataset_label, values=("group", ""))
+            for layer_name in self.flat_layers:
+                self.tree.insert(root_id, "end", text=layer_name, values=("layer", layer_name))
+            self.tree.item(root_id, open=True)
+
+        entry_frame = ttk.Frame(main)
+        entry_frame.grid(row=2, column=0, sticky="ew", pady=(8, 0))
+        ttk.Label(entry_frame, text="New layer name (optional):").grid(row=0, column=0, sticky="w")
+        ttk.Entry(entry_frame, textvariable=self.new_layer_var, width=32).grid(row=1, column=0, sticky="w")
+
+        button_frame = ttk.Frame(main)
+        button_frame.grid(row=3, column=0, sticky="e", pady=(12, 0))
+        ttk.Button(button_frame, text="OK", command=self._on_ok).grid(row=0, column=0, padx=(0, 6))
+        ttk.Button(button_frame, text="Cancel", command=self._on_cancel).grid(row=0, column=1)
+
+        self.bind("<Return>", lambda _event: self._on_ok())
+        self.bind("<Escape>", lambda _event: self._on_cancel())
+
+        self.after(10, self._center_over_parent)
+        self.grab_set()
+
+    def _build_tree_nodes(self, parent_id, node, path_prefix):
+        current_path = path_prefix
+        for layer_name in node.get("layers", []):
+            full_path = f"{current_path}/{layer_name}" if current_path else layer_name
+            self.tree.insert(parent_id, "end", text=layer_name, values=("layer", full_path))
+        for group in node.get("groups", []):
+            group_path = f"{current_path}/{group['name']}" if current_path else group["name"]
+            group_id = self.tree.insert(parent_id, "end", text=group["name"], values=("group", group_path))
+            self._build_tree_nodes(group_id, group, group_path)
+
+    def _center_over_parent(self):
+        parent = self.master
+        if not parent:
+            return
+        self.update_idletasks()
+        parent_x = parent.winfo_rootx()
+        parent_y = parent.winfo_rooty()
+        parent_w = parent.winfo_width()
+        parent_h = parent.winfo_height()
+        width = self.winfo_reqwidth()
+        height = self.winfo_reqheight()
+        x = parent_x + max(0, (parent_w - width) // 2)
+        y = parent_y + max(0, (parent_h - height) // 2)
+        self.geometry(f"{width}x{height}+{x}+{y}")
+
+    def _on_ok(self):
+        selected = self.tree.selection()
+        if not selected:
+            messagebox.showerror("Selection Required", "Select a layer or group before continuing.")
+            return
+        item_id = selected[0]
+        item_type, item_path = self.tree.item(item_id, "values")
+        new_name = self.new_layer_var.get().strip()
+        if new_name:
+            if item_type == "layer":
+                parent_id = self.tree.parent(item_id)
+                item_type, item_path = self.tree.item(parent_id, "values")
+            self.result = {"mode": "create", "group_path": item_path or "", "layer_name": new_name}
+        else:
+            if item_type != "layer":
+                messagebox.showerror("Selection Required", "Select an existing layer to append.")
+                return
+            self.result = {"mode": "append", "layer_path": item_path}
+        self.destroy()
+
+    def _on_cancel(self):
+        self.result = None
+        self.destroy()
+
+    @classmethod
+    def prompt(cls, parent, dataset_label, tree_data=None, flat_layers=None):
+        dialog = cls(parent, dataset_label, tree_data=tree_data, flat_layers=flat_layers)
         parent.wait_window(dialog)
         return dialog.result
 
@@ -1677,69 +1790,75 @@ class GeoRefActions:
             "OGC GeoPackage": ".gpkg",
             "File Geodatabase feature class": ".gdb",
         }
-        output_path = filedialog.asksaveasfilename(
-            title="Export Vector Features",
-            defaultextension=default_extensions.get(output_format, ""),
-            filetypes=filetypes.get(output_format, [("All Files", "*.*")]),
-            initialfile=os.path.splitext(image_name)[0],
-            confirmoverwrite=False,
-        )
-        if not output_path:
-            return
+        output_path = None
+        if output_format == "File Geodatabase feature class":
+            output_path = filedialog.askdirectory(
+                title="Select File Geodatabase",
+                mustexist=True,
+            )
+            if not output_path:
+                return
+        elif output_format == "OGC GeoPackage":
+            output_path = filedialog.askopenfilename(
+                title="Select GeoPackage",
+                defaultextension=default_extensions.get(output_format, ""),
+                filetypes=filetypes.get(output_format, [("All Files", "*.*")]),
+            )
+            if not output_path:
+                return
+        else:
+            output_path = filedialog.asksaveasfilename(
+                title="Export Vector Features",
+                defaultextension=default_extensions.get(output_format, ""),
+                filetypes=filetypes.get(output_format, [("All Files", "*.*")]),
+                initialfile=os.path.splitext(image_name)[0],
+                confirmoverwrite=False,
+            )
+            if not output_path:
+                return
 
         append_mode = False
         attribute_field = None
         layer_name_override = None
 
         if output_format == "File Geodatabase feature class":
-            if output_path.lower().endswith(".gdb") or os.path.isdir(output_path):
-                default_fc = os.path.splitext(image_name)[0]
-                feature_class_name = simpledialog.askstring(
-                    "Feature Class Name",
-                    "Enter feature class name:",
-                    initialvalue=default_fc,
-                )
-                if not feature_class_name:
-                    return
-                output_path = os.path.join(output_path, feature_class_name)
-            normalized_path = output_path.replace("\\", "/")
-            gdb_index = normalized_path.lower().find(".gdb")
-            if gdb_index == -1:
-                messagebox.showerror("Export Vector Features", "Invalid File Geodatabase path.")
+            if not output_path.lower().endswith(".gdb"):
+                messagebox.showerror("Export Vector Features", "Select a valid File Geodatabase folder.")
                 return
-            dataset_path = normalized_path[: gdb_index + 4]
-            layer_name_override = normalized_path[gdb_index + 5 :].lstrip("/").strip()
-            if os.path.isdir(dataset_path):
-                polygon_layers = list_polygon_layers(dataset_path, output_format)
-                if layer_name_override in polygon_layers:
-                    append_mode = True
-                elif polygon_layers:
-                    chosen_layer = self._prompt_layer_choice(
-                        polygon_layers,
-                        layer_name_override or polygon_layers[0],
-                        "Select Feature Class",
-                        "Enter a polygon feature class name to append or create:",
-                    )
-                    if not chosen_layer:
-                        return
-                    layer_name_override = chosen_layer
-                    output_path = f"{dataset_path}|{layer_name_override}"
-                    append_mode = chosen_layer in polygon_layers
-            if layer_name_override:
-                output_path = f"{dataset_path}|{layer_name_override}"
-
-        if output_format == "OGC GeoPackage" and os.path.exists(output_path):
-            polygon_layers = list_polygon_layers(output_path, output_format)
-            chosen_layer = self._prompt_layer_choice(
-                polygon_layers,
-                os.path.splitext(os.path.basename(output_path))[0],
-                "Select GeoPackage Layer",
-                "Enter a polygon layer name to append or create:",
+            gdb_tree = list_gdb_layer_tree(output_path)
+            selection = LayerSelectionDialog.prompt(
+                controller,
+                os.path.basename(output_path),
+                tree_data=gdb_tree,
             )
-            if not chosen_layer:
+            if not selection:
                 return
-            output_path = f"{output_path}|{chosen_layer}"
-            append_mode = chosen_layer in polygon_layers
+            if selection["mode"] == "append":
+                layer_name_override = selection["layer_path"]
+                append_mode = True
+            else:
+                group_path = selection.get("group_path", "")
+                layer_name_override = f"{group_path}/{selection['layer_name']}" if group_path else selection["layer_name"]
+            output_path = f"{output_path}|{layer_name_override}"
+
+        if output_format == "OGC GeoPackage":
+            if not os.path.exists(output_path):
+                messagebox.showerror("Export Vector Features", "Select an existing GeoPackage.")
+                return
+            gpkg_layers = list_gpkg_layers(output_path)
+            selection = LayerSelectionDialog.prompt(
+                controller,
+                os.path.basename(output_path),
+                flat_layers=gpkg_layers,
+            )
+            if not selection:
+                return
+            if selection["mode"] == "append":
+                layer_name_override = selection["layer_path"]
+                append_mode = True
+            else:
+                layer_name_override = selection["layer_name"]
+            output_path = f"{output_path}|{layer_name_override}"
 
         if output_format == "Shapefile" and os.path.exists(output_path):
             append_choice = messagebox.askyesnocancel(
@@ -1770,8 +1889,8 @@ class GeoRefActions:
             if not overwrite:
                 return
 
+        layer_name_for_fields = None
         if append_mode:
-            layer_name_for_fields = None
             if "|" in output_path:
                 layer_name_for_fields = output_path.split("|", 1)[1]
             elif output_format == "Shapefile":
@@ -1786,6 +1905,9 @@ class GeoRefActions:
                     )
                     if chosen_field:
                         attribute_field = chosen_field
+                target_epsg = get_layer_epsg(output_path, output_format, layer_name_for_fields)
+                if target_epsg and controller.projection_epsg and target_epsg != controller.projection_epsg:
+                    payload = transform_payload(payload, controller.projection_epsg, target_epsg)
 
         export_result = export_features(
             payload,
