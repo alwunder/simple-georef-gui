@@ -1914,7 +1914,7 @@ class GeoRefActions:
         if existing_session:
             portal_url = existing_session.get("portal_url", "")
             username = existing_session.get("username", "")
-        portal_url = portal_url or "https://www.arcgis.com"
+        portal_url = portal_url or "https://tdec.maps.arcgis.com"
 
         login_result = ArcGISLoginDialog.prompt(controller, portal_url=portal_url, username=username)
         if not login_result:
@@ -1954,7 +1954,7 @@ class GeoRefActions:
         editable_layers = []
         user = gis.users.me
         query_string = (
-            f"owner:{user.username} type:(\"Feature Layer Collection\" OR \"Feature Layer\")"
+            f"owner:{user.username} type:\"Feature*\""
         )
         try:
             items = gis.content.search(query=query_string, max_items=-1)
