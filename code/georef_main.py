@@ -120,6 +120,7 @@ class GeoRefApp(tk.Tk):
         self.projection_epsg = None
         self.projection_units = None
         self._temp_pdf_image = None
+        self.arcgis_session = None
 
         # UI references
         self.thumbnail_photo = None
