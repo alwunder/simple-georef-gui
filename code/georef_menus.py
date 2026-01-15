@@ -59,6 +59,7 @@ def create_menubar(root, callbacks):
     file_menu.add_command(label="Open Image...", command=callbacks["open_file"], accelerator="Ctrl+O")
     file_menu.add_command(label="Save Image As...", command=callbacks["save_image_as"], accelerator="Ctrl+Shift+S")
     file_menu.add_separator()
+    file_menu.add_command(label="Export World File...", command=callbacks["export_world_file"])
     file_menu.add_command(label="Export Vector Features...", command=callbacks["export_vector_features"])
     file_menu.add_separator()
     file_menu.add_command(label="Exit", command=callbacks["exit"], accelerator="Alt+F4")
@@ -207,12 +208,6 @@ def create_toolbar(parent, callbacks, button_style="Toolbar.TButton"):
             "Define an area of interest from multiple points (requires 3 GCPs)",
         ),
         (
-            "AOI From Image Extent",
-            callbacks["draw_area_of_interest_from_extent"],
-            "code/assets/ImageAOI_e91b.png",
-            "Create an area of interest from the image extent (requires 3 GCPs)",
-        ),
-        (
             "Separator",
             "",
             "",
@@ -223,6 +218,12 @@ def create_toolbar(parent, callbacks, button_style="Toolbar.TButton"):
             callbacks["save_georef_info"],
             "code/assets/SaveAs_e792.png",
             "Save georeferencing information",
+        ),
+        (
+            "Export World File",
+            callbacks["export_world_file"],
+            "code/assets/WorldWrite_e909.png",
+            "Export a world file for the current image",
         ),
         (
             "Export Vector Features",

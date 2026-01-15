@@ -384,13 +384,16 @@ def calculate_gcp_pixel_residuals(gcps, A, q):
     return residuals
 
 
-def write_worldfile(A, q, basename="image_path"):
+def write_worldfile(A, q, basename="image_path", extension="wld", output_path=None):
     a1, a2 = A[0, 0], A[0, 1]
     b1, b2 = A[1, 0], A[1, 1]
     a0, b0 = q[0], q[1]
     params = [a1, b1, a2, b2, a0, b0]  # A, D, B, E, C, F
-    # wld_path needs to be updated to write world files with image format-specific extension (.tfw, .jpw, etc.)
-    wld_path = f"{basename}.wld"
+    if output_path:
+        wld_path = output_path
+    else:
+        cleaned_extension = extension.lstrip(".") if extension else "wld"
+        wld_path = f"{basename}.{cleaned_extension}"
     with open(wld_path, "w", newline="") as f:
         for v in params:
             f.write(f"{v:.12f}\n")
