@@ -189,12 +189,6 @@ class TiffOptionsDialog(tk.Toplevel):
 class ExportVectorFeaturesDialog(tk.Toplevel):
     """Dialog for selecting export vector feature options."""
 
-    NOTE_TEXT = (
-        "Export vector features derived from the georeferenced image. "
-        "Choose a format and which AOI features to include. "
-        "Exporting requires at least three GCPs."
-    )
-
     def __init__(self, parent, has_custom_aoi=False):
         super().__init__(parent)
         self.title("Export Vector Features")
@@ -210,14 +204,6 @@ class ExportVectorFeaturesDialog(tk.Toplevel):
         main = ttk.Frame(self, padding=8)
         main.grid(row=0, column=0, sticky="nsew")
         main.columnconfigure(0, weight=1)
-
-        note_label = ttk.Label(main, text="Export Notes")
-        note_label.grid(row=0, column=0, sticky="w")
-
-        note_text = tk.Text(main, height=3, width=52, wrap="word")
-        note_text.grid(row=1, column=0, sticky="ew", pady=(4, 10))
-        note_text.insert("1.0", self.NOTE_TEXT)
-        note_text.config(state="disabled", background="#f4f4f4")
 
         format_frame = ttk.LabelFrame(main, text="Export Format")
         format_frame.grid(row=2, column=0, sticky="ew", pady=(0, 8))
