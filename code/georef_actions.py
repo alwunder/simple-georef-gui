@@ -1,6 +1,7 @@
 """Action callbacks for the Simple Georef GUI."""
 
 import importlib
+import json
 import math
 import os
 import tempfile
@@ -11,7 +12,7 @@ from tkinter import filedialog, messagebox, simpledialog, ttk
 from PIL import Image
 
 from .georef_canvas import ZoomPanCanvas
-from .georef_crs_trans import coord_transform, convert_dms_to_dd, epsg_pyproj
+from .georef_crs_trans import coord_transform, convert_dms_to_dd, epsg_pyproj, write_worldfile
 from .georef_export import (
     EXPORT_FORMATS,
     build_feature_export_payload,
@@ -727,6 +728,7 @@ class GeoRefActions:
         return {
             "open_file": self.open_file,
             "save_image_as": self.save_image_as,
+            "export_world_file": self.export_world_file,
             "export_vector_features": self.export_vector_features,
             "zoom_full_extent": self.zoom_full_extent,
             "zoom_1_1": self.zoom_1_1,
@@ -1432,6 +1434,49 @@ class GeoRefActions:
                 return False
         return True
 
+    def _validate_worldfile_requirements(self):
+        controller = self.controller
+        if not controller.zoom_widget:
+            messagebox.showerror("Export World File", "Open an image before exporting a world file.")
+            return False
+        has_standard_gcps = len(controller.ref_points) >= 3
+        synthetic_ctr = getattr(controller, "synthetic_control_points", None)
+        has_synthetic = synthetic_ctr is not None and all(
+            synthetic_ctr.get(key) for key in ("P1_img", "P2_img", "P3_img", "P1_map", "P2_map", "P3_map")
+        )
+        if not has_standard_gcps and not has_synthetic:
+            messagebox.showerror(
+                "Export World File",
+                "Define at least three ground control points or compute a synthetic solution before exporting.",
+            )
+            return False
+        if controller.affine_matrix is None or controller.translation_vector is None:
+            controller.update_georef_inputs()
+        if controller.affine_matrix is None or controller.translation_vector is None:
+            messagebox.showerror("Export World File", "A valid georeferencing solution is required for export.")
+            return False
+        return True
+
+    def _resolve_worldfile_extension(self, display_name, current_path):
+        reference_name = display_name or (os.path.basename(current_path) if current_path else "")
+        extension = os.path.splitext(reference_name)[1].lower().lstrip(".")
+        extension_map = {
+            "gif": "gfw",
+            "jpg": "jgw",
+            "jpeg": "jgw",
+            "jp2": "j2w",
+            "png": "pgw",
+            "tif": "tfw",
+            "tiff": "tfw",
+            "pdf": "tfw",
+        }
+        return extension_map.get(extension, "wld")
+
+    def _build_worldfile_initial_name(self, display_name, current_path, worldfile_extension):
+        reference_name = display_name or (os.path.basename(current_path) if current_path else "georef_image")
+        base_name = os.path.splitext(reference_name)[0] or "georef_image"
+        return f"{base_name}.{worldfile_extension}"
+
     def _prompt_export_existing_aoi(self):
         controller = self.controller
         if not getattr(controller, "area_of_interest_points", []):
@@ -2110,6 +2155,38 @@ class GeoRefActions:
         messagebox.showerror("ArcGIS Online", "Upload failed. Check ArcGIS Online for details.")
         return "retry_export_dialog"
 
+    def export_world_file(self):
+        controller = self.controller
+        if not self._validate_worldfile_requirements():
+            return
+        display_name = controller.current_image_display_name
+        worldfile_extension = self._resolve_worldfile_extension(display_name, controller.current_image_path)
+        initial_name = self._build_worldfile_initial_name(
+            display_name,
+            controller.current_image_path,
+            worldfile_extension,
+        )
+        output_path = filedialog.asksaveasfilename(
+            title="Export World File",
+            defaultextension=f".{worldfile_extension}",
+            filetypes=[(f"World File (*.{worldfile_extension})", f"*.{worldfile_extension}"), ("All Files", "*.*")],
+            initialfile=initial_name,
+            confirmoverwrite=False,
+        )
+        if not output_path:
+            return
+        try:
+            write_worldfile(
+                controller.affine_matrix,
+                controller.translation_vector,
+                output_path=output_path,
+                extension=worldfile_extension,
+            )
+        except Exception as exc:
+            messagebox.showerror("Export World File", f"Failed to export world file:\n{exc}")
+            return
+        messagebox.showinfo("Export World File", "World file exported successfully.")
+
     def export_vector_features(self):
         controller = self.controller
         if not controller.zoom_widget:
@@ -2379,33 +2456,94 @@ class GeoRefActions:
         if not has_standard_gcps and not has_synthetic:
             messagebox.showerror("Error", "No control points available to save.")
             return False
+
+        def _serialize_point(point):
+            if not point:
+                return None
+            return [float(point[0]), float(point[1])]
+
+        def _serialize_points(points):
+            return [[float(pt[0]), float(pt[1])] for pt in points] if points else []
+
+        def _serialize_matrix(matrix):
+            if matrix is None:
+                return None
+            return [
+                [float(matrix[0, 0]), float(matrix[0, 1])],
+                [float(matrix[1, 0]), float(matrix[1, 1])],
+            ]
+
+        def _serialize_translation(vector):
+            if vector is None:
+                return None
+            return [float(vector[0]), float(vector[1])]
+
         filename = filedialog.asksaveasfilename(
             title="Save Georeferencing Info",
-            defaultextension=".txt",
-            filetypes=[("Text Files", "*.txt")]
+            defaultextension=".json",
+            filetypes=[("JSON Files", "*.json"), ("Text Files", "*.txt"), ("All Files", "*.*")]
         )
         if not filename:
             return False
         try:
+            zoom_widget = getattr(controller, "zoom_widget", None)
+            image_width = int(zoom_widget.imwidth) if zoom_widget else None
+            image_height = int(zoom_widget.imheight) if zoom_widget else None
+            gcp_table_rows = []
+            if getattr(controller, "gcp_table_panel", None):
+                gcp_table_rows = controller.gcp_table_panel.get_all_gcps()
+            synthetic_points = {}
+            if synthetic_ctr:
+                for key, value in synthetic_ctr.items():
+                    if isinstance(value, (list, tuple)) and len(value) == 2:
+                        synthetic_points[key] = _serialize_point(value)
+                    else:
+                        synthetic_points[key] = value
+            georef_payload = {
+                "application": "SimpleGeorefGUI",
+                "image": {
+                    "path": controller.current_image_path,
+                    "display_name": controller.current_image_display_name,
+                    "width": image_width,
+                    "height": image_height,
+                },
+                "projection": {
+                    "epsg": controller.projection_epsg,
+                    "name": controller.projection_value,
+                    "units": controller.projection_units,
+                },
+                "georef_mode": controller.georef_mode,
+                "solution_method": controller.georef_solution_method,
+                "affine_matrix": _serialize_matrix(controller.affine_matrix),
+                "translation_vector": _serialize_translation(controller.translation_vector),
+                "gcps": gcp_table_rows,
+                "synthetic_control_points": synthetic_points,
+                "scale": {
+                    "scale_line_points": _serialize_points(controller.scale_line_points),
+                    "image_scale_distance": controller.Dm_scale,
+                    "scale_value": controller.scale_value,
+                    "map_units_per_pixel": controller.map_units_per_pixel,
+                },
+                "azimuth": {
+                    "reference": {
+                        "pixel": _serialize_point(
+                            controller.azimuth_reference.get("pixel") if controller.azimuth_reference else None
+                        ),
+                        "map": _serialize_point(
+                            controller.azimuth_reference.get("map") if controller.azimuth_reference else None
+                        ),
+                    },
+                    "line_points": _serialize_points(controller.azimuth_line_points),
+                    "type": controller.azimuth_type,
+                    "inputs": controller.azimuth_inputs,
+                },
+                "area_of_interest": {
+                    "image_points": _serialize_points(controller.area_of_interest_points),
+                    "map_points": _serialize_points(controller.area_of_interest_map_coords),
+                },
+            }
             with open(filename, "w", encoding="utf-8") as outfile:
-                method_label = getattr(controller, "georef_mode", "standard").title()
-                outfile.write(f"Georeferencing Method:\t{method_label}\n\n")
-                outfile.write("ID\tSourceX\tSourceY\tMapX\tMapY\n")
-                if has_standard_gcps:
-                    for idx, ref in enumerate(controller.ref_points, start=1):
-                        outfile.write(f"{idx}\t{ref[0]}\t{ref[1]}\t{ref[2]}\t{ref[3]}\n")
-                if has_synthetic:
-                    synthetic_points = [
-                        ("P1", synthetic_ctr.get("P1_img"), synthetic_ctr.get("P1_map")),
-                        ("P2", synthetic_ctr.get("P2_img"), synthetic_ctr.get("P2_map")),
-                        ("P3", synthetic_ctr.get("P3_img"), synthetic_ctr.get("P3_map")),
-                    ]
-                    for label, img_pt, map_pt in synthetic_points:
-                        outfile.write(f"{label}\t{img_pt[0]}\t{img_pt[1]}\t{map_pt[0]}\t{map_pt[1]}\n")
-                if hasattr(controller, "area_of_interest_map_coords"):
-                    outfile.write("\nArea of Interest Points:\n")
-                    for pt in controller.area_of_interest_map_coords:
-                        outfile.write(f"{pt[0]}\t{pt[1]}\n")
+                json.dump(georef_payload, outfile, indent=2)
             messagebox.showinfo("Save", "Georeferencing info saved successfully.")
             return True
         except Exception as exc:
