@@ -58,6 +58,7 @@ def create_menubar(root, callbacks):
     file_menu = tk.Menu(menubar, tearoff=0)
     file_menu.add_command(label="Open Image...", command=callbacks["open_file"], accelerator="Ctrl+O")
     file_menu.add_command(label="Save Image As...", command=callbacks["save_image_as"], accelerator="Ctrl+Shift+S")
+    file_menu.add_separator()
     file_menu.add_command(label="Export Vector Features...", command=callbacks["export_vector_features"])
     file_menu.add_separator()
     file_menu.add_command(label="Exit", command=callbacks["exit"], accelerator="Alt+F4")
@@ -131,7 +132,7 @@ def create_toolbar(parent, callbacks, button_style="Toolbar.TButton"):
             "Zoom 1:1",
             callbacks["zoom_1_1"],
             "code/assets/Zoom1-1_e71e.png",
-            "Reset zoom to 1:1 based on view center",
+            "Zoom 1:1 (screen:image) based on current view center",
         ),
         (
             "Zoom +",
@@ -155,7 +156,7 @@ def create_toolbar(parent, callbacks, button_style="Toolbar.TButton"):
             "Identify",
             callbacks["select_identify_tool"],
             "code/assets/Click_e8b0.png",
-            "Report pixel coordinates by clicking the image",
+            "Report pixel/map coordinates by clicking the image",
         ),
         (
             "Set CRS",
@@ -179,19 +180,19 @@ def create_toolbar(parent, callbacks, button_style="Toolbar.TButton"):
             "Measure Image Scale",
             callbacks["set_scale"],
             "code/assets/UnitHoriz_ecc6.png",
-            "Measure a scale bar on the map image",
+            "Measure a scale bar on the map image (synthetic affine)",
         ),
         (
             "Single GCP-Azimuth",
             callbacks["define_ground_control_azimuth"],
             "code/assets/GCPAzimuth_eb3c.png",
-            "Add a ground control point with an azimuth line",
+            "Add a ground control point and azimuth line (synthetic affine)",
         ),
         (
             "Add Ground Control Point",
             callbacks["define_ground_control_point"],
             "code/assets/GCPCoords_eb1d.png",
-            "Add a ground control point and define map coordinates",
+            "Add a ground control point and define map coordinates (standard affine)",
         ),
         (
             "Separator",
@@ -226,7 +227,7 @@ def create_toolbar(parent, callbacks, button_style="Toolbar.TButton"):
         (
             "Export Vector Features",
             callbacks["export_vector_features"],
-            "code/assets/ExportWith_e7ac.png",
+            "code/assets/ExportAOI_e91b.png",
             "Export vector AOI features from the georeferenced image",
         ),
     ]
@@ -240,7 +241,7 @@ def create_toolbar(parent, callbacks, button_style="Toolbar.TButton"):
         button_photo = ImageTk.PhotoImage(button_image)
         btn = ttk.Button(toolbar, text="", command=command, image=button_photo, padding=0, style=button_style)
         btn.image = button_photo
-        btn.grid(row=0, column=idx, padx=1, pady=1)
+        btn.grid(row=0, column=idx, padx=0, pady=0)
         buttons[text] = btn
         ToolTip(btn, tooltip_text)
 
