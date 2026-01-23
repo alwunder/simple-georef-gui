@@ -17,60 +17,61 @@ from arcgis.gis import GIS
 from arcgis.features import FeatureLayer
 from arcgis.geometry import project, Point
 
-# Connect to your GIS (use 'GIS("home")' if running from an ArcGIS Notebook)
-gis = GIS("https://yourportalurl.com", "your_username", "your_password")
+def replace_feature_geom():
+    # Connect to your GIS (use 'GIS("home")' if running from an ArcGIS Notebook)
+    gis = GIS("https://yourportalurl.com", "your_username", "your_password")
 
-# Access the feature layer item using its Item ID
-item_id = "YOUR_ITEM_ID"
-item = gis.content.get(item_id)
+    # Access the feature layer item using its Item ID
+    item_id = "YOUR_ITEM_ID"
+    item = gis.content.get(item_id)
 
-# Access the specific layer (index 0 for the first layer)
-feature_layer = item.layers[0] 
+    # Access the specific layer (index 0 for the first layer)
+    feature_layer = item.layers[0] 
 
-"""
-Query the existing feature and prepare the updated geometry. Identify the specific feature you want to update (e.g., using its OBJECTID) and define the new geometry. Ensure the new geometry's spatial reference matches that of the feature layer.
-"""
+    """
+    Query the existing feature and prepare the updated geometry. Identify the specific feature you want to update (e.g., using its OBJECTID) and define the new geometry. Ensure the new geometry's spatial reference matches that of the feature layer.
+    """
 
-# Define the OBJECTID of the feature to be updated
-object_id_to_update = 1 
+    # Define the OBJECTID of the feature to be updated
+    object_id_to_update = 1 
 
-# Query the existing feature
-# Setting as_df=False returns a FeatureSet with Feature objects
-feature_set = feature_layer.query(where=f"OBJECTID = {object_id_to_update}", as_df=False)
-original_feature = feature_set.features[0]
+    # Query the existing feature
+    # Setting as_df=False returns a FeatureSet with Feature objects
+    feature_set = feature_layer.query(where=f"OBJECTID = {object_id_to_update}", as_df=False)
+    original_feature = feature_set.features[0]
 
-# Define the new geometry (example for a point in WGS 84 - WKID 4326)
-new_coords = {"x": -118.25, "y": 34.05} # Example new coordinates (longitude, latitude)
-input_sr = 4326 # WGS 84
+    # Define the new geometry (example for a point in WGS 84 - WKID 4326)
+    new_coords = {"x": -118.25, "y": 34.05} # Example new coordinates (longitude, latitude)
+    input_sr = 4326 # WGS 84
 
-# Project the new coordinates to match the feature layer's spatial reference if necessary
-# The feature layer's SR can be found in feature_layer.properties.extent.spatialReference or feature_set.spatial_reference
-layer_sr = feature_set.spatial_reference['latestWkid']
+    # Project the new coordinates to match the feature layer's spatial reference if necessary
+    # The feature layer's SR can be found in feature_layer.properties.extent.spatialReference or feature_set.spatial_reference
+    layer_sr = feature_set.spatial_reference['latestWkid']
 
-if input_sr != layer_sr:
-    projected_geometry = project(geometries=[new_coords], in_sr=input_sr, out_sr=layer_sr, gis=gis)
-    new_geometry = projected_geometry[0]
-else:
-    new_geometry = new_coords
+    if input_sr != layer_sr:
+        projected_geometry = project(geometries=[new_coords], in_sr=input_sr, out_sr=layer_sr, gis=gis)
+        new_geometry = projected_geometry[0]
+    else:
+        new_geometry = new_coords
 
-# Update the geometry of the existing feature object
-original_feature.geometry = new_geometry
+    # Update the geometry of the existing feature object
+    original_feature.geometry = new_geometry
 
-"""
-Use edit_features() to apply the update. The edit_features() method accepts a list of updated Feature objects in its updates parameter.
-"""
+    """
+    Use edit_features() to apply the update. The edit_features() method accepts a list of updated Feature objects in its updates parameter.
+    """
 
-# Create a list of the feature to be updated
-features_for_update = [original_feature]
+    # Create a list of the feature to be updated
+    features_for_update = [original_feature]
 
-# Apply the updates to the feature layer
-update_results = feature_layer.edit_features(updates=features_for_update)
+    # Apply the updates to the feature layer
+    update_results = feature_layer.edit_features(updates=features_for_update)
 
-# Check the results
-if update_results['updateResults'][0]['success']:
-    print(f"Successfully updated geometry for feature with OBJECTID: {object_id_to_update}")
-else:
-    print(f"Failed to update geometry for feature with OBJECTID: {object_id_to_update}")
+    # Check the results
+    if update_results['updateResults'][0]['success']:
+        print(f"Successfully updated geometry for feature with OBJECTID: {object_id_to_update}")
+    else:
+        print(f"Failed to update geometry for feature with OBJECTID: {object_id_to_update}")
 
 """
 Key Considerations
@@ -137,7 +138,9 @@ class App(customtkinter.CTk):
 
         self.map_label = customtkinter.CTkLabel(self.frame_left, text="Tile Server:", anchor="w")
         self.map_label.grid(row=3, column=0, padx=(20, 20), pady=(20, 0))
-        self.map_option_menu = customtkinter.CTkOptionMenu(self.frame_left, values=["OpenStreetMap", "Google normal", "Google satellite"],
+        self.map_option_menu = customtkinter.CTkOptionMenu(self.frame_left, values=["OpenStreetMap", "Google normal",
+                                                                                    "Google satellite", "USTopo",
+                                                                                    "USA Topo Map", "USGS Map Indices"],
                                                                        command=self.change_map)
         self.map_option_menu.grid(row=4, column=0, padx=(20, 20), pady=(10, 0))
 
@@ -170,7 +173,7 @@ class App(customtkinter.CTk):
         self.button_5.grid(row=0, column=1, sticky="w", padx=(12, 0), pady=12)
 
         # Set default values
-        self.map_widget.set_address("Berlin")
+        self.map_widget.set_address("Nashville, TN, USA")
         self.map_option_menu.set("OpenStreetMap")
         self.appearance_mode_optionemenu.set("Dark")
 
@@ -195,6 +198,12 @@ class App(customtkinter.CTk):
             self.map_widget.set_tile_server("https://mt0.google.com/vt/lyrs=m&hl=en&x={x}&y={y}&z={z}&s=Ga", max_zoom=22)
         elif new_map == "Google satellite":
             self.map_widget.set_tile_server("https://mt0.google.com/vt/lyrs=s&hl=en&x={x}&y={y}&z={z}&s=Ga", max_zoom=22)
+        elif new_map == "USTopo":
+            self.map_widget.set_tile_server("https://basemap.nationalmap.gov/arcgis/rest/services/USGSTopo/MapServer/tile/{z}/{y}/{x}", max_zoom=23)
+        elif new_map == "USA Topo Map":
+            self.map_widget.set_tile_server("https://services.arcgisonline.com/ArcGIS/rest/services/USA_Topo_Maps/MapServer/tile/{z}/{y}/{x}", max_zoom=15)
+        elif new_map == "USGS Map Indices":
+            self.map_widget.set_tile_server("https://index.nationalmap.gov/arcgis/rest/services/USTopoAvailability/MapServer/", max_zoom=23)
 
     def on_closing(self, event=0):
         self.destroy()
