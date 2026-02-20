@@ -106,12 +106,10 @@ class GeoRefApp(tk.Tk):
         self.azimuth_inputs = None
         self.scale_line_points = []
         self.scale_preview_item = None
-        self.gcp_clicked_pixel = None
-        self.gcp_predicted_pixel = None
         self.gcp_source_marker_photo = None
         self.gcp_target_marker_photo = None
-        self.gcp_source_marker_item = None
-        self.gcp_target_marker_item = None
+        self.gcp_source_marker_items = []
+        self.gcp_target_marker_items = []
         self.i_sb0 = None
         self.j_sb0 = None
         self.i_sb1 = None
@@ -177,15 +175,21 @@ class GeoRefApp(tk.Tk):
         #s.theme_use("alt")
         print(f"Current ttk.Style() theme: {s.theme_use()}")
 
+    def _prepare_marker_image(self, image_path):
+        with Image.open(image_path) as marker_image:
+            rgba_image = marker_image.convert("RGBA")
+            alpha_channel = rgba_image.getchannel("A")
+            alpha_channel = alpha_channel.point(lambda alpha: 0 if alpha < 16 else alpha)
+            rgba_image.putalpha(alpha_channel)
+            return ImageTk.PhotoImage(rgba_image)
+
     def ensure_gcp_marker_images(self):
         if self.gcp_source_marker_photo is None:
             source_path = os.path.join("code", "assets", "GeorefSource.png")
-            with Image.open(source_path) as source_image:
-                self.gcp_source_marker_photo = ImageTk.PhotoImage(source_image.copy())
+            self.gcp_source_marker_photo = self._prepare_marker_image(source_path)
         if self.gcp_target_marker_photo is None:
             target_path = os.path.join("code", "assets", "GeorefTarget.png")
-            with Image.open(target_path) as target_image:
-                self.gcp_target_marker_photo = ImageTk.PhotoImage(target_image.copy())
+            self.gcp_target_marker_photo = self._prepare_marker_image(target_path)
 
     def predict_pixel_coordinates(self, map_x, map_y):
         if self.affine_matrix is None or self.translation_vector is None:
@@ -717,6 +721,8 @@ class GeoRefApp(tk.Tk):
         self.translation_vector = q
 
         self.update_area_of_interest_map_coords()
+        if getattr(self, "actions", None):
+            self.actions._update_gcp_marker_overlays()
 
         self.georef_inputs = inputs
 
