@@ -9,7 +9,7 @@ import threading
 import tkinter as tk
 from tkinter import filedialog, messagebox, simpledialog, ttk
 
-from PIL import Image
+from PIL import Image, ImageTk
 
 from .georef_canvas import ZoomPanCanvas
 from .georef_crs_trans import coord_transform, convert_dms_to_dd, epsg_pyproj, write_worldfile
@@ -905,6 +905,8 @@ class GeoRefActions:
                 controller.scale_preview_item = None
                 controller.gcp_source_marker_items = []
                 controller.gcp_target_marker_items = []
+                controller.gcp_source_marker_photos = []
+                controller.gcp_target_marker_photos = []
                 controller.i_sb0 = None
                 controller.j_sb0 = None
                 controller.i_sb1 = None
@@ -1039,6 +1041,8 @@ class GeoRefActions:
         if not zoom_widget:
             controller.gcp_source_marker_items = []
             controller.gcp_target_marker_items = []
+            controller.gcp_source_marker_photos = []
+            controller.gcp_target_marker_photos = []
             return
 
         canvas = zoom_widget.canvas
@@ -1054,27 +1058,60 @@ class GeoRefActions:
                 pass
         controller.gcp_source_marker_items = []
         controller.gcp_target_marker_items = []
+        controller.gcp_source_marker_photos = []
+        controller.gcp_target_marker_photos = []
 
-    def _draw_gcp_markers(self, marker_photo, pixel_coordinates, marker_tag):
+    def _build_marker_composite_photo(self, marker_rgba, center_canvas_x, center_canvas_y):
+        controller = self.controller
+        zoom_widget = getattr(controller, "zoom_widget", None)
+        if not zoom_widget or marker_rgba is None:
+            return None, None, None
+
+        marker_width, marker_height = marker_rgba.size
+        top_left_canvas_x = int(round(center_canvas_x - (marker_width / 2.0)))
+        top_left_canvas_y = int(round(center_canvas_y - (marker_height / 2.0)))
+        background_patch = zoom_widget.get_display_background_patch(
+            top_left_canvas_x,
+            top_left_canvas_y,
+            marker_width,
+            marker_height,
+        )
+        if background_patch is None:
+            return None, None, None
+
+        composite_patch = Image.alpha_composite(background_patch, marker_rgba)
+        composite_photo = ImageTk.PhotoImage(composite_patch.convert("RGB"))
+        return composite_photo, top_left_canvas_x, top_left_canvas_y
+
+    def _draw_gcp_markers(self, marker_rgba, pixel_coordinates, marker_tag):
         controller = self.controller
         zoom_widget = getattr(controller, "zoom_widget", None)
         if not zoom_widget:
-            return []
+            return [], []
 
         canvas = zoom_widget.canvas
         marker_items = []
+        marker_photos = []
         for pixel_x, pixel_y in pixel_coordinates:
             canvas_x, canvas_y = zoom_widget.image_to_canvas_coords(pixel_x, pixel_y)
-            marker_item = canvas.create_image(
+            marker_photo, top_left_x, top_left_y = self._build_marker_composite_photo(
+                marker_rgba,
                 canvas_x,
                 canvas_y,
+            )
+            if marker_photo is None:
+                continue
+            marker_item = canvas.create_image(
+                top_left_x,
+                top_left_y,
                 image=marker_photo,
-                anchor="center",
+                anchor="nw",
                 tags=("gcp_marker", marker_tag),
             )
             marker_items.append(marker_item)
+            marker_photos.append(marker_photo)
             canvas.tag_raise(marker_item)
-        return marker_items
+        return marker_items, marker_photos
 
     def _collect_gcp_marker_coordinates(self):
         controller = self.controller
@@ -1111,16 +1148,20 @@ class GeoRefActions:
 
         self._clear_gcp_marker_overlays()
         source_pixels, target_pixels = self._collect_gcp_marker_coordinates()
-        controller.gcp_source_marker_items = self._draw_gcp_markers(
-            controller.gcp_source_marker_photo,
+        source_items, source_photos = self._draw_gcp_markers(
+            controller.gcp_source_marker_rgba,
             source_pixels,
             "gcp_marker_source",
         )
-        controller.gcp_target_marker_items = self._draw_gcp_markers(
-            controller.gcp_target_marker_photo,
+        target_items, target_photos = self._draw_gcp_markers(
+            controller.gcp_target_marker_rgba,
             target_pixels,
             "gcp_marker_target",
         )
+        controller.gcp_source_marker_items = source_items
+        controller.gcp_source_marker_photos = source_photos
+        controller.gcp_target_marker_items = target_items
+        controller.gcp_target_marker_photos = target_photos
 
     def toggle_center_crosshair(self):
         controller = self.controller

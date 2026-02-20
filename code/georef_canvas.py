@@ -4,7 +4,7 @@ import math
 import warnings
 import tkinter as tk
 from tkinter import messagebox, ttk
-from PIL import Image, ImageTk
+from PIL import Image, ImageColor, ImageTk
 
 
 DEFAULT_CROSSHAIR_LEG_LENGTH = 80  # display pixels for each arm extending from the center
@@ -55,6 +55,8 @@ class ZoomPanCanvas(ttk.Frame):
         self.crosshair_color = '#ff4444'
         self.crosshair_line_width = 1
         self._crosshair_items = ()
+        self.display_image_rgba = None
+        self.display_image_canvas_origin = (0, 0)
         # CONFIG
         self.__delta = 1.3
         self.__filter = Image.LANCZOS
@@ -270,15 +272,25 @@ class ZoomPanCanvas(ttk.Frame):
                     (int(x1 / self.__scale), int(y1 / self.__scale),
                      int(x2 / self.__scale), int(y2 / self.__scale))
                 )
-            imagetk = ImageTk.PhotoImage(image.resize((int(x2 - x1), int(y2 - y1)), self.__filter))
+            display_x = max(box_canvas[0], box_img_int[0])
+            display_y = max(box_canvas[1], box_img_int[1])
+            display_width = int(x2 - x1)
+            display_height = int(y2 - y1)
+            display_image = image.resize((display_width, display_height), self.__filter)
+            self.display_image_rgba = display_image.convert('RGBA')
+            self.display_image_canvas_origin = (int(round(display_x)), int(round(display_y)))
+            imagetk = ImageTk.PhotoImage(display_image)
             imageid = self.canvas.create_image(
-                max(box_canvas[0], box_img_int[0]),
-                max(box_canvas[1], box_img_int[1]),
+                display_x,
+                display_y,
                 anchor='nw',
                 image=imagetk
             )
             self.canvas.lower(imageid)
             self.canvas.imagetk = imagetk  # keep ref
+        else:
+            self.display_image_rgba = None
+            self.display_image_canvas_origin = (0, 0)
 
     # --- Panning ---
     def __move_from(self, event):
@@ -629,6 +641,38 @@ class ZoomPanCanvas(ttk.Frame):
             return
         self.crosshair_leg_length = max(0.0, numeric_length)
         self._refresh_crosshair()
+
+    def get_display_background_patch(self, canvas_x, canvas_y, width, height):
+        if self.display_image_rgba is None or width <= 0 or height <= 0:
+            return None
+
+        origin_x, origin_y = self.display_image_canvas_origin
+        display_width, display_height = self.display_image_rgba.size
+        patch_left = int(canvas_x)
+        patch_top = int(canvas_y)
+        patch_right = patch_left + int(width)
+        patch_bottom = patch_top + int(height)
+
+        src_left = max(0, patch_left - origin_x)
+        src_top = max(0, patch_top - origin_y)
+        src_right = min(display_width, patch_right - origin_x)
+        src_bottom = min(display_height, patch_bottom - origin_y)
+
+        canvas_bg = self.canvas.cget('bg')
+        try:
+            bg_rgb = ImageColor.getrgb(canvas_bg)
+        except Exception:
+            bg_rgb = (128, 128, 128)
+        patch_image = Image.new('RGBA', (int(width), int(height)), (*bg_rgb, 255))
+
+        if src_right <= src_left or src_bottom <= src_top:
+            return patch_image
+
+        cropped_background = self.display_image_rgba.crop((src_left, src_top, src_right, src_bottom))
+        dest_left = src_left - (patch_left - origin_x)
+        dest_top = src_top - (patch_top - origin_y)
+        patch_image.paste(cropped_background, (dest_left, dest_top))
+        return patch_image
 
     # --- Programmatic zoom used by menu Zoom In/Out ---
     def zoom_at_canvas_center(self, factor):

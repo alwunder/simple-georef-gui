@@ -106,10 +106,12 @@ class GeoRefApp(tk.Tk):
         self.azimuth_inputs = None
         self.scale_line_points = []
         self.scale_preview_item = None
-        self.gcp_source_marker_photo = None
-        self.gcp_target_marker_photo = None
+        self.gcp_source_marker_rgba = None
+        self.gcp_target_marker_rgba = None
         self.gcp_source_marker_items = []
         self.gcp_target_marker_items = []
+        self.gcp_source_marker_photos = []
+        self.gcp_target_marker_photos = []
         self.i_sb0 = None
         self.j_sb0 = None
         self.i_sb1 = None
@@ -181,53 +183,23 @@ class GeoRefApp(tk.Tk):
         except Exception:
             pass
 
-    def _inspect_photoimage_transparency(self, marker_name, marker_photo):
-        width = int(marker_photo.width())
-        height = int(marker_photo.height())
-        sample_points = [
-            (0, 0),
-            (max(0, width - 1), 0),
-            (0, max(0, height - 1)),
-            (max(0, width - 1), max(0, height - 1)),
-            (width // 2, height // 2),
-        ]
-        transparency_samples = []
-        for sample_x, sample_y in sample_points:
-            try:
-                is_transparent = bool(int(marker_photo.tk.call(marker_photo, 'transparency', 'get', sample_x, sample_y)))
-            except Exception:
-                is_transparent = False
-            transparency_samples.append(f"({sample_x},{sample_y})={'T' if is_transparent else 'O'}")
-        self._append_marker_debug_log(
-            f"Marker image active: {marker_name}, size=({width},{height}), "
-            f"tk_samples=[{', '.join(transparency_samples)}]"
-        )
-
-    def _load_marker_image(self, image_path, marker_name):
+    def _load_marker_image_rgba(self, image_path, marker_name):
         with Image.open(image_path) as marker_image:
             source_mode = marker_image.mode
             rgba_marker = marker_image.convert("RGBA")
-            alpha_before = rgba_marker.getchannel("A")
-            alpha_range_before = alpha_before.getextrema()
-            alpha_after = alpha_before.point(lambda alpha_value: 0 if alpha_value < 16 else alpha_value)
-            alpha_range_after = alpha_after.getextrema()
-            rgba_marker.putalpha(alpha_after)
-            marker_photo = ImageTk.PhotoImage(rgba_marker)
-
-        self._append_marker_debug_log(
-            f"Marker image loaded: {marker_name}, mode={source_mode}, alpha_before={alpha_range_before}, "
-            f"alpha_after_soft={alpha_range_after}, path={image_path}"
-        )
-        self._inspect_photoimage_transparency(marker_name, marker_photo)
-        return marker_photo
+            alpha_range = rgba_marker.getchannel("A").getextrema()
+            self._append_marker_debug_log(
+                f"Marker image loaded: {marker_name}, mode={source_mode}, alpha_range={alpha_range}, path={image_path}"
+            )
+            return rgba_marker.copy()
 
     def ensure_gcp_marker_images(self):
-        if self.gcp_source_marker_photo is None:
+        if self.gcp_source_marker_rgba is None:
             source_path = os.path.join("code", "assets", "GeorefSource.png")
-            self.gcp_source_marker_photo = self._load_marker_image(source_path, "GeorefSource.png")
-        if self.gcp_target_marker_photo is None:
+            self.gcp_source_marker_rgba = self._load_marker_image_rgba(source_path, "GeorefSource.png")
+        if self.gcp_target_marker_rgba is None:
             target_path = os.path.join("code", "assets", "GeorefTarget.png")
-            self.gcp_target_marker_photo = self._load_marker_image(target_path, "GeorefTarget.png")
+            self.gcp_target_marker_rgba = self._load_marker_image_rgba(target_path, "GeorefTarget.png")
 
     def predict_pixel_coordinates(self, map_x, map_y):
         if self.affine_matrix is None or self.translation_vector is None:
