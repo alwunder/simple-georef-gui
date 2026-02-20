@@ -175,21 +175,29 @@ class GeoRefApp(tk.Tk):
         #s.theme_use("alt")
         print(f"Current ttk.Style() theme: {s.theme_use()}")
 
-    def _prepare_marker_image(self, image_path):
-        with Image.open(image_path) as marker_image:
-            rgba_image = marker_image.convert("RGBA")
-            alpha_channel = rgba_image.getchannel("A")
-            alpha_channel = alpha_channel.point(lambda alpha: 0 if alpha < 16 else alpha)
-            rgba_image.putalpha(alpha_channel)
-            return ImageTk.PhotoImage(rgba_image)
+    def _log_marker_image_details(self, image_path):
+        try:
+            with Image.open(image_path) as marker_image:
+                marker_mode = marker_image.mode
+                marker_size = marker_image.size
+                rgba_marker = marker_image.convert("RGBA")
+                alpha_extrema = rgba_marker.getchannel("A").getextrema()
+            print(
+                f"Marker image loaded: {os.path.basename(image_path)} "
+                f"mode={marker_mode}, size={marker_size}, alpha_range={alpha_extrema}"
+            )
+        except Exception as exc:
+            print(f"Marker image inspection failed for {image_path}: {exc}")
 
     def ensure_gcp_marker_images(self):
         if self.gcp_source_marker_photo is None:
             source_path = os.path.join("code", "assets", "GeorefSource.png")
-            self.gcp_source_marker_photo = self._prepare_marker_image(source_path)
+            self._log_marker_image_details(source_path)
+            self.gcp_source_marker_photo = tk.PhotoImage(file=source_path)
         if self.gcp_target_marker_photo is None:
             target_path = os.path.join("code", "assets", "GeorefTarget.png")
-            self.gcp_target_marker_photo = self._prepare_marker_image(target_path)
+            self._log_marker_image_details(target_path)
+            self.gcp_target_marker_photo = tk.PhotoImage(file=target_path)
 
     def predict_pixel_coordinates(self, map_x, map_y):
         if self.affine_matrix is None or self.translation_vector is None:
