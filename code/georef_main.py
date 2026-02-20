@@ -106,6 +106,12 @@ class GeoRefApp(tk.Tk):
         self.azimuth_inputs = None
         self.scale_line_points = []
         self.scale_preview_item = None
+        self.gcp_clicked_pixel = None
+        self.gcp_predicted_pixel = None
+        self.gcp_source_marker_photo = None
+        self.gcp_target_marker_photo = None
+        self.gcp_source_marker_item = None
+        self.gcp_target_marker_item = None
         self.i_sb0 = None
         self.j_sb0 = None
         self.i_sb1 = None
@@ -170,6 +176,27 @@ class GeoRefApp(tk.Tk):
         # Choices are 'clam', 'alt', 'default', 'classic', 'vista', 'xpnative' (vista is default)
         #s.theme_use("alt")
         print(f"Current ttk.Style() theme: {s.theme_use()}")
+
+    def ensure_gcp_marker_images(self):
+        if self.gcp_source_marker_photo is None:
+            source_path = os.path.join("code", "assets", "GeorefSource.png")
+            with Image.open(source_path) as source_image:
+                self.gcp_source_marker_photo = ImageTk.PhotoImage(source_image.copy())
+        if self.gcp_target_marker_photo is None:
+            target_path = os.path.join("code", "assets", "GeorefTarget.png")
+            with Image.open(target_path) as target_image:
+                self.gcp_target_marker_photo = ImageTk.PhotoImage(target_image.copy())
+
+    def predict_pixel_coordinates(self, map_x, map_y):
+        if self.affine_matrix is None or self.translation_vector is None:
+            return None
+        try:
+            inverse_affine = np.linalg.inv(self.affine_matrix)
+            map_vector = np.array([float(map_x), float(map_y)]) - self.translation_vector
+            pixel_vector = inverse_affine @ map_vector
+            return float(pixel_vector[0]), float(pixel_vector[1])
+        except Exception:
+            return None
 
 
     def update_window_title(self):

@@ -903,6 +903,10 @@ class GeoRefActions:
                 controller.azimuth_inputs = None
                 controller.scale_line_points = []
                 controller.scale_preview_item = None
+                controller.gcp_clicked_pixel = None
+                controller.gcp_predicted_pixel = None
+                controller.gcp_source_marker_item = None
+                controller.gcp_target_marker_item = None
                 controller.i_sb0 = None
                 controller.j_sb0 = None
                 controller.i_sb1 = None
@@ -1029,6 +1033,78 @@ class GeoRefActions:
             start_canvas = zoom_widget.image_to_canvas_coords(*scale_points[0])
             end_canvas = zoom_widget.image_to_canvas_coords(*scale_points[1])
             self._update_scale_preview(start_canvas, end_canvas)
+        self._update_gcp_marker_overlays()
+
+    def _clear_gcp_marker_overlays(self):
+        controller = self.controller
+        zoom_widget = getattr(controller, "zoom_widget", None)
+        if not zoom_widget:
+            controller.gcp_source_marker_item = None
+            controller.gcp_target_marker_item = None
+            return
+        for marker_name in ("gcp_source_marker_item", "gcp_target_marker_item"):
+            marker_item = getattr(controller, marker_name, None)
+            if marker_item:
+                try:
+                    zoom_widget.canvas.delete(marker_item)
+                except Exception:
+                    pass
+                setattr(controller, marker_name, None)
+
+    def _update_single_gcp_marker(self, marker_item_name, marker_photo, pixel_coords):
+        controller = self.controller
+        zoom_widget = getattr(controller, "zoom_widget", None)
+        if not zoom_widget:
+            setattr(controller, marker_item_name, None)
+            return
+        canvas = zoom_widget.canvas
+        marker_item = getattr(controller, marker_item_name, None)
+        if not pixel_coords:
+            if marker_item:
+                try:
+                    canvas.delete(marker_item)
+                except Exception:
+                    pass
+                setattr(controller, marker_item_name, None)
+            return
+
+        canvas_x, canvas_y = zoom_widget.image_to_canvas_coords(pixel_coords[0], pixel_coords[1])
+        if marker_item and canvas.type(marker_item) == "image":
+            try:
+                canvas.coords(marker_item, canvas_x, canvas_y)
+                canvas.itemconfigure(marker_item, image=marker_photo, state="normal")
+            except Exception:
+                marker_item = None
+        if not marker_item:
+            marker_item = canvas.create_image(
+                canvas_x,
+                canvas_y,
+                image=marker_photo,
+                anchor="center",
+                tags=("gcp_marker",),
+            )
+            setattr(controller, marker_item_name, marker_item)
+        canvas.tag_raise(marker_item)
+
+    def _update_gcp_marker_overlays(self):
+        controller = self.controller
+        if not getattr(controller, "zoom_widget", None):
+            return
+        try:
+            controller.ensure_gcp_marker_images()
+        except Exception:
+            return
+
+        self._update_single_gcp_marker(
+            "gcp_source_marker_item",
+            controller.gcp_source_marker_photo,
+            getattr(controller, "gcp_clicked_pixel", None),
+        )
+        self._update_single_gcp_marker(
+            "gcp_target_marker_item",
+            controller.gcp_target_marker_photo,
+            getattr(controller, "gcp_predicted_pixel", None),
+        )
 
     def toggle_center_crosshair(self):
         controller = self.controller
@@ -1172,6 +1248,9 @@ class GeoRefActions:
             messagebox.showerror("Projection Required", "Set a projection before adding reference points.")
             return
         controller._click_mode = "ground_control_point"
+        controller.gcp_clicked_pixel = None
+        controller.gcp_predicted_pixel = None
+        self._clear_gcp_marker_overlays()
         controller.set_canvas_cursor('crosshair')
         controller.set_active_tool_button("Add Ground Control Point")
         controller.set_instruction_text(
@@ -1210,6 +1289,16 @@ class GeoRefActions:
         except Exception as exc:
             messagebox.showerror("Error", f"Failed to transform coordinates: {exc}")
             return
+
+        predicted_pixel = controller.predict_pixel_coordinates(map_x, map_y)
+        if predicted_pixel:
+            predicted_x = max(0.0, min(controller.zoom_widget.imwidth - 1, predicted_pixel[0]))
+            predicted_y = max(0.0, min(controller.zoom_widget.imheight - 1, predicted_pixel[1]))
+            controller.gcp_predicted_pixel = (predicted_x, predicted_y)
+        else:
+            controller.gcp_predicted_pixel = None
+        controller.gcp_clicked_pixel = (pixel_x, pixel_y)
+        self._update_gcp_marker_overlays()
 
         controller.add_reference_point(pixel_x, pixel_y, map_x, map_y)
         print(
