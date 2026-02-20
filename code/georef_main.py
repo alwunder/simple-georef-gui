@@ -636,9 +636,16 @@ class GeoRefApp(tk.Tk):
         self.synthetic_control_points = ctr
         self._update_gcp_table_for_solution(ctr, solution_method)
         self._update_gcp_method_label(solution_method)
+
+        display_gcps = all_gcps
+        display_enabled_gcps = enabled_gcps
+        if self.gcp_table_panel:
+            display_gcps = self.gcp_table_panel.get_all_gcps()
+            display_enabled_gcps = [g for g in display_gcps if g.get("enabled")]
+
         metrics = {}
         if self.gcp_table_panel:
-            metrics = calculate_gcp_pixel_residuals(all_gcps, A, q)
+            metrics = calculate_gcp_pixel_residuals(display_gcps, A, q)
             self.gcp_table_panel.update_gcp_metrics(
                 metrics,
                 use_map_units=self.gcp_show_map_units_var.get(),
@@ -647,10 +654,10 @@ class GeoRefApp(tk.Tk):
 
         residual_rms_px = None
         residual_rms_map = None
-        if A is not None and q is not None and enabled_gcps:
+        if A is not None and q is not None and display_enabled_gcps:
             residual_px_values = []
             residual_map_values = []
-            for gcp in enabled_gcps:
+            for gcp in display_enabled_gcps:
                 metric = metrics.get(int(gcp["id"])) if self.gcp_table_panel else None
                 if metric and metric.get("residual_px") is not None:
                     residual_px_values.append(metric["residual_px"])
@@ -670,7 +677,14 @@ class GeoRefApp(tk.Tk):
         elif residual_rms_px is not None:
             residual_units_label = "px"
 
-        self._update_georef_info_text(A, q, len(enabled_gcps), len(all_gcps), residual_rms_value, residual_units_label)
+        self._update_georef_info_text(
+            A,
+            q,
+            len(display_enabled_gcps),
+            len(display_gcps),
+            residual_rms_value,
+            residual_units_label,
+        )
 
         self.affine_matrix = A
         self.translation_vector = q
