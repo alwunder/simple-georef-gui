@@ -110,7 +110,6 @@ class GeoRefApp(tk.Tk):
         self.gcp_target_marker_photo = None
         self.gcp_source_marker_items = []
         self.gcp_target_marker_items = []
-        self.gcp_marker_debug_log_path = os.path.join(os.getcwd(), "gcp_marker_debug.log")
         self.i_sb0 = None
         self.j_sb0 = None
         self.i_sb1 = None
@@ -178,11 +177,6 @@ class GeoRefApp(tk.Tk):
 
     def _append_marker_debug_log(self, message_text):
         try:
-            with open(self.gcp_marker_debug_log_path, "a", encoding="utf-8") as debug_file:
-                debug_file.write(f"{message_text}\n")
-        except Exception:
-            pass
-        try:
             print(message_text)
         except Exception:
             pass
@@ -215,14 +209,14 @@ class GeoRefApp(tk.Tk):
             rgba_marker = marker_image.convert("RGBA")
             alpha_before = rgba_marker.getchannel("A")
             alpha_range_before = alpha_before.getextrema()
-            alpha_after = alpha_before.point(lambda alpha_value: 0 if alpha_value < 128 else alpha_value)
+            alpha_after = alpha_before.point(lambda alpha_value: 0 if alpha_value < 16 else alpha_value)
             alpha_range_after = alpha_after.getextrema()
             rgba_marker.putalpha(alpha_after)
             marker_photo = ImageTk.PhotoImage(rgba_marker)
 
         self._append_marker_debug_log(
             f"Marker image loaded: {marker_name}, mode={source_mode}, alpha_before={alpha_range_before}, "
-            f"alpha_after={alpha_range_after}, path={image_path}"
+            f"alpha_after_soft={alpha_range_after}, path={image_path}"
         )
         self._inspect_photoimage_transparency(marker_name, marker_photo)
         return marker_photo
