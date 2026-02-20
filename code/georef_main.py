@@ -106,6 +106,10 @@ class GeoRefApp(tk.Tk):
         self.azimuth_inputs = None
         self.scale_line_points = []
         self.scale_preview_item = None
+        self.gcp_source_marker_photo = None
+        self.gcp_target_marker_photo = None
+        self.gcp_source_marker_items = []
+        self.gcp_target_marker_items = []
         self.i_sb0 = None
         self.j_sb0 = None
         self.i_sb1 = None
@@ -170,6 +174,61 @@ class GeoRefApp(tk.Tk):
         # Choices are 'clam', 'alt', 'default', 'classic', 'vista', 'xpnative' (vista is default)
         #s.theme_use("alt")
         print(f"Current ttk.Style() theme: {s.theme_use()}")
+
+    def _append_marker_debug_log(self, message_text):
+        try:
+            print(message_text)
+        except Exception:
+            pass
+
+    def _load_marker_image(self, image_path, marker_name):
+        with Image.open(image_path) as marker_image:
+            source_mode = marker_image.mode
+            rgba_marker = marker_image.convert("RGBA")
+            rgba_array = np.array(rgba_marker, dtype=np.float32)
+
+        rgb_array = rgba_array[:, :, :3]
+        alpha_array = rgba_array[:, :, 3]
+        black_mask = (
+            (rgb_array[:, :, 0] == 0)
+            & (rgb_array[:, :, 1] == 0)
+            & (rgb_array[:, :, 2] == 0)
+        )
+        if np.any(black_mask):
+            alpha_baseline = float(np.median(alpha_array[black_mask]))
+        else:
+            alpha_baseline = float(np.percentile(alpha_array, 5))
+
+        alpha_normalized = (alpha_array - alpha_baseline) * (255.0 / max(1.0, (255.0 - alpha_baseline)))
+        alpha_normalized = np.clip(alpha_normalized, 0.0, 255.0)
+        rgba_array[:, :, 3] = alpha_normalized
+
+        normalized_rgba = Image.fromarray(rgba_array.astype(np.uint8), "RGBA")
+        normalized_alpha_range = normalized_rgba.getchannel("A").getextrema()
+        self._append_marker_debug_log(
+            f"Marker image loaded: {marker_name}, mode={source_mode}, baseline={alpha_baseline:.2f}, "
+            f"alpha_range={normalized_alpha_range}, path={image_path}"
+        )
+        return ImageTk.PhotoImage(normalized_rgba)
+
+    def ensure_gcp_marker_images(self):
+        if self.gcp_source_marker_photo is None:
+            source_path = os.path.join("code", "assets", "GeorefSource.png")
+            self.gcp_source_marker_photo = self._load_marker_image(source_path, "GeorefSource.png")
+        if self.gcp_target_marker_photo is None:
+            target_path = os.path.join("code", "assets", "GeorefTarget.png")
+            self.gcp_target_marker_photo = self._load_marker_image(target_path, "GeorefTarget.png")
+
+    def predict_pixel_coordinates(self, map_x, map_y):
+        if self.affine_matrix is None or self.translation_vector is None:
+            return None
+        try:
+            inverse_affine = np.linalg.inv(self.affine_matrix)
+            map_vector = np.array([float(map_x), float(map_y)]) - self.translation_vector
+            pixel_vector = inverse_affine @ map_vector
+            return float(pixel_vector[0]), float(pixel_vector[1])
+        except Exception:
+            return None
 
 
     def update_window_title(self):
@@ -690,6 +749,8 @@ class GeoRefApp(tk.Tk):
         self.translation_vector = q
 
         self.update_area_of_interest_map_coords()
+        if getattr(self, "actions", None):
+            self.actions._update_gcp_marker_overlays()
 
         self.georef_inputs = inputs
 
