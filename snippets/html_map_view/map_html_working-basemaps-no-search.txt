@@ -1,0 +1,409 @@
+<!doctype html>
+<html>
+<head>
+  <meta charset="utf-8" />
+  <title>Map Picker</title>
+  <meta name="viewport" content="initial-scale=1, maximum-scale=1, user-scalable=no" />
+
+  <link rel="stylesheet" href="https://js.arcgis.com/4.29/@arcgis/core/assets/esri/themes/light/main.css" />
+
+  <style>
+    html, body, #viewDiv { height: 100%; width: 100%; margin: 0; padding: 0; }
+
+    #topBar {
+      position: absolute; top: 10px; left: 10px; right: 10px;
+      z-index: 20; display: flex; gap: 8px; align-items: center;
+      background: rgba(255,255,255,0.92); padding: 8px 10px; border-radius: 8px;
+      font-family: Arial, sans-serif; font-size: 13px;
+      box-shadow: 0 2px 10px rgba(0,0,0,0.12);
+    }
+    #status { flex: 1; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+    button { padding: 6px 10px; cursor: pointer; }
+
+    /* Side tools panel */
+    #toolsPanel {
+      position: absolute;
+      top: 58px;
+      left: 10px;
+      z-index: 20;
+      width: 340px;
+      max-height: calc(100vh - 80px);
+      overflow: auto;
+      background: rgba(255,255,255,0.92);
+      border-radius: 8px;
+      box-shadow: 0 2px 10px rgba(0,0,0,0.12);
+      font-family: Arial, sans-serif;
+      font-size: 13px;
+      display: none; /* toggled */
+    }
+    #toolsHeader {
+      padding: 10px 10px 6px 10px;
+      border-bottom: 1px solid rgba(0,0,0,0.08);
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+    }
+    #toolsBody { padding: 10px; }
+    .sectionTitle { font-weight: 600; margin: 8px 0 6px 0; }
+    .row { display: flex; align-items: center; gap: 8px; margin: 6px 0; }
+    .small { font-size: 12px; opacity: 0.85; }
+    select { width: 100%; padding: 6px; }
+
+    .layerItem { display: flex; gap: 8px; align-items: flex-start; padding: 4px 0; }
+    .layerItem input { margin-top: 2px; }
+    .layerText { flex: 1; }
+    .layerName { font-weight: 500; }
+    .layerMeta { font-size: 12px; opacity: 0.8; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+    .layerChildren { margin-left: 18px; border-left: 2px solid rgba(0,0,0,0.08); padding-left: 10px; }
+  </style>
+</head>
+
+<body>
+  <div id="topBar">
+    <div id="status">Loading…</div>
+    <button id="btnTools">Tools</button>
+    <button id="btnCopy">Copy coords</button>
+    <button id="btnClose">Close</button>
+  </div>
+
+  <div id="toolsPanel">
+    <div id="toolsHeader">
+      <div><strong>Map Tools</strong></div>
+      <button id="btnToolsClose">✕</button>
+    </div>
+    <div id="toolsBody">
+      <div class="sectionTitle">Basemap</div>
+      <div class="row">
+        <select id="basemapSelect"></select>
+      </div>
+      <div class="small" id="basemapHint"></div>
+
+      <div class="sectionTitle" style="margin-top:12px;">Layers</div>
+      <div id="layersList" class="small">Loading layers…</div>
+    </div>
+  </div>
+
+  <div id="viewDiv"></div>
+
+  <script type="module">
+    const statusEl = document.getElementById("status");
+    const btnTools = document.getElementById("btnTools");
+    const btnToolsClose = document.getElementById("btnToolsClose");
+    const toolsPanel = document.getElementById("toolsPanel");
+
+    const btnCopy = document.getElementById("btnCopy");
+    const btnClose = document.getElementById("btnClose");
+
+    const layersListEl = document.getElementById("layersList");
+    const basemapSelectEl = document.getElementById("basemapSelect");
+    const basemapHintEl = document.getElementById("basemapHint");
+
+    const log = (msg) => { statusEl.textContent = msg; console.log("MAP:", msg); };
+
+    window.addEventListener("error", (e) => {
+      log("JS error: " + (e.message || "unknown"));
+      console.error("window.error:", e);
+    });
+    window.addEventListener("unhandledrejection", (e) => {
+      // Keep this as MAP: so it shows in Python if you are filtering
+      log("Promise rejection: " + (e.reason?.message || e.reason || "unknown"));
+      console.error("unhandledrejection:", e);
+    });
+
+    const params = new URLSearchParams(window.location.search);
+    const webmapId = params.get("webmap") || "19f77856107a40c3a15064361f14d280";
+    const portalUrl = params.get("portalUrl") || "https://tdec.maps.arcgis.com";
+
+    const apiReady = () => (window.pywebview && window.pywebview.api);
+    const safeCall = async (method, payload) => {
+      try {
+        if (apiReady() && window.pywebview.api[method]) {
+          await window.pywebview.api[method](payload);
+        }
+      } catch (e) {
+        console.warn(method + " failed:", e);
+      }
+    };
+
+    // ---- Forward console output to Python (pywebview) ----
+    const sendConsole = async (level, args) => {
+      try {
+        if (!apiReady() || !window.pywebview.api.log_console) return;
+
+        const msg = args.map(a => {
+          if (typeof a === "string") return a;
+          try { return JSON.stringify(a); } catch { return String(a); }
+        }).join(" ");
+
+        await window.pywebview.api.log_console({ level, message: msg });
+      } catch (_) {}
+    };
+
+    ["log", "warn", "error"].forEach((level) => {
+      const original = console[level].bind(console);
+      console[level] = (...args) => {
+        original(...args);
+        if (typeof args[0] === "string" && !args[0].startsWith("MAP:")) return;
+        sendConsole(level, args);
+      };
+    });
+    // ---- End console forward ----
+
+    let lastPayload = null;
+
+    btnTools.addEventListener("click", () => {
+      toolsPanel.style.display = (toolsPanel.style.display === "none" || !toolsPanel.style.display) ? "block" : "none";
+    });
+    btnToolsClose.addEventListener("click", () => {
+      toolsPanel.style.display = "none";
+    });
+
+    log("Origin: " + window.location.origin + " | importing ArcGIS ESM…");
+
+    import esriConfig from "https://js.arcgis.com/4.29/@arcgis/core/config.js";
+    import WebMap from "https://js.arcgis.com/4.29/@arcgis/core/WebMap.js";
+    import MapView from "https://js.arcgis.com/4.29/@arcgis/core/views/MapView.js";
+    import GraphicsLayer from "https://js.arcgis.com/4.29/@arcgis/core/layers/GraphicsLayer.js";
+    import Graphic from "https://js.arcgis.com/4.29/@arcgis/core/Graphic.js";
+    import SpatialReference from "https://js.arcgis.com/4.29/@arcgis/core/geometry/SpatialReference.js";
+    import * as projection from "https://js.arcgis.com/4.29/@arcgis/core/geometry/projection.js";
+    import TileLayer from "https://js.arcgis.com/4.29/@arcgis/core/layers/TileLayer.js";
+    import Basemap from "https://js.arcgis.com/4.29/@arcgis/core/Basemap.js";
+
+    esriConfig.assetsPath = "https://js.arcgis.com/4.29/@arcgis/core/assets";
+    esriConfig.portalUrl = portalUrl;
+
+    log(`Portal: ${portalUrl} | WebMap: ${webmapId} | initializing…`);
+
+    const webmap = new WebMap({ portalItem: { id: webmapId } });
+
+    const graphics = new GraphicsLayer();
+    webmap.add(graphics);
+
+    try {
+      await webmap.load();
+      log("WebMap loaded. Creating view…");
+    } catch (err) {
+      log("WebMap load failed: " + (err?.message || err));
+      console.error(err);
+    }
+
+    const view = new MapView({ container: "viewDiv", map: webmap });
+    view.ui.components = [];
+    view.popupEnabled = false;
+
+    try {
+      await view.when();
+      const viewSR = view.spatialReference ? view.spatialReference.toJSON() : null;
+      log("Map ready. view.spatialReference=" + JSON.stringify(viewSR));
+      await safeCall("report_ready", { view_sr: viewSR });
+    } catch (err) {
+      log("MapView failed: " + (err?.message || err));
+      console.error(err);
+    }
+
+    // projection.load is optional
+    try {
+      if (projection && projection.load) await projection.load();
+    } catch (e) {
+      console.warn("projection.load failed; lat/lon may be null", e);
+    }
+
+    // ---- DIY basemap selector (named ids + custom URL basemaps) ----
+    const basemapChoices = [
+      { id: "topo-vector", label: "Topographic (vector)" },
+      { id: "osm", label: "OpenStreetMap (vector)" },
+      // { id: "streets-relief-vector", label: "Streets Relief (vector)" },
+      { id: "satellite", label: "Satellite" },
+      { id: "hybrid", label: "Hybrid" },
+      // { id: "streets-night-vector", label: "Streets Night (vector)" },
+      // { id: "gray-vector", label: "Light Gray (vector)" },
+      // { id: "dark-gray-vector", label: "Dark Gray (vector)" },
+
+      // Legacy/Scanned topo mosaic (National Geographic TOPO!/USGS paper topo mosaics)
+      {
+        id: "usa-topo-maps",
+        label: "USA Topo Maps (Legacy/Scanned Raster)",
+        url: "https://services.arcgisonline.com/arcgis/rest/services/USA_Topo_Maps/MapServer"
+      },
+
+      // Optional: USGS The National Map topo service (different product than USA_Topo_Maps)
+      {
+        id: "usgs-tnm-topo",
+        label: "USGS Topo (The National Map)",
+        url: "https://basemap.nationalmap.gov/arcgis/rest/services/USGSTopo/MapServer"
+      }
+    ];
+
+    function populateBasemaps() {
+      basemapSelectEl.innerHTML = "";
+      basemapChoices.forEach(b => {
+        const opt = document.createElement("option");
+        opt.value = b.id;
+        opt.textContent = b.label;
+        basemapSelectEl.appendChild(opt);
+      });
+
+      // try to pick something close to current basemap if possible
+      const currentId = webmap.basemap && webmap.basemap.id ? webmap.basemap.id : "";
+      const currentTitle = webmap.basemap && webmap.basemap.title ? webmap.basemap.title : "";
+
+      const match =
+        basemapChoices.find(b => b.id === currentId) ||
+        basemapChoices.find(b => b.label === currentTitle);
+
+      if (match) basemapSelectEl.value = match.id;
+
+      basemapHintEl.textContent = "Changing basemap does not affect click coordinates (still in view spatial reference).";
+    }
+
+    basemapSelectEl.addEventListener("change", async () => {
+      const choice = basemapChoices.find(b => b.id === basemapSelectEl.value);
+      if (!choice) return;
+
+      try {
+        if (choice.url) {
+          webmap.basemap = new Basemap({
+            title: choice.label,
+            baseLayers: [new TileLayer({ url: choice.url })]
+          });
+          log("Basemap set to (custom URL): " + choice.label);
+        } else {
+          webmap.basemap = Basemap.fromId(choice.id);
+          log("Basemap set to: " + choice.id);
+        }
+      } catch (e) {
+        console.warn("Basemap change failed:", e);
+        log("Basemap change failed (see console).");
+      }
+    });
+
+    populateBasemaps();
+
+    // ---- DIY layer list (with simple recursion for group layers) ----
+    function makeLayerRow(layer, idx, container, depth = 0) {
+      const item = document.createElement("div");
+      item.className = "layerItem";
+      if (depth > 0) item.style.marginLeft = `${Math.min(depth * 10, 30)}px`;
+
+      const cb = document.createElement("input");
+      cb.type = "checkbox";
+      cb.checked = !!layer.visible;
+
+      cb.addEventListener("change", () => {
+        layer.visible = cb.checked;
+        log(`Layer visibility: ${layer.title || layer.id || ("Layer " + idx)} = ${layer.visible}`);
+      });
+
+      const text = document.createElement("div");
+      text.className = "layerText";
+
+      const name = document.createElement("div");
+      name.className = "layerName";
+      name.textContent = layer.title || layer.id || ("Layer " + idx);
+
+      const meta = document.createElement("div");
+      meta.className = "layerMeta";
+      meta.title = layer.type || "";
+      meta.textContent = `type=${layer.type || "?"}`;
+
+      text.appendChild(name);
+      text.appendChild(meta);
+
+      item.appendChild(cb);
+      item.appendChild(text);
+      container.appendChild(item);
+
+      // Handle group layers if present
+      if (layer.layers && typeof layer.layers.toArray === "function") {
+        const kids = layer.layers.toArray();
+        if (kids.length) {
+          const childWrap = document.createElement("div");
+          childWrap.className = "layerChildren";
+          container.appendChild(childWrap);
+          kids.forEach((child, j) => makeLayerRow(child, `${idx}.${j + 1}`, childWrap, depth + 1));
+        }
+      }
+    }
+
+    function refreshLayerList() {
+      const layers = webmap.layers.toArray();
+      layersListEl.innerHTML = "";
+
+      if (!layers.length) {
+        layersListEl.textContent = "No operational layers found.";
+        return;
+      }
+
+      layers.forEach((layer, idx) => makeLayerRow(layer, idx + 1, layersListEl, 0));
+    }
+
+    refreshLayerList();
+    webmap.layers.on("change", refreshLayerList);
+
+    // ---- Click reporting ----
+    view.on("click", async (event) => {
+      if (event.stopPropagation) event.stopPropagation();
+
+      const mp = event.mapPoint;
+      if (!mp) return;
+
+      const sr = mp.spatialReference || view.spatialReference;
+      const wkid = sr ? (sr.latestWkid || sr.wkid || null) : null;
+      const source_sr_label = sr ? (sr.name || null) : null;
+
+      graphics.removeAll();
+      graphics.add(new Graphic({
+        geometry: mp,
+        symbol: { type: "simple-marker", style: "circle", size: 10, outline: { width: 1 } }
+      }));
+
+      let lat = null, lon = null;
+      try {
+        if (projection && projection.project) {
+          const wgs84 = new SpatialReference({ wkid: 4326 });
+          const projected = projection.project(mp, wgs84);
+          if (projected) { lon = projected.x; lat = projected.y; }
+        }
+      } catch (e) {
+        console.warn("Projection to 4326 failed:", e);
+      }
+
+      const viewSR = view.spatialReference ? view.spatialReference.toJSON() : null;
+
+      lastPayload = {
+        source: { x: mp.x, y: mp.y, wkid: wkid, sr_name: source_sr_label },
+        dest: { wkid: 4326, sr_name: "WGS 84", lat: lat, lon: lon },
+        view_sr: viewSR
+      };
+
+      log(`Click SRC(${wkid}${source_sr_label ? " " + source_sr_label : ""}): x=${mp.x.toFixed(3)} y=${mp.y.toFixed(3)} | DEST(4326 WGS 84): lat=${lat ?? "n/a"} lon=${lon ?? "n/a"}`);
+      await safeCall("report_click", lastPayload);
+    });
+
+    btnCopy.addEventListener("click", async () => {
+      if (!lastPayload) { log("Nothing to copy yet. Click the map first."); return; }
+      try {
+        await navigator.clipboard.writeText(JSON.stringify(lastPayload, null, 2));
+        log("Copied last click payload to clipboard.");
+      } catch (e) {
+        console.warn("Clipboard write failed:", e);
+        log("Clipboard copy failed (see console).");
+      }
+    });
+
+    btnClose.addEventListener("click", async () => {
+      try {
+        if (apiReady() && window.pywebview.api.request_close) {
+          await window.pywebview.api.request_close();
+        } else {
+          window.close();
+        }
+      } catch (e) {
+        window.close();
+      }
+    });
+  </script>
+</body>
+</html>
