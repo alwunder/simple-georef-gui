@@ -123,6 +123,12 @@ class GeoRefApp(tk.Tk):
         self.projection_value = None
         self.projection_epsg = None
         self.projection_units = None
+        self.gcp_input_epsg_memory = None
+        self.export_options_memory = {
+            "format": "GeoJSON",
+            "include_custom_aoi": True,
+            "include_image_extent": True,
+        }
         self._temp_pdf_image = None
         self.arcgis_session = None
 

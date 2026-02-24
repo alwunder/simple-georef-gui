@@ -189,7 +189,7 @@ class TiffOptionsDialog(tk.Toplevel):
 class ExportVectorFeaturesDialog(tk.Toplevel):
     """Dialog for selecting export vector feature options."""
 
-    def __init__(self, parent, has_custom_aoi=False):
+    def __init__(self, parent, has_custom_aoi=False, initial_options=None):
         super().__init__(parent)
         self.title("Export Vector Features")
         self.transient(parent)
@@ -197,9 +197,16 @@ class ExportVectorFeaturesDialog(tk.Toplevel):
         self.protocol("WM_DELETE_WINDOW", self._on_cancel)
         self.result = None
 
-        self.format_var = tk.StringVar(value=EXPORT_FORMATS[0])
-        self.custom_aoi_var = tk.BooleanVar(value=has_custom_aoi)
-        self.image_extent_var = tk.BooleanVar(value=True)
+        initial_options = initial_options or {}
+        initial_format = initial_options.get("format", EXPORT_FORMATS[0])
+        if initial_format not in EXPORT_FORMATS:
+            initial_format = EXPORT_FORMATS[0]
+        initial_custom_aoi = bool(initial_options.get("include_custom_aoi", has_custom_aoi))
+        initial_image_extent = bool(initial_options.get("include_image_extent", True))
+
+        self.format_var = tk.StringVar(value=initial_format)
+        self.custom_aoi_var = tk.BooleanVar(value=initial_custom_aoi)
+        self.image_extent_var = tk.BooleanVar(value=initial_image_extent)
 
         main = ttk.Frame(self, padding=8)
         main.grid(row=0, column=0, sticky="nsew")
@@ -272,8 +279,8 @@ class ExportVectorFeaturesDialog(tk.Toplevel):
         self.destroy()
 
     @classmethod
-    def prompt(cls, parent, has_custom_aoi=False):
-        dialog = cls(parent, has_custom_aoi=has_custom_aoi)
+    def prompt(cls, parent, has_custom_aoi=False, initial_options=None):
+        dialog = cls(parent, has_custom_aoi=has_custom_aoi, initial_options=initial_options)
         parent.wait_window(dialog)
         return dialog.result
 
@@ -566,12 +573,17 @@ class ArcGISLayerSelectionDialog(tk.Toplevel):
 class ReferencePointDialog(simpledialog.Dialog):
     """Dialog to capture map coordinates and input CRS for a reference point."""
 
-    def __init__(self, parent, epsg_options):
+    def __init__(self, parent, epsg_options, initial_epsg_code=None):
         self.epsg_options = epsg_options
         self.x_var = tk.StringVar()
         self.y_var = tk.StringVar()
         self.display_options = [f"{code} - {label}" for code, label in epsg_options]
         default_display = self.display_options[0] if self.display_options else ""
+        if initial_epsg_code is not None:
+            for (code, _), display in zip(epsg_options, self.display_options):
+                if str(code) == str(initial_epsg_code):
+                    default_display = display
+                    break
         self.epsg_var = tk.StringVar(value=default_display)
         self.display_to_epsg = {display: code for (code, _), display in zip(epsg_options, self.display_options)}
         super().__init__(parent, title="Map Coordinates")
@@ -624,9 +636,9 @@ class ReferencePointDialog(simpledialog.Dialog):
 class AzimuthReferencePointDialog(ReferencePointDialog):
     """Reference point dialog with azimuth line options."""
 
-    def __init__(self, parent, epsg_options):
+    def __init__(self, parent, epsg_options, initial_epsg_code=None):
         self.selected_action = None
-        super().__init__(parent, epsg_options)
+        super().__init__(parent, epsg_options, initial_epsg_code=initial_epsg_code)
 
     def buttonbox(self):
         box = ttk.Frame(self)
@@ -916,6 +928,7 @@ class GeoRefActions:
                 controller.projection_value = None
                 controller.projection_units = None
                 controller.projection_epsg = None
+                controller.gcp_input_epsg_memory = None
                 controller.reset_georef_inputs()
                 controller.update_window_title()
                 controller.generate_thumbnail(filename)
@@ -1278,9 +1291,14 @@ class GeoRefActions:
             self.select_identify_tool()
             return
         pixel_x, pixel_y = controller.zoom_widget.canvas_to_image_coords(event.x, event.y)
-        dialog = ReferencePointDialog(controller, INPUT_EPSG_OPTIONS)
+        dialog = ReferencePointDialog(
+            controller,
+            INPUT_EPSG_OPTIONS,
+            initial_epsg_code=getattr(controller, "gcp_input_epsg_memory", None),
+        )
         if not getattr(dialog, "result", None):
             return
+        controller.gcp_input_epsg_memory = dialog.result.get("epsg")
 
         try:
             input_x = self._parse_coordinate_input(dialog.result["x"], axis_label="x")
@@ -1373,10 +1391,15 @@ class GeoRefActions:
             self.select_identify_tool()
             return
         pixel_x, pixel_y = controller.zoom_widget.canvas_to_image_coords(event.x, event.y)
-        dialog = AzimuthReferencePointDialog(controller, INPUT_EPSG_OPTIONS)
+        dialog = AzimuthReferencePointDialog(
+            controller,
+            INPUT_EPSG_OPTIONS,
+            initial_epsg_code=getattr(controller, "gcp_input_epsg_memory", None),
+        )
         if not getattr(dialog, "result", None):
             controller.set_message_text("Azimuth input canceled. Click the image to choose a control point.")
             return
+        controller.gcp_input_epsg_memory = dialog.result.get("epsg")
 
         try:
             input_x = self._parse_coordinate_input(dialog.result["x"], axis_label="x")
@@ -2307,7 +2330,12 @@ class GeoRefActions:
             return
 
         has_custom_aoi = self._has_custom_aoi()
-        dialog_result = ExportVectorFeaturesDialog.prompt(controller, has_custom_aoi=has_custom_aoi)
+        export_options_memory = getattr(controller, "export_options_memory", None)
+        dialog_result = ExportVectorFeaturesDialog.prompt(
+            controller,
+            has_custom_aoi=has_custom_aoi,
+            initial_options=export_options_memory,
+        )
         if not dialog_result:
             return
         if not dialog_result["include_custom_aoi"] and not dialog_result["include_image_extent"]:
@@ -2317,6 +2345,18 @@ class GeoRefActions:
         if dialog_result["include_custom_aoi"] and not has_custom_aoi:
             messagebox.showerror("Export Vector Features", "No custom AOI is available to export.")
             return
+
+        if export_options_memory is None:
+            export_options_memory = {
+                "format": EXPORT_FORMATS[0],
+                "include_custom_aoi": True,
+                "include_image_extent": True,
+            }
+        export_options_memory["format"] = dialog_result["format"]
+        if has_custom_aoi:
+            export_options_memory["include_custom_aoi"] = dialog_result["include_custom_aoi"]
+        export_options_memory["include_image_extent"] = dialog_result["include_image_extent"]
+        controller.export_options_memory = export_options_memory
 
         image_name = controller.current_image_display_name
         if not image_name and controller.current_image_path:
