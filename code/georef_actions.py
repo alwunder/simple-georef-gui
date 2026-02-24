@@ -2338,6 +2338,14 @@ class GeoRefActions:
         )
         if not dialog_result:
             return
+        if not dialog_result["include_custom_aoi"] and not dialog_result["include_image_extent"]:
+            messagebox.showerror("Export Vector Features", "Select at least one AOI option to export.")
+            return
+
+        if dialog_result["include_custom_aoi"] and not has_custom_aoi:
+            messagebox.showerror("Export Vector Features", "No custom AOI is available to export.")
+            return
+
         if export_options_memory is None:
             export_options_memory = {
                 "format": EXPORT_FORMATS[0],
@@ -2349,13 +2357,6 @@ class GeoRefActions:
             export_options_memory["include_custom_aoi"] = dialog_result["include_custom_aoi"]
         export_options_memory["include_image_extent"] = dialog_result["include_image_extent"]
         controller.export_options_memory = export_options_memory
-        if not dialog_result["include_custom_aoi"] and not dialog_result["include_image_extent"]:
-            messagebox.showerror("Export Vector Features", "Select at least one AOI option to export.")
-            return
-
-        if dialog_result["include_custom_aoi"] and not has_custom_aoi:
-            messagebox.showerror("Export Vector Features", "No custom AOI is available to export.")
-            return
 
         image_name = controller.current_image_display_name
         if not image_name and controller.current_image_path:
