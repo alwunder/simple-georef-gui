@@ -1245,7 +1245,7 @@ class GeoRefActions:
                 "Switch to Standard GCPs",
                 (
                     "Switching to the standard GCP method will keep only the initial control point and "
-                    "remove synthetic control points. Continue?"
+                    "remove synthetic control points, azimuth graphics/data, and scale graphics/data. Continue?"
                 ),
             )
             if not confirm_switch:
@@ -1253,9 +1253,7 @@ class GeoRefActions:
             controller.reset_gcp_table()
             controller.georef_mode = "standard"
             controller._update_gcp_method_label(controller.georef_solution_method)
-            controller.azimuth_inputs = None
-            controller.azimuth_reference = None
-            controller.azimuth_line_points = []
+            self._clear_synthetic_georef_artifacts()
             if keep_point and keep_point[0] and keep_point[1]:
                 controller.add_reference_point(
                     keep_point[0][0], keep_point[0][1], keep_point[1][0], keep_point[1][1]
@@ -1798,14 +1796,14 @@ class GeoRefActions:
         try:
             if preview_item and canvas.type(preview_item) == 'line':
                 canvas.coords(preview_item, *coords)
-                canvas.itemconfigure(preview_item, fill="#444444", dash=(4, 3), width=1)
+                canvas.itemconfigure(preview_item, fill="#ffd400", dash=(6, 4), width=3)
             else:
                 self._clear_azimuth_preview()
                 controller.azimuth_preview_item = canvas.create_line(
                     *coords,
-                    fill="#444444",
-                    dash=(4, 3),
-                    width=1,
+                    fill="#ffd400",
+                    dash=(6, 4),
+                    width=3,
                     tags=('azimuth-preview',),
                 )
             canvas.tag_raise(controller.azimuth_preview_item)
@@ -1846,19 +1844,37 @@ class GeoRefActions:
         try:
             if preview_item and canvas.type(preview_item) == 'line':
                 canvas.coords(preview_item, *coords)
-                canvas.itemconfigure(preview_item, fill="#444444", dash=(4, 3), width=1)
+                canvas.itemconfigure(preview_item, fill="#ff8c00", dash=(6, 4), width=3)
             else:
                 self._clear_scale_preview()
                 controller.scale_preview_item = canvas.create_line(
                     *coords,
-                    fill="#444444",
-                    dash=(4, 3),
-                    width=1,
+                    fill="#ff8c00",
+                    dash=(6, 4),
+                    width=3,
                     tags=('scale-preview',),
                 )
             canvas.tag_raise(controller.scale_preview_item)
         except Exception:
             self._clear_scale_preview()
+
+    def _clear_synthetic_georef_artifacts(self):
+        controller = self.controller
+        self._clear_azimuth_preview()
+        self._clear_scale_preview()
+        controller.azimuth_inputs = None
+        controller.azimuth_reference = None
+        controller.azimuth_line_points = []
+        controller.azimuth_type = None
+        controller.scale_line_points = []
+        controller.i_sb0 = None
+        controller.j_sb0 = None
+        controller.i_sb1 = None
+        controller.j_sb1 = None
+        controller.Dm_scale = None
+        controller.scale_value = None
+        controller.map_units_per_pixel = None
+        controller.synthetic_control_points = None
 
     def _clear_scale_preview(self):
         controller = self.controller
