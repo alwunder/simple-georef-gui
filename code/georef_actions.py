@@ -1844,8 +1844,18 @@ class GeoRefActions:
     def _build_geotiff_tiffinfo(self):
         controller = self.controller
         epsg_code = int(str(controller.projection_epsg).strip())
-        model_type_key = 2 if 4000 <= epsg_code < 5000 else 1
-        coordinate_system_key = 2048 if model_type_key == 2 else 3072
+
+        from pyproj import CRS
+
+        crs = CRS.from_user_input(epsg_code)
+        if crs.is_projected:
+            model_type_key = 1
+            coordinate_system_key = 3072
+        elif crs.is_geographic:
+            model_type_key = 2
+            coordinate_system_key = 2048
+        else:
+            raise ValueError(f"Unsupported CRS type for GeoTIFF export: {crs.type_name}")
 
         a1, a2 = float(controller.affine_matrix[0, 0]), float(controller.affine_matrix[0, 1])
         b1, b2 = float(controller.affine_matrix[1, 0]), float(controller.affine_matrix[1, 1])
