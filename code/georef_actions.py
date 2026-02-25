@@ -708,6 +708,193 @@ class AzimuthOrientationDialog(simpledialog.Dialog):
         self.result = self.orientation_var.get()
 
 
+class ProjectionDialog(simpledialog.Dialog):
+    """Dialog to set or clear the map projection using EPSG or CRS files."""
+
+    def __init__(self, parent, epsg_options, initial_epsg_code=None):
+        self.epsg_options = epsg_options
+        self.display_options = [f"{code} - {label}" for code, label in epsg_options]
+        self.display_to_epsg = {display: code for (code, _), display in zip(epsg_options, self.display_options)}
+        self.epsg_var = tk.StringVar()
+        self.loaded_projection_var = tk.StringVar(value="")
+        self.loaded_projection_name = None
+        self.loaded_projection_units = None
+        self.loaded_projection_epsg = None
+        self.clear_requested = False
+
+        if initial_epsg_code is not None:
+            initial_epsg_code = str(initial_epsg_code)
+            for display_text, epsg_code in self.display_to_epsg.items():
+                if str(epsg_code) == initial_epsg_code:
+                    self.epsg_var.set(display_text)
+                    break
+            if not self.epsg_var.get():
+                self.epsg_var.set(initial_epsg_code)
+
+        super().__init__(parent, title="Set Projection")
+
+    def body(self, master):
+        instruction = (
+            "Choose a common projection, enter a custom EPSG/WKID value, or load a PRJ/PROJJSON definition. "
+            "Use Clear PRJ to remove projection information."
+        )
+        ttk.Label(master, text=instruction, wraplength=420, justify="left").grid(
+            row=0, column=0, columnspan=3, sticky="w", pady=(0, 10)
+        )
+
+        ttk.Label(master, text="Projection EPSG/WKID:").grid(row=1, column=0, sticky="e", padx=(0, 6))
+        self.epsg_combo = ttk.Combobox(
+            master,
+            textvariable=self.epsg_var,
+            values=self.display_options,
+            state="normal",
+            width=34,
+        )
+        self.epsg_combo.grid(row=1, column=1, sticky="w")
+        self.epsg_combo.bind("<<ComboboxSelected>>", self._on_epsg_selected)
+
+        ttk.Button(master, text="Load PRJ/PROJJSON", command=self._on_load_projection_file).grid(
+            row=1, column=2, sticky="w", padx=(8, 0)
+        )
+
+        ttk.Label(master, text="Loaded definition:").grid(row=2, column=0, sticky="ne", padx=(0, 6), pady=(8, 0))
+        self.loaded_projection_label = ttk.Label(
+            master,
+            textvariable=self.loaded_projection_var,
+            wraplength=330,
+            justify="left",
+        )
+        self.loaded_projection_label.grid(row=2, column=1, columnspan=2, sticky="w", pady=(8, 0))
+
+        return self.epsg_combo
+
+    def buttonbox(self):
+        box = ttk.Frame(self)
+        box.pack(side=tk.BOTTOM, fill=tk.X, pady=(14, 0))
+
+        ttk.Button(box, text="OK", command=self.ok).pack(side=tk.LEFT, padx=(4, 6))
+        ttk.Button(box, text="Clear PRJ", command=self._on_clear).pack(side=tk.LEFT, padx=(0, 6))
+        ttk.Button(box, text="Cancel", command=self.cancel).pack(side=tk.LEFT)
+
+        self.bind("<Return>", self.ok)
+        self.bind("<Escape>", self.cancel)
+
+    def _on_epsg_selected(self, _event=None):
+        if self.epsg_var.get() in self.display_to_epsg:
+            self.loaded_projection_var.set("")
+            self.loaded_projection_name = None
+            self.loaded_projection_units = None
+            self.loaded_projection_epsg = None
+
+    def _on_load_projection_file(self):
+        from pyproj import CRS
+
+        file_path = filedialog.askopenfilename(
+            parent=self,
+            title="Load Projection Definition",
+            filetypes=[("Projection files", "*.prj *.projjson *.json"), ("All files", "*.*")],
+        )
+        if not file_path:
+            return
+
+        try:
+            _, extension = os.path.splitext(file_path)
+            extension = extension.lower()
+            with open(file_path, "r", encoding="utf-8") as projection_file:
+                projection_text = projection_file.read()
+            if extension == ".prj":
+                loaded_crs = CRS.from_wkt(projection_text)
+            else:
+                loaded_crs = CRS.from_json(projection_text)
+
+            coordinate_system_json = loaded_crs.coordinate_system.to_json_dict() if loaded_crs.coordinate_system else {}
+            axis_items = coordinate_system_json.get("axis", []) if isinstance(coordinate_system_json, dict) else []
+            axis_units = []
+            for axis_item in axis_items:
+                unit_value = axis_item.get("unit")
+                if isinstance(unit_value, dict):
+                    axis_units.append(str(unit_value.get("name", "unknown")))
+                elif unit_value:
+                    axis_units.append(str(unit_value))
+            unique_units = list(dict.fromkeys(axis_units))
+
+            self.loaded_projection_name = loaded_crs.name
+            self.loaded_projection_units = unique_units[0] if unique_units else "unknown"
+            authority_epsg = loaded_crs.to_epsg(min_confidence=25)
+            self.loaded_projection_epsg = str(authority_epsg) if authority_epsg else None
+
+            if self.loaded_projection_epsg:
+                self.epsg_var.set(self.loaded_projection_epsg)
+            self.loaded_projection_var.set(
+                f"{os.path.basename(file_path)}\n"
+                f"Name: {self.loaded_projection_name}\n"
+                f"Detected EPSG: {self.loaded_projection_epsg or 'None (custom CRS)'}\n"
+                f"Units: {self.loaded_projection_units}"
+            )
+        except Exception as exc:
+            messagebox.showerror("Projection file error", f"Unable to load projection file:\n{exc}", parent=self)
+
+    def _on_clear(self):
+        self.clear_requested = True
+        self.result = {"clear": True}
+        self.destroy()
+
+    def validate(self):
+        if self.clear_requested:
+            return True
+
+        epsg_text = self.epsg_var.get().strip()
+        if epsg_text in self.display_to_epsg:
+            epsg_text = str(self.display_to_epsg[epsg_text])
+        elif " - " in epsg_text:
+            epsg_text = epsg_text.split(" - ", 1)[0].strip()
+
+        if self.loaded_projection_var.get() and not epsg_text:
+            messagebox.showerror(
+                "EPSG required",
+                "Loaded projection definitions need a datum/projection EPSG for coordinate conversion.\n"
+                "Select or enter an EPSG/WKID value.",
+                parent=self,
+            )
+            return False
+
+        if not epsg_text:
+            self.result = {"clear": True}
+            return True
+
+        if not epsg_text.isdigit():
+            messagebox.showerror("Invalid projection", "EPSG/WKID must be numeric.", parent=self)
+            return False
+
+        self._validated_epsg = epsg_text
+        return True
+
+    def apply(self):
+        if getattr(self, "clear_requested", False):
+            self.result = {"clear": True}
+            return
+
+        epsg_code = getattr(self, "_validated_epsg", self.epsg_var.get().strip())
+        use_loaded_metadata = (
+            bool(self.loaded_projection_var.get())
+            and self.loaded_projection_epsg is not None
+            and str(epsg_code) == str(self.loaded_projection_epsg)
+        )
+        projection_name = self.loaded_projection_name if use_loaded_metadata else None
+        projection_units = self.loaded_projection_units if use_loaded_metadata else None
+        self.result = {
+            "clear": False,
+            "epsg": epsg_code,
+            "name": projection_name,
+            "units": projection_units,
+        }
+
+    @classmethod
+    def prompt(cls, parent, epsg_options, initial_epsg_code=None):
+        dialog = cls(parent, epsg_options, initial_epsg_code=initial_epsg_code)
+        return dialog.result
+
+
 class GeoRefActions:
     """Encapsulate command callbacks operating on a :class:`GeoRefApp`."""
 
@@ -1160,21 +1347,30 @@ class GeoRefActions:
 
     def set_projection(self):
         controller = self.controller
-        result = simpledialog.askstring("Set Projection", "Enter WKID (EPSG) for projection [blank to clear]:")
-        if result is not None:
-            if result.strip() == "":
+        dialog_result = ProjectionDialog.prompt(
+            controller,
+            INPUT_EPSG_OPTIONS,
+            initial_epsg_code=getattr(controller, "projection_epsg", None),
+        )
+        if dialog_result is not None:
+            if dialog_result.get("clear"):
                 controller.projection_value = None
                 controller.projection_units = None
                 controller.projection_epsg = None
             else:
-                crs_input = result.strip()
-                try:
-                    crs_name, crs_unit = epsg_pyproj(crs_input)
-                    controller.projection_value = crs_name
-                    controller.projection_units = crs_unit
-                    controller.projection_epsg = crs_input
-                except Exception as exc:
-                    messagebox.showerror("Invalid projection", f"Could not set projection: {exc}")
+                crs_input = dialog_result.get("epsg", "").strip()
+                if not crs_input:
+                    controller.projection_value = None
+                    controller.projection_units = None
+                    controller.projection_epsg = None
+                else:
+                    try:
+                        crs_name, crs_unit = epsg_pyproj(crs_input)
+                        controller.projection_value = dialog_result.get("name") or crs_name
+                        controller.projection_units = dialog_result.get("units") or crs_unit
+                        controller.projection_epsg = crs_input
+                    except Exception as exc:
+                        messagebox.showerror("Invalid projection", f"Could not set projection: {exc}")
         controller.update_info_label()
         controller.update_gcp_table_units()
 
