@@ -875,17 +875,23 @@ class ProjectionDialog(simpledialog.Dialog):
             return
 
         epsg_code = getattr(self, "_validated_epsg", self.epsg_var.get().strip())
+        use_loaded_metadata = (
+            bool(self.loaded_projection_var.get())
+            and self.loaded_projection_epsg is not None
+            and str(epsg_code) == str(self.loaded_projection_epsg)
+        )
+        projection_name = self.loaded_projection_name if use_loaded_metadata else None
+        projection_units = self.loaded_projection_units if use_loaded_metadata else None
         self.result = {
             "clear": False,
             "epsg": epsg_code,
-            "name": self.loaded_projection_name,
-            "units": self.loaded_projection_units,
+            "name": projection_name,
+            "units": projection_units,
         }
 
     @classmethod
     def prompt(cls, parent, epsg_options, initial_epsg_code=None):
         dialog = cls(parent, epsg_options, initial_epsg_code=initial_epsg_code)
-        parent.wait_window(dialog)
         return dialog.result
 
 
