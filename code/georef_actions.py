@@ -735,10 +735,10 @@ class ProjectionDialog(simpledialog.Dialog):
 
     def body(self, master):
         instruction = (
-            "Choose a common projection, enter a custom EPSG/WKID value, or load a PRJ/PROJJSON definition. "
-            "Use Clear PRJ to remove projection information."
+            "Select a projection from the list, enter a EPSG/WKID value, or load an Esri PRJ or PROJJSON definition. "
+            "Use Clear Projection to remove projection information."
         )
-        ttk.Label(master, text=instruction, wraplength=420, justify="left").grid(
+        ttk.Label(master, text=instruction, wraplength=485, justify="left").grid(
             row=0, column=0, columnspan=3, sticky="w", pady=(0, 10)
         )
 
@@ -761,7 +761,7 @@ class ProjectionDialog(simpledialog.Dialog):
         self.loaded_projection_label = ttk.Label(
             master,
             textvariable=self.loaded_projection_var,
-            wraplength=330,
+            wraplength=350,
             justify="left",
         )
         self.loaded_projection_label.grid(row=2, column=1, columnspan=2, sticky="w", pady=(8, 0))
@@ -770,10 +770,10 @@ class ProjectionDialog(simpledialog.Dialog):
 
     def buttonbox(self):
         box = ttk.Frame(self)
-        box.pack(side=tk.BOTTOM, fill=tk.X, pady=(14, 0))
+        box.pack(side=tk.BOTTOM, fill=tk.X, pady=(14, 6))
 
         ttk.Button(box, text="OK", command=self.ok).pack(side=tk.LEFT, padx=(4, 6))
-        ttk.Button(box, text="Clear PRJ", command=self._on_clear).pack(side=tk.LEFT, padx=(0, 6))
+        ttk.Button(box, text="Clear Pojection", command=self._on_clear).pack(side=tk.LEFT, padx=(0, 6))
         ttk.Button(box, text="Cancel", command=self.cancel).pack(side=tk.LEFT)
 
         self.bind("<Return>", self.ok)
@@ -853,7 +853,7 @@ class ProjectionDialog(simpledialog.Dialog):
             messagebox.showerror(
                 "EPSG required",
                 "Loaded projection definitions need a datum/projection EPSG for coordinate conversion.\n"
-                "Select or enter an EPSG/WKID value.",
+                "Select, enter, or load a projection with a valid EPSG/WKID datum value.",
                 parent=self,
             )
             return False
