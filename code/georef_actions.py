@@ -912,7 +912,7 @@ class GeoRefActions:
         controller = self.controller
         return {
             "open_file": self.open_file,
-            "save_image_as": self.save_image_as,
+            "save_as_tiff": self.save_as_tiff,
             "export_world_file": self.export_world_file,
             "export_vector_features": self.export_vector_features,
             "zoom_full_extent": self.zoom_full_extent,
@@ -2883,7 +2883,7 @@ class GeoRefActions:
             messagebox.showerror("Error", f"Failed to save file: {exc}")
             return False
 
-    def save_image_as(self):
+    def save_as_tiff(self):
         controller = self.controller
         if not controller.current_image_path:
             messagebox.showerror("Error", "Open an image before saving.")

@@ -57,7 +57,7 @@ def create_menubar(root, callbacks):
 
     file_menu = tk.Menu(menubar, tearoff=0)
     file_menu.add_command(label="Open Image...", command=callbacks["open_file"], accelerator="Ctrl+O")
-    file_menu.add_command(label="Save Image As...", command=callbacks["save_image_as"], accelerator="Ctrl+Shift+S")
+    file_menu.add_command(label="Save As TIFF Image...", command=callbacks["save_as_tiff"], accelerator="Ctrl+Shift+S")
     file_menu.add_separator()
     file_menu.add_command(label="Export World File...", command=callbacks["export_world_file"])
     file_menu.add_command(label="Export Vector Features...", command=callbacks["export_vector_features"])
@@ -113,9 +113,9 @@ def create_toolbar(parent, callbacks, button_style="Toolbar.TButton"):
         ),
         (
             "Save Image As",
-            callbacks["save_image_as"],
+            callbacks["save_as_tiff"],
             "code/assets/SaveCopy_ea35.png",
-            "Save image as...",
+            "Save as TIFF image...",
         ),
         (
             "Separator",
