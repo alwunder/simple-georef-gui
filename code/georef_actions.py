@@ -1342,7 +1342,7 @@ class GeoRefActions:
     def set_projection(self):
         controller = self.controller
         dialog_result = ProjectionDialog.prompt(
-            controller.root,
+            controller,
             INPUT_EPSG_OPTIONS,
             initial_epsg_code=getattr(controller, "projection_epsg", None),
         )
