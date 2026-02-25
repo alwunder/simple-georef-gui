@@ -10,6 +10,7 @@ import tkinter as tk
 from tkinter import filedialog, messagebox, simpledialog, ttk
 
 from PIL import Image
+from PIL.TiffImagePlugin import ImageFileDirectory_v2
 
 from .georef_canvas import ZoomPanCanvas
 from .georef_crs_trans import coord_transform, convert_dms_to_dd, epsg_pyproj, write_worldfile
@@ -60,7 +61,7 @@ class TiffOptionsDialog(tk.Toplevel):
         ("zstd", "Zstandard is a lossless compression algorithm with fast compression and decompression, striking a balance between the high compression of algorithms like LZMA/xz and the high speed of algorithms like LZ4.")
     ]
 
-    def __init__(self, parent):
+    def __init__(self, parent, has_georeferencing=False, has_projection=False):
         super().__init__(parent)
         self.title("TIFF Options")
         self.transient(parent)
@@ -71,6 +72,10 @@ class TiffOptionsDialog(tk.Toplevel):
         self.compression_var = tk.StringVar(value=self.COMPRESSION_OPTIONS[0][0])
         self.quality_var = tk.StringVar(value="75")
         self.bigtiff_var = tk.BooleanVar(value=False)
+        self.geotiff_header_var = tk.BooleanVar(value=False)
+        self.write_worldfile_var = tk.BooleanVar(value=False)
+        self.has_georeferencing = bool(has_georeferencing)
+        self.has_projection = bool(has_projection)
 
         main = ttk.Frame(self, padding=4)
         main.grid(row=0, column=0, sticky="nsew")
@@ -109,8 +114,40 @@ class TiffOptionsDialog(tk.Toplevel):
         self.bigtiff_check = ttk.Checkbutton(main, text="Save as BigTIFF (files larger than 4GB)", variable=self.bigtiff_var)
         self.bigtiff_check.grid(row=4, column=0, columnspan=10, sticky="w", padx=4)
 
+        self.geotiff_header_check = ttk.Checkbutton(
+            main,
+            text="Embed GeoTIFF georeferencing metadata in output TIFF",
+            variable=self.geotiff_header_var,
+        )
+        self.geotiff_header_check.grid(row=5, column=0, columnspan=10, sticky="w", padx=4)
+
+        self.write_worldfile_check = ttk.Checkbutton(
+            main,
+            text="Write world file (.tfw) with TIFF output",
+            variable=self.write_worldfile_var,
+        )
+        self.write_worldfile_check.grid(row=6, column=0, columnspan=10, sticky="w", padx=4)
+
+        georef_help = (
+            "GeoTIFF metadata and world file export require a valid georeferencing solution (at least three "
+            "control points or a synthetic solution)."
+        )
+        if self.has_georeferencing and not self.has_projection:
+            georef_help = (
+                "Georeferencing is available. Set an EPSG projection to include CRS information in the GeoTIFF "
+                "header."
+            )
+        self.georef_status_label = ttk.Label(main, text=georef_help, wraplength=460, justify="left")
+        self.georef_status_label.grid(row=7, column=0, columnspan=10, sticky="w", padx=4, pady=(2, 0))
+
+        if not self.has_georeferencing:
+            self.geotiff_header_check.state(["disabled"])
+            self.write_worldfile_check.state(["disabled"])
+        elif not self.has_projection:
+            self.geotiff_header_check.state(["disabled"])
+
         button_frame = ttk.Frame(main)
-        button_frame.grid(row=5, column=0, columnspan=2, pady=(14, 0), sticky="e")
+        button_frame.grid(row=8, column=0, columnspan=2, pady=(14, 0), sticky="e")
 
         ok_button = ttk.Button(button_frame, text="OK", command=self._on_ok)
         ok_button.grid(row=0, column=0, padx=(0, 6))
@@ -172,6 +209,8 @@ class TiffOptionsDialog(tk.Toplevel):
             "compression": compression,
             "quality": quality_value,
             "bigtiff": self.bigtiff_var.get(),
+            "geotiff_header": self.geotiff_header_var.get(),
+            "write_worldfile": self.write_worldfile_var.get(),
         }
         self.destroy()
 
@@ -180,8 +219,8 @@ class TiffOptionsDialog(tk.Toplevel):
         self.destroy()
 
     @classmethod
-    def prompt(cls, parent):
-        dialog = cls(parent)
+    def prompt(cls, parent, has_georeferencing=False, has_projection=False):
+        dialog = cls(parent, has_georeferencing=has_georeferencing, has_projection=has_projection)
         parent.wait_window(dialog)
         return dialog.result
 
@@ -1732,6 +1771,29 @@ class GeoRefActions:
                 return False
         return True
 
+    def _has_valid_georeferencing_solution(self):
+        controller = self.controller
+        if not controller.zoom_widget:
+            return False
+        has_standard_gcps = len(controller.ref_points) >= 3
+        synthetic_ctr = getattr(controller, "synthetic_control_points", None)
+        has_synthetic = synthetic_ctr is not None and all(
+            synthetic_ctr.get(key) for key in ("P1_img", "P2_img", "P3_img", "P1_map", "P2_map", "P3_map")
+        )
+        if not has_standard_gcps and not has_synthetic:
+            return False
+        if controller.affine_matrix is None or controller.translation_vector is None:
+            controller.update_georef_inputs()
+        if controller.affine_matrix is None or controller.translation_vector is None:
+            return False
+        return True
+
+    def _has_projection_epsg(self):
+        projection_epsg = getattr(self.controller, "projection_epsg", None)
+        if projection_epsg is None:
+            return False
+        return str(projection_epsg).strip() != ""
+
     def _validate_worldfile_requirements(self):
         controller = self.controller
         if not controller.zoom_widget:
@@ -1774,6 +1836,42 @@ class GeoRefActions:
         reference_name = display_name or (os.path.basename(current_path) if current_path else "georef_image")
         base_name = os.path.splitext(reference_name)[0] or "georef_image"
         return f"{base_name}.{worldfile_extension}"
+
+    def _build_tiff_worldfile_output_path(self, tiff_filename):
+        tiff_basename, _ext = os.path.splitext(tiff_filename)
+        return f"{tiff_basename}.tfw"
+
+    def _build_geotiff_tiffinfo(self):
+        controller = self.controller
+        epsg_code = int(str(controller.projection_epsg).strip())
+        model_type_key = 2 if 4000 <= epsg_code < 5000 else 1
+        coordinate_system_key = 2048 if model_type_key == 2 else 3072
+
+        a1, a2 = float(controller.affine_matrix[0, 0]), float(controller.affine_matrix[0, 1])
+        b1, b2 = float(controller.affine_matrix[1, 0]), float(controller.affine_matrix[1, 1])
+        a0, b0 = float(controller.translation_vector[0]), float(controller.translation_vector[1])
+
+        model_transformation_tag = (
+            a1, a2, 0.0, a0,
+            b1, b2, 0.0, b0,
+            0.0, 0.0, 1.0, 0.0,
+            0.0, 0.0, 0.0, 1.0,
+        )
+
+        geokeys = [
+            (1024, 0, 1, model_type_key),
+            (1025, 0, 1, 1),
+            (coordinate_system_key, 0, 1, epsg_code),
+        ]
+
+        geokey_directory = [1, 1, 0, len(geokeys)]
+        for geokey in geokeys:
+            geokey_directory.extend(geokey)
+
+        tiff_info = ImageFileDirectory_v2()
+        tiff_info[34264] = model_transformation_tag  # ModelTransformationTag
+        tiff_info[34735] = tuple(int(value) for value in geokey_directory)  # GeoKeyDirectoryTag
+        return tiff_info
 
     def _prompt_export_existing_aoi(self):
         controller = self.controller
@@ -2902,7 +3000,13 @@ class GeoRefActions:
         if not filename:
             return
 
-        options = TiffOptionsDialog.prompt(controller)
+        has_georeferencing = self._has_valid_georeferencing_solution()
+        has_projection = self._has_projection_epsg()
+        options = TiffOptionsDialog.prompt(
+            controller,
+            has_georeferencing=has_georeferencing,
+            has_projection=has_projection,
+        )
         if not options:
             return
 
@@ -2911,6 +3015,19 @@ class GeoRefActions:
             save_kwargs["quality"] = options["quality"]
         if options["bigtiff"]:
             save_kwargs["bigtiff"] = True
+
+        if options["geotiff_header"]:
+            if not has_georeferencing:
+                messagebox.showerror("Save Image", "A valid georeferencing solution is required to embed GeoTIFF metadata.")
+                return
+            if not has_projection:
+                messagebox.showerror("Save Image", "Set an EPSG projection before embedding GeoTIFF metadata.")
+                return
+            try:
+                save_kwargs["tiffinfo"] = self._build_geotiff_tiffinfo()
+            except Exception as exc:
+                messagebox.showerror("Save Image", f"Failed to prepare GeoTIFF metadata:\n{exc}")
+                return
 
         try:
             with Image.open(controller.current_image_path) as img:
@@ -2924,4 +3041,27 @@ class GeoRefActions:
             messagebox.showerror("Save Image", f"Failed to save TIFF:\n{exc}")
             return
 
-        messagebox.showinfo("Save Image", "TIFF image saved successfully.")
+        if options["write_worldfile"]:
+            if not has_georeferencing:
+                messagebox.showerror("Save Image", "A valid georeferencing solution is required to write a world file.")
+                return
+            worldfile_output_path = self._build_tiff_worldfile_output_path(filename)
+            try:
+                write_worldfile(
+                    controller.affine_matrix,
+                    controller.translation_vector,
+                    output_path=worldfile_output_path,
+                    extension="tfw",
+                )
+            except Exception as exc:
+                messagebox.showerror("Save Image", f"TIFF saved, but world file export failed:\n{exc}")
+                return
+
+        success_message = "TIFF image saved successfully."
+        if options["geotiff_header"] and options["write_worldfile"]:
+            success_message = "TIFF image saved with GeoTIFF metadata and a world file."
+        elif options["geotiff_header"]:
+            success_message = "TIFF image saved with GeoTIFF metadata."
+        elif options["write_worldfile"]:
+            success_message = "TIFF image saved with a world file."
+        messagebox.showinfo("Save Image", success_message)
