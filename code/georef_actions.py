@@ -1039,6 +1039,7 @@ class GeoRefActions:
             "set_scale": self.set_scale,
             "set_projection": self.set_projection,
             "save_georef_info": self.save_georef_info,
+            "load_georef_info": self.load_georef_info,
             "toggle_center_crosshair": self.toggle_center_crosshair,
             "exit": controller.quit,
             "define_ground_control_azimuth": self.define_ground_control_azimuth,
@@ -3182,6 +3183,141 @@ class GeoRefActions:
         except Exception as exc:
             messagebox.showerror("Error", f"Failed to save file: {exc}")
             return False
+
+    def load_georef_info(self):
+        controller = self.controller
+        if not getattr(controller, "zoom_widget", None):
+            messagebox.showerror("Load Georeferencing Info", "Open an image before loading georeferencing info.")
+            return False
+
+        filename = filedialog.askopenfilename(
+            title="Load Georeferencing Info",
+            filetypes=[("JSON Files", "*.json"), ("Text Files", "*.txt"), ("All Files", "*.*")]
+        )
+        if not filename:
+            return False
+
+        try:
+            with open(filename, "r", encoding="utf-8") as infile:
+                georef_payload = json.load(infile)
+        except Exception as exc:
+            messagebox.showerror("Load Georeferencing Info", f"Failed to read file: {exc}")
+            return False
+
+        if not isinstance(georef_payload, dict):
+            messagebox.showerror("Load Georeferencing Info", "The selected file is not a valid georeferencing JSON object.")
+            return False
+
+        image_payload = georef_payload.get("image") or {}
+        loaded_image_width = image_payload.get("width")
+        loaded_image_height = image_payload.get("height")
+        current_image_width = int(controller.zoom_widget.imwidth)
+        current_image_height = int(controller.zoom_widget.imheight)
+        if (
+            isinstance(loaded_image_width, (int, float))
+            and isinstance(loaded_image_height, (int, float))
+            and (
+                int(loaded_image_width) != current_image_width
+                or int(loaded_image_height) != current_image_height
+            )
+        ):
+            apply_anyway = messagebox.askyesno(
+                "Image Dimensions Do Not Match",
+                (
+                    "The georeferencing JSON was saved from an image with dimensions "
+                    f"{int(loaded_image_width)}x{int(loaded_image_height)}, but the current image is "
+                    f"{current_image_width}x{current_image_height}.\n\n"
+                    "Applying these control points may be invalid. Continue anyway?"
+                ),
+            )
+            if not apply_anyway:
+                return False
+
+        projection_payload = georef_payload.get("projection") or {}
+        controller.projection_epsg = projection_payload.get("epsg")
+        controller.projection_value = projection_payload.get("name")
+        controller.projection_units = projection_payload.get("units")
+
+        scale_payload = georef_payload.get("scale") or {}
+        controller.scale_line_points = self._deserialize_points(scale_payload.get("scale_line_points"))
+        controller.Dm_scale = scale_payload.get("image_scale_distance")
+        controller.scale_value = scale_payload.get("scale_value")
+        controller.map_units_per_pixel = scale_payload.get("map_units_per_pixel")
+
+        azimuth_payload = georef_payload.get("azimuth") or {}
+        azimuth_reference_payload = azimuth_payload.get("reference") or {}
+        controller.azimuth_reference = {
+            "pixel": self._deserialize_point(azimuth_reference_payload.get("pixel")),
+            "map": self._deserialize_point(azimuth_reference_payload.get("map")),
+        }
+        if not controller.azimuth_reference["pixel"] and not controller.azimuth_reference["map"]:
+            controller.azimuth_reference = None
+        controller.azimuth_line_points = self._deserialize_points(azimuth_payload.get("line_points"))
+        controller.azimuth_type = azimuth_payload.get("type")
+        controller.azimuth_inputs = azimuth_payload.get("inputs")
+
+        area_payload = georef_payload.get("area_of_interest") or {}
+        controller.area_of_interest_points = self._deserialize_points(area_payload.get("image_points"))
+        controller.area_of_interest_map_coords = self._deserialize_points(area_payload.get("map_points"))
+
+        saved_gcps = georef_payload.get("gcps") or []
+        if controller.gcp_table_panel:
+            controller.gcp_table_panel.clear_rows()
+            for row_index, gcp_entry in enumerate(saved_gcps, start=1):
+                if not isinstance(gcp_entry, dict):
+                    continue
+                try:
+                    controller.gcp_table_panel.add_gcp_row(
+                        row_index,
+                        float(gcp_entry.get("image_i")),
+                        float(gcp_entry.get("image_j")),
+                        float(gcp_entry.get("map_x")),
+                        float(gcp_entry.get("map_y")),
+                        enabled=bool(gcp_entry.get("enabled", True)),
+                    )
+                except Exception:
+                    continue
+
+        saved_mode = georef_payload.get("georef_mode")
+        if saved_mode in {"standard", "synthetic"}:
+            controller.georef_mode = saved_mode
+        else:
+            controller.georef_mode = "standard"
+
+        saved_solution_method = georef_payload.get("solution_method")
+        if saved_solution_method in {"standard", "least_squares", "synthetic"}:
+            controller.georef_solution_method = saved_solution_method
+        else:
+            controller.georef_solution_method = None
+
+        controller.update_gcp_table_units()
+        controller.update_georef_inputs()
+        controller.update_area_of_interest_map_coords()
+        controller.update_info_label()
+        self._refresh_overlay_graphics()
+
+        messagebox.showinfo("Load Georeferencing Info", "Georeferencing info loaded successfully.")
+        return True
+
+    @staticmethod
+    def _deserialize_point(point_data):
+        if not isinstance(point_data, (list, tuple)) or len(point_data) != 2:
+            return None
+        try:
+            return float(point_data[0]), float(point_data[1])
+        except Exception:
+            return None
+
+    def _deserialize_points(self, points_data):
+        if not isinstance(points_data, list):
+            return []
+        points = []
+        for point_data in points_data:
+            point_value = self._deserialize_point(point_data)
+            if point_value is None:
+                continue
+            points.append(point_value)
+        return points
 
     def save_as_tiff(self):
         controller = self.controller
