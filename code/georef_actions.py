@@ -585,10 +585,14 @@ class ArcGISLayerSelectionDialog(tk.Toplevel):
         self.bind("<Return>", lambda _event: self._on_ok())
         self.bind("<Escape>", lambda _event: self._on_cancel())
         self.bind("<Control-f>", lambda _event: filter_entry.focus_set())
-        filter_entry.bind("<Return>", lambda _event: self._populate_tree())
+        filter_entry.bind("<Return>", self._on_filter_entry_return)
 
         self.after(10, self._center_over_parent)
         self.grab_set()
+
+    def _on_filter_entry_return(self, _event):
+        self._populate_tree()
+        return "break"
 
     def _populate_tree(self):
         self.tree.delete(*self.tree.get_children())
