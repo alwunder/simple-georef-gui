@@ -32,34 +32,51 @@ class ProgressDialog(tk.Toplevel):
         self.title("Working...")
         self.protocol("WM_DELETE_WINDOW", lambda: None)
 
+        self.dialog_width = 500
+        self.dialog_height = 150
         self.progress_message = tk.StringVar(value="Task message")
 
         frame = ttk.Frame(self, padding=16)
         frame.grid(row=0, column=0, sticky="nsew")
 
-        self.message_label = ttk.Label(frame, textvariable=self.progress_message)
-        self.message_label.grid(row=0, column=0, pady=(0, 10))
+        self.message_label = ttk.Label(
+            frame,
+            textvariable=self.progress_message,
+            wraplength=self.dialog_width - 40,
+            justify="left",
+            anchor="w",
+        )
+        self.message_label.grid(row=0, column=0, sticky="ew", pady=(0, 10))
 
-        self.progressbar = ttk.Progressbar(frame, mode="indeterminate", length=260)
+        self.progressbar = ttk.Progressbar(frame, mode="indeterminate", length=self.dialog_width - 40)
         self.progressbar.grid(row=1, column=0, sticky="ew")
 
         frame.columnconfigure(0, weight=1)
+        self.geometry(f"{self.dialog_width}x{self.dialog_height}")
+        self.minsize(self.dialog_width, self.dialog_height)
+        self.maxsize(self.dialog_width, self.dialog_height)
 
     def show(self, title_text="Working...", message_text="Task message"):
         """Display the dialog with the provided title/label."""
 
-        self.progress_message.set(message_text)
+        is_visible = bool(self.winfo_viewable())
         self.title(title_text)
-        self.progressbar.start(10)
+        self.update_message(message_text)
+        if not is_visible:
+            self.progressbar.start(10)
+            self._center_over_parent()
+            self.deiconify()
+            self.lift(self.parent)
+
+    def update_message(self, message_text):
+        self.progress_message.set(message_text)
         self.update_idletasks()
-        self._center_over_parent()
-        self.deiconify()
-        self.lift(self.parent)
 
     def hide(self):
         """Hide the dialog and stop the animation."""
 
-        self.progressbar.stop()
+        if self.winfo_viewable():
+            self.progressbar.stop()
         self.withdraw()
 
     def _center_over_parent(self):
@@ -70,11 +87,9 @@ class ProgressDialog(tk.Toplevel):
         parent_y = self.parent.winfo_rooty()
         parent_w = self.parent.winfo_width()
         parent_h = self.parent.winfo_height()
-        width = self.winfo_reqwidth()
-        height = self.winfo_reqheight()
-        x = parent_x + max(0, (parent_w - width) // 2)
-        y = parent_y + max(0, (parent_h - height) // 2)
-        self.geometry(f"{width}x{height}+{x}+{y}")
+        x = parent_x + max(0, (parent_w - self.dialog_width) // 2)
+        y = parent_y + max(0, (parent_h - self.dialog_height) // 2)
+        self.geometry(f"{self.dialog_width}x{self.dialog_height}+{x}+{y}")
 
 # ---------------------------
 # Main Application
