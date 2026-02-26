@@ -131,6 +131,8 @@ class GeoRefApp(tk.Tk):
         }
         self._temp_pdf_image = None
         self.arcgis_session = None
+        self.arcgis_layer_cache = None
+        self.arcgis_layer_filter = ""
 
         # UI references
         self.thumbnail_photo = None
