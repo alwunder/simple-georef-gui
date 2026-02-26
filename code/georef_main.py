@@ -32,34 +32,61 @@ class ProgressDialog(tk.Toplevel):
         self.title("Working...")
         self.protocol("WM_DELETE_WINDOW", lambda: None)
 
+        self.dialog_width = 350
+        self.dialog_height = 150
         self.progress_message = tk.StringVar(value="Task message")
+        self._progress_running = False
 
-        frame = ttk.Frame(self, padding=16)
-        frame.grid(row=0, column=0, sticky="nsew")
+        container = ttk.Frame(self, padding=(12, 12, 12, 12))
+        container.pack(fill="both", expand=True)
 
-        self.message_label = ttk.Label(frame, textvariable=self.progress_message)
-        self.message_label.grid(row=0, column=0, pady=(0, 10))
+        progressbar_container = ttk.Frame(container)
+        progressbar_container.pack(side="bottom", fill="x")
 
-        self.progressbar = ttk.Progressbar(frame, mode="indeterminate", length=260)
-        self.progressbar.grid(row=1, column=0, sticky="ew")
+        self.message_label = ttk.Label(
+            container,
+            textvariable=self.progress_message,
+            wraplength=self.dialog_width - 32,
+            justify="left",
+            anchor="nw",
+        )
+        self.message_label.pack(fill="both", expand=True, pady=(0, 8))
 
-        frame.columnconfigure(0, weight=1)
+        self.progressbar = ttk.Progressbar(
+            progressbar_container,
+            mode="indeterminate",
+            orient="horizontal",
+            length=self.dialog_width - 32,
+        )
+        self.progressbar.pack(fill="x")
+        self.geometry(f"{self.dialog_width}x{self.dialog_height}")
+        self.minsize(self.dialog_width, self.dialog_height)
+        self.maxsize(self.dialog_width, self.dialog_height)
 
     def show(self, title_text="Working...", message_text="Task message"):
         """Display the dialog with the provided title/label."""
 
-        self.progress_message.set(message_text)
+        is_visible = bool(self.winfo_viewable())
         self.title(title_text)
-        self.progressbar.start(10)
+        self.update_message(message_text)
+        if not self._progress_running:
+            self.progressbar.start(10)
+            self._progress_running = True
+        if not is_visible:
+            self._center_over_parent()
+            self.deiconify()
+            self.lift(self.parent)
+
+    def update_message(self, message_text):
+        self.progress_message.set(message_text)
         self.update_idletasks()
-        self._center_over_parent()
-        self.deiconify()
-        self.lift(self.parent)
 
     def hide(self):
         """Hide the dialog and stop the animation."""
 
-        self.progressbar.stop()
+        if self._progress_running:
+            self.progressbar.stop()
+            self._progress_running = False
         self.withdraw()
 
     def _center_over_parent(self):
@@ -70,11 +97,9 @@ class ProgressDialog(tk.Toplevel):
         parent_y = self.parent.winfo_rooty()
         parent_w = self.parent.winfo_width()
         parent_h = self.parent.winfo_height()
-        width = self.winfo_reqwidth()
-        height = self.winfo_reqheight()
-        x = parent_x + max(0, (parent_w - width) // 2)
-        y = parent_y + max(0, (parent_h - height) // 2)
-        self.geometry(f"{width}x{height}+{x}+{y}")
+        x = parent_x + max(0, (parent_w - self.dialog_width) // 2)
+        y = parent_y + max(0, (parent_h - self.dialog_height) // 2)
+        self.geometry(f"{self.dialog_width}x{self.dialog_height}+{x}+{y}")
 
 # ---------------------------
 # Main Application
@@ -131,6 +156,8 @@ class GeoRefApp(tk.Tk):
         }
         self._temp_pdf_image = None
         self.arcgis_session = None
+        self.arcgis_layer_cache = None
+        self.arcgis_layer_filter = ""
 
         # UI references
         self.thumbnail_photo = None
