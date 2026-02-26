@@ -436,7 +436,7 @@ class LayerSelectionDialog(tk.Toplevel):
 class ArcGISLoginDialog(tk.Toplevel):
     """Dialog to collect ArcGIS Online portal credentials."""
 
-    def __init__(self, parent, portal_url="", username="", authenticate_callback=None):
+    def __init__(self, parent, portal_url="", username="", query_text="", authenticate_callback=None):
         super().__init__(parent)
         self.title("ArcGIS Online Sign In")
         self.transient(parent)
@@ -448,6 +448,7 @@ class ArcGISLoginDialog(tk.Toplevel):
         self.portal_var = tk.StringVar(value=portal_url)
         self.username_var = tk.StringVar(value=username)
         self.password_var = tk.StringVar()
+        self.query_text_var = tk.StringVar(value=query_text)
         self.status_var = tk.StringVar(value="Enter credentials and select Sign In.")
 
         main = ttk.Frame(self, padding=8)
@@ -466,11 +467,15 @@ class ArcGISLoginDialog(tk.Toplevel):
         password_entry = ttk.Entry(main, textvariable=self.password_var, width=32, show="*")
         password_entry.grid(row=2, column=1, sticky="w", pady=4)
 
+        ttk.Label(main, text="Layer query (optional):").grid(row=3, column=0, sticky="e", padx=(0, 6), pady=4)
+        query_entry = ttk.Entry(main, textvariable=self.query_text_var, width=42)
+        query_entry.grid(row=3, column=1, sticky="ew", pady=4)
+
         status_label = ttk.Label(main, textvariable=self.status_var, foreground="#1f4f82", wraplength=360)
-        status_label.grid(row=3, column=0, columnspan=2, sticky="w", pady=(8, 0))
+        status_label.grid(row=4, column=0, columnspan=2, sticky="w", pady=(8, 0))
 
         button_frame = ttk.Frame(main)
-        button_frame.grid(row=4, column=0, columnspan=2, sticky="e", pady=(12, 0))
+        button_frame.grid(row=5, column=0, columnspan=2, sticky="e", pady=(12, 0))
         self.sign_in_button = ttk.Button(button_frame, text="Sign In", command=self._on_ok)
         self.sign_in_button.grid(row=0, column=0, padx=(0, 6))
         ttk.Button(button_frame, text="Cancel", command=self._on_cancel).grid(row=0, column=1)
@@ -501,18 +506,19 @@ class ArcGISLoginDialog(tk.Toplevel):
         portal_url = self.portal_var.get().strip()
         username = self.username_var.get().strip()
         password = self.password_var.get()
+        query_text = self.query_text_var.get().strip()
         if not portal_url or not username or not password:
             messagebox.showerror("Sign In", "Portal URL, username, and password are required.")
             return
         if self.authenticate_callback is None:
-            self.result = {"portal_url": portal_url, "username": username, "password": password}
+            self.result = {"portal_url": portal_url, "username": username, "password": password, "query_text": query_text}
             self.destroy()
             return
 
         self.sign_in_button.configure(state="disabled")
         self._set_status(f"Signing in to {portal_url} as {username}...")
         self.update_idletasks()
-        login_result = self.authenticate_callback(portal_url, username, password, self._set_status)
+        login_result = self.authenticate_callback(portal_url, username, password, query_text, self._set_status)
         if login_result:
             self.result = login_result
             self.destroy()
@@ -529,11 +535,12 @@ class ArcGISLoginDialog(tk.Toplevel):
         self.update_idletasks()
 
     @classmethod
-    def prompt(cls, parent, portal_url="", username="", authenticate_callback=None):
+    def prompt(cls, parent, portal_url="", username="", query_text="", authenticate_callback=None):
         dialog = cls(
             parent,
             portal_url=portal_url,
             username=username,
+            query_text=query_text,
             authenticate_callback=authenticate_callback,
         )
         parent.wait_window(dialog)
@@ -2430,7 +2437,7 @@ class GeoRefActions:
         if status_callback is not None:
             status_callback(message)
 
-    def _authenticate_arcgis_login(self, portal_url, username, password, status_callback=None):
+    def _authenticate_arcgis_login(self, portal_url, username, password, query_text="", status_callback=None):
         self._set_arcgis_status(status_callback, f"Signing in to {portal_url} as {username}...")
         try:
             from arcgis.gis import GIS
@@ -2444,7 +2451,7 @@ class GeoRefActions:
 
         resolved_username = getattr(gis.users.me, "username", username)
         self._set_arcgis_status(status_callback, f"Signed in as {resolved_username}.")
-        return {"gis": gis, "portal_url": portal_url, "username": resolved_username}
+        return {"gis": gis, "portal_url": portal_url, "username": resolved_username, "query_text": query_text}
 
     def _connect_arcgis(self, force_prompt=False):
         controller = self.controller
@@ -2466,29 +2473,48 @@ class GeoRefActions:
 
         portal_url = ""
         username = ""
+        query_text = ""
         if existing_session:
             portal_url = existing_session.get("portal_url", "")
             username = existing_session.get("username", "")
+            query_text = existing_session.get("query_text", "")
         portal_url = portal_url or "https://tdec.maps.arcgis.com"
 
         login_result = ArcGISLoginDialog.prompt(
             controller,
             portal_url=portal_url,
             username=username,
+            query_text=query_text,
             authenticate_callback=self._authenticate_arcgis_login,
         )
         if not login_result:
             return None
 
         controller.arcgis_session = login_result
+        controller.show_progress("ArcGIS Online", "Loading hosted feature layers...")
+        try:
+            layers = self._get_arcgis_editable_layers(
+                login_result["gis"],
+                query_text=login_result.get("query_text", ""),
+                status_callback=lambda message: controller.show_progress("ArcGIS Online", message),
+            )
+        finally:
+            controller.hide_progress()
+
+        controller.arcgis_layer_cache = {
+            "portal_url": login_result.get("portal_url"),
+            "username": login_result.get("username"),
+            "query_text": login_result.get("query_text", ""),
+            "layers": layers,
+        }
         return controller.arcgis_session
 
-    def _get_arcgis_editable_layers(self, gis, status_callback=None):
+    def _get_arcgis_editable_layers(self, gis, query_text="", status_callback=None):
         editable_layers = []
         user = gis.users.me
-        query_string = (
-            f"owner:{user.username} type:\"Feature*\""
-        )
+        query_string = f"owner:{user.username} type:\"Feature*\""
+        if query_text:
+            query_string = f"{query_string} {query_text}"
         try:
             items = gis.content.search(query=query_string, max_items=-1)
         except Exception:
@@ -2538,7 +2564,8 @@ class GeoRefActions:
         return (
             layer_cache.get("portal_url") == session.get("portal_url")
             and layer_cache.get("username") == session.get("username")
-            and layer_cache.get("layers")
+            and layer_cache.get("query_text", "") == session.get("query_text", "")
+            and layer_cache.get("layers") is not None
         )
 
     def _get_arcgis_layer_epsg(self, layer):
@@ -2599,12 +2626,19 @@ class GeoRefActions:
                 print("ArcGIS Online: Using cached editable layer list.")
             else:
                 controller.show_progress("ArcGIS Online", "Loading hosted feature layers...")
-                layers = self._get_arcgis_editable_layers(gis)
-                controller.hide_progress()
+                try:
+                    layers = self._get_arcgis_editable_layers(
+                        gis,
+                        query_text=session.get("query_text", ""),
+                        status_callback=lambda message: controller.show_progress("ArcGIS Online", message),
+                    )
+                finally:
+                    controller.hide_progress()
                 if layers:
                     controller.arcgis_layer_cache = {
                         "portal_url": session.get("portal_url"),
                         "username": session.get("username"),
+                        "query_text": session.get("query_text", ""),
                         "layers": layers,
                     }
             if layers:
@@ -2655,6 +2689,7 @@ class GeoRefActions:
             return "retry_export_dialog"
 
         controller.show_progress("ArcGIS Online", "Uploading features...")
+        self._set_arcgis_status(lambda message: controller.show_progress("ArcGIS Online", message), "Submitting features to ArcGIS Online...")
         try:
             edit_result = target_layer.edit_features(adds=features)
         except Exception as exc:
@@ -2663,6 +2698,7 @@ class GeoRefActions:
             messagebox.showerror("ArcGIS Online", f"Upload failed: {exc}")
             return "retry_export_dialog"
 
+        self._set_arcgis_status(lambda message: controller.show_progress("ArcGIS Online", message), "Upload completed. Processing response...")
         controller.hide_progress()
         add_results = edit_result.get("addResults") if isinstance(edit_result, dict) else None
         if add_results and all(result.get("success") for result in add_results):
