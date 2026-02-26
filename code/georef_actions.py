@@ -2289,7 +2289,7 @@ class GeoRefActions:
 
     def _prompt_scale_units(self):
         while True:
-            result = simpledialog.askstring("Measure Image Scale", "Enter number of map units")
+            result = simpledialog.askstring("Measure Image Scale", "Enter number of projected map units represented by the line:")
             if result is None:
                 return None
             try:
