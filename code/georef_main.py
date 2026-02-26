@@ -36,23 +36,31 @@ class ProgressDialog(tk.Toplevel):
         self.dialog_height = 150
         self.progress_message = tk.StringVar(value="Task message")
 
-        frame = ttk.Frame(self, padding=16)
-        frame.grid(row=0, column=0, sticky="nsew")
+        self.columnconfigure(0, weight=1)
+        self.rowconfigure(0, weight=1)
+
+        container = ttk.Frame(self, padding=(12, 12, 12, 12))
+        container.grid(row=0, column=0, sticky="nsew")
+        container.columnconfigure(0, weight=1)
+        container.rowconfigure(0, weight=1)
+
+        self.message_frame = ttk.Frame(container, height=92)
+        self.message_frame.grid(row=0, column=0, sticky="nsew")
+        self.message_frame.grid_propagate(False)
+        self.message_frame.columnconfigure(0, weight=1)
+        self.message_frame.rowconfigure(0, weight=1)
 
         self.message_label = ttk.Label(
-            frame,
+            self.message_frame,
             textvariable=self.progress_message,
-            wraplength=self.dialog_width - 40,
+            wraplength=self.dialog_width - 32,
             justify="left",
-            anchor="w",
+            anchor="nw",
         )
         self.message_label.grid(row=0, column=0, sticky="nsew")
 
-        self.progressbar = ttk.Progressbar(frame, mode="indeterminate", length=self.dialog_width - 40)
-        self.progressbar.grid(row=1, column=0, sticky="sew", pady=(10, 0))
-
-        frame.columnconfigure(0, weight=1)
-        frame.rowconfigure(0, weight=1)
+        self.progressbar = ttk.Progressbar(container, mode="indeterminate", length=self.dialog_width - 32)
+        self.progressbar.grid(row=1, column=0, sticky="sew", pady=(8, 0))
         self.geometry(f"{self.dialog_width}x{self.dialog_height}")
         self.minsize(self.dialog_width, self.dialog_height)
         self.maxsize(self.dialog_width, self.dialog_height)
