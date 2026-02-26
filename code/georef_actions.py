@@ -4,8 +4,10 @@ import importlib
 import json
 import math
 import os
+import queue
 import tempfile
 import threading
+import time
 import tkinter as tk
 from tkinter import filedialog, messagebox, simpledialog, ttk
 
@@ -2437,6 +2439,49 @@ class GeoRefActions:
         if status_callback is not None:
             status_callback(message)
 
+    @staticmethod
+    def _drain_progress_messages(status_queue, controller, title_text):
+        while True:
+            try:
+                next_message = status_queue.get_nowait()
+            except queue.Empty:
+                break
+            controller.show_progress(title_text, next_message)
+
+    def _run_with_progress_dialog(self, title_text, initial_message, worker_callback):
+        controller = self.controller
+        status_queue = queue.Queue()
+        result_holder = {"value": None, "error": None}
+
+        def status_callback(message_text):
+            status_queue.put(message_text)
+
+        def worker():
+            try:
+                result_holder["value"] = worker_callback(status_callback)
+            except Exception as exc:
+                result_holder["error"] = exc
+
+        controller.show_progress(title_text, initial_message)
+        worker_thread = threading.Thread(target=worker, daemon=True)
+        worker_thread.start()
+
+        while worker_thread.is_alive():
+            self._drain_progress_messages(status_queue, controller, title_text)
+            try:
+                controller.update()
+            except tk.TclError:
+                break
+            time.sleep(0.02)
+
+        worker_thread.join(timeout=0.2)
+        self._drain_progress_messages(status_queue, controller, title_text)
+        controller.hide_progress()
+
+        if result_holder["error"] is not None:
+            raise result_holder["error"]
+        return result_holder["value"]
+
     def _authenticate_arcgis_login(self, portal_url, username, password, query_text="", status_callback=None):
         self._set_arcgis_status(status_callback, f"Signing in to {portal_url} as {username}...")
         try:
@@ -2491,15 +2536,20 @@ class GeoRefActions:
             return None
 
         controller.arcgis_session = login_result
-        controller.show_progress("ArcGIS Online", "Loading hosted feature layers...")
         try:
-            layers = self._get_arcgis_editable_layers(
-                login_result["gis"],
-                query_text=login_result.get("query_text", ""),
-                status_callback=lambda message: controller.show_progress("ArcGIS Online", message),
+            layers = self._run_with_progress_dialog(
+                "ArcGIS Online",
+                "Loading hosted feature layers...",
+                lambda status_callback: self._get_arcgis_editable_layers(
+                    login_result["gis"],
+                    query_text=login_result.get("query_text", ""),
+                    status_callback=status_callback,
+                ),
             )
-        finally:
-            controller.hide_progress()
+        except Exception as exc:
+            messagebox.showerror("ArcGIS Online", f"Unable to load hosted feature layers: {exc}")
+            controller.arcgis_session = None
+            return None
 
         controller.arcgis_layer_cache = {
             "portal_url": login_result.get("portal_url"),
@@ -2625,15 +2675,19 @@ class GeoRefActions:
                 layers = layer_cache.get("layers", [])
                 print("ArcGIS Online: Using cached editable layer list.")
             else:
-                controller.show_progress("ArcGIS Online", "Loading hosted feature layers...")
                 try:
-                    layers = self._get_arcgis_editable_layers(
-                        gis,
-                        query_text=session.get("query_text", ""),
-                        status_callback=lambda message: controller.show_progress("ArcGIS Online", message),
+                    layers = self._run_with_progress_dialog(
+                        "ArcGIS Online",
+                        "Loading hosted feature layers...",
+                        lambda status_callback: self._get_arcgis_editable_layers(
+                            gis,
+                            query_text=session.get("query_text", ""),
+                            status_callback=status_callback,
+                        ),
                     )
-                finally:
-                    controller.hide_progress()
+                except Exception as exc:
+                    messagebox.showerror("ArcGIS Online", f"Unable to load hosted feature layers: {exc}")
+                    return "retry_export_dialog"
                 if layers:
                     controller.arcgis_layer_cache = {
                         "portal_url": session.get("portal_url"),
@@ -2688,18 +2742,17 @@ class GeoRefActions:
             messagebox.showerror("ArcGIS Online", "No features were prepared for upload.")
             return "retry_export_dialog"
 
-        controller.show_progress("ArcGIS Online", "Uploading features...")
-        self._set_arcgis_status(lambda message: controller.show_progress("ArcGIS Online", message), "Submitting features to ArcGIS Online...")
         try:
-            edit_result = target_layer.edit_features(adds=features)
+            edit_result = self._run_with_progress_dialog(
+                "ArcGIS Online",
+                "Uploading features...",
+                lambda status_callback: self._submit_arcgis_features(target_layer, features, status_callback),
+            )
         except Exception as exc:
-            controller.hide_progress()
             controller.arcgis_layer_cache = None
             messagebox.showerror("ArcGIS Online", f"Upload failed: {exc}")
             return "retry_export_dialog"
 
-        self._set_arcgis_status(lambda message: controller.show_progress("ArcGIS Online", message), "Upload completed. Processing response...")
-        controller.hide_progress()
         add_results = edit_result.get("addResults") if isinstance(edit_result, dict) else None
         if add_results and all(result.get("success") for result in add_results):
             messagebox.showinfo("ArcGIS Online", "Features uploaded successfully.")
@@ -2711,6 +2764,12 @@ class GeoRefActions:
         controller.arcgis_layer_cache = None
         messagebox.showerror("ArcGIS Online", "Upload failed. Check ArcGIS Online for details.")
         return "retry_export_dialog"
+
+    def _submit_arcgis_features(self, target_layer, features, status_callback=None):
+        self._set_arcgis_status(status_callback, "Submitting features to ArcGIS Online...")
+        edit_result = target_layer.edit_features(adds=features)
+        self._set_arcgis_status(status_callback, "Upload completed. Processing response...")
+        return edit_result
 
     def export_world_file(self):
         controller = self.controller
