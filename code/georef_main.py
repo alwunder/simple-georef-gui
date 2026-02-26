@@ -32,7 +32,7 @@ class ProgressDialog(tk.Toplevel):
         self.title("Working...")
         self.protocol("WM_DELETE_WINDOW", lambda: None)
 
-        self.dialog_width = 500
+        self.dialog_width = 350
         self.dialog_height = 150
         self.progress_message = tk.StringVar(value="Task message")
 
@@ -46,12 +46,13 @@ class ProgressDialog(tk.Toplevel):
             justify="left",
             anchor="w",
         )
-        self.message_label.grid(row=0, column=0, sticky="ew", pady=(0, 10))
+        self.message_label.grid(row=0, column=0, sticky="nsew")
 
         self.progressbar = ttk.Progressbar(frame, mode="indeterminate", length=self.dialog_width - 40)
-        self.progressbar.grid(row=1, column=0, sticky="ew")
+        self.progressbar.grid(row=1, column=0, sticky="sew", pady=(10, 0))
 
         frame.columnconfigure(0, weight=1)
+        frame.rowconfigure(0, weight=1)
         self.geometry(f"{self.dialog_width}x{self.dialog_height}")
         self.minsize(self.dialog_width, self.dialog_height)
         self.maxsize(self.dialog_width, self.dialog_height)
