@@ -3261,22 +3261,40 @@ class GeoRefActions:
         controller.area_of_interest_map_coords = self._deserialize_points(area_payload.get("map_points"))
 
         saved_gcps = georef_payload.get("gcps") or []
+        parsed_reference_points = []
         if controller.gcp_table_panel:
             controller.gcp_table_panel.clear_rows()
-            for row_index, gcp_entry in enumerate(saved_gcps, start=1):
-                if not isinstance(gcp_entry, dict):
-                    continue
-                try:
-                    controller.gcp_table_panel.add_gcp_row(
-                        row_index,
-                        float(gcp_entry.get("image_i")),
-                        float(gcp_entry.get("image_j")),
-                        float(gcp_entry.get("map_x")),
-                        float(gcp_entry.get("map_y")),
-                        enabled=bool(gcp_entry.get("enabled", True)),
-                    )
-                except Exception:
-                    continue
+        for row_index, gcp_entry in enumerate(saved_gcps, start=1):
+            if not isinstance(gcp_entry, dict):
+                continue
+            try:
+                image_i = float(gcp_entry.get("image_i"))
+                image_j = float(gcp_entry.get("image_j"))
+                map_x = float(gcp_entry.get("map_x"))
+                map_y = float(gcp_entry.get("map_y"))
+            except Exception:
+                continue
+            parsed_reference_points.append((image_i, image_j, map_x, map_y))
+            if controller.gcp_table_panel:
+                controller.gcp_table_panel.add_gcp_row(
+                    row_index,
+                    image_i,
+                    image_j,
+                    map_x,
+                    map_y,
+                    enabled=bool(gcp_entry.get("enabled", True)),
+                )
+        controller.ref_points = parsed_reference_points
+
+        synthetic_payload = georef_payload.get("synthetic_control_points") or {}
+        parsed_synthetic_points = {}
+        if isinstance(synthetic_payload, dict):
+            for point_key in ("P1_img", "P2_img", "P3_img", "P1_map", "P2_map", "P3_map"):
+                parsed_synthetic_points[point_key] = self._deserialize_point(synthetic_payload.get(point_key))
+            for key, value in synthetic_payload.items():
+                if key not in parsed_synthetic_points:
+                    parsed_synthetic_points[key] = value
+        controller.synthetic_control_points = parsed_synthetic_points or None
 
         saved_mode = georef_payload.get("georef_mode")
         if saved_mode in {"standard", "synthetic"}:
