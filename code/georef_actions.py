@@ -3113,11 +3113,11 @@ class GeoRefActions:
             return [float(vector[0]), float(vector[1])]
 
         initial_name = None
-        if controller.current_image_path:
+        if controller.current_image_display_name:
+            initial_name = os.path.splitext(controller.current_image_display_name)[0]
+        elif controller.current_image_path:
             image_filename = os.path.basename(controller.current_image_path)
             initial_name = os.path.splitext(image_filename)[0]
-        elif controller.current_image_display_name:
-            initial_name = os.path.splitext(controller.current_image_display_name)[0]
 
         filename = filedialog.asksaveasfilename(
             title="Save Georeferencing Info",
