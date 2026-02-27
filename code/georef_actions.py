@@ -2159,14 +2159,19 @@ class GeoRefActions:
         try:
             if preview_item and canvas.type(preview_item) == 'line':
                 canvas.coords(preview_item, *coords)
-                canvas.itemconfigure(preview_item, fill="#444444", dash=(4, 3), width=1)
+                canvas.itemconfigure(
+                    preview_item,
+                    fill=self.AOI_OUTLINE_COLOR,
+                    dash=(4, 3),
+                    width=2,
+                )
             else:
                 self._clear_area_of_interest_preview()
                 controller.area_of_interest_preview_item = canvas.create_line(
                     *coords,
-                    fill="#444444",
+                    fill=self.AOI_OUTLINE_COLOR,
                     dash=(4, 3),
-                    width=1,
+                    width=2,
                     tags=('aoi-preview',),
                 )
             canvas.tag_raise(controller.area_of_interest_preview_item)
