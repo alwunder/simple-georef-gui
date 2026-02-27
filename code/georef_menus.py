@@ -89,6 +89,7 @@ def create_menubar(root, callbacks):
     )
     georef_menu.add_separator()
     georef_menu.add_command(label="Save Georeferencing Info", command=callbacks["save_georef_info"])
+    georef_menu.add_command(label="Load Georeferencing Info", command=callbacks["load_georef_info"])
     menubar.add_cascade(label="Georeference", menu=georef_menu)
 
     root.config(menu=menubar)
@@ -218,6 +219,12 @@ def create_toolbar(parent, callbacks, button_style="Toolbar.TButton"):
             callbacks["save_georef_info"],
             "code/assets/SaveAs_e792.png",
             "Save georeferencing information",
+        ),
+        (
+            "Load Georef Info",
+            callbacks["load_georef_info"],
+            "code/assets/SaveLocal_e78c.png",
+            "Load georeferencing information from JSON",
         ),
         (
             "Export World File",
