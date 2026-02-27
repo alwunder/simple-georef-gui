@@ -1969,7 +1969,7 @@ class GeoRefActions:
         if prompt is None:
             return False
         if prompt:
-            return bool(self.save_georef_info())
+            return bool(self.export_vector_features())
         return True
 
     def _clear_area_of_interest_shape(self):
@@ -2813,7 +2813,7 @@ class GeoRefActions:
         controller = self.controller
         if not controller.zoom_widget:
             messagebox.showerror("Export Vector Features", "Open an image before exporting vector features.")
-            return
+            return False
         has_standard_gcps = len(controller.ref_points) >= 3
         synthetic_ctr = getattr(controller, "synthetic_control_points", None)
         has_synthetic = synthetic_ctr is not None and all(
@@ -2824,12 +2824,12 @@ class GeoRefActions:
                 "Export Vector Features",
                 "Define at least three ground control points or compute a synthetic solution before exporting.",
             )
-            return
+            return False
         if controller.affine_matrix is None or controller.translation_vector is None:
             controller.update_georef_inputs()
         if controller.affine_matrix is None or controller.translation_vector is None:
             messagebox.showerror("Export Vector Features", "A valid georeferencing solution is required for export.")
-            return
+            return False
 
         has_custom_aoi = self._has_custom_aoi()
         export_options_memory = getattr(controller, "export_options_memory", None)
@@ -2839,14 +2839,14 @@ class GeoRefActions:
             initial_options=export_options_memory,
         )
         if not dialog_result:
-            return
+            return False
         if not dialog_result["include_custom_aoi"] and not dialog_result["include_image_extent"]:
             messagebox.showerror("Export Vector Features", "Select at least one AOI option to export.")
-            return
+            return False
 
         if dialog_result["include_custom_aoi"] and not has_custom_aoi:
             messagebox.showerror("Export Vector Features", "No custom AOI is available to export.")
-            return
+            return False
 
         if export_options_memory is None:
             export_options_memory = {
@@ -2870,7 +2870,7 @@ class GeoRefActions:
             custom_aoi_coords = getattr(controller, "area_of_interest_map_coords", []) or None
             if not custom_aoi_coords or any(pt is None for pt in custom_aoi_coords):
                 messagebox.showerror("Export Vector Features", "Custom AOI map coordinates are not available.")
-                return
+                return False
 
         image_extent_coords = None
         if dialog_result["include_image_extent"]:
@@ -2889,14 +2889,14 @@ class GeoRefActions:
         )
         if not payload.get("features"):
             messagebox.showerror("Export Vector Features", "No features were prepared for export.")
-            return
+            return False
 
         output_format = dialog_result["format"]
         if output_format == "ArcGIS Online Hosted Feature Layer":
             arcgis_result = self._export_arcgis_features(payload)
             if arcgis_result == "retry_export_dialog":
-                self.export_vector_features()
-            return
+                return self.export_vector_features()
+            return arcgis_result == "success"
         filetypes = {
             "GeoJSON": [("GeoJSON", "*.geojson"), ("JSON", "*.json"), ("All Files", "*.*")],
             "KML/KMZ": [("KML", "*.kml"), ("KMZ", "*.kmz"), ("All Files", "*.*")],
@@ -2918,7 +2918,7 @@ class GeoRefActions:
                 mustexist=True,
             )
             if not output_path:
-                return
+                return False
         elif output_format == "OGC GeoPackage":
             output_path = filedialog.asksaveasfilename(
                 title="Export GeoPackage",
@@ -2928,7 +2928,7 @@ class GeoRefActions:
                 confirmoverwrite=False,
             )
             if not output_path:
-                return
+                return False
         else:
             output_path = filedialog.asksaveasfilename(
                 title="Export Vector Features",
@@ -2938,7 +2938,7 @@ class GeoRefActions:
                 confirmoverwrite=False,
             )
             if not output_path:
-                return
+                return False
 
         append_mode = False
         attribute_field = None
@@ -2947,20 +2947,20 @@ class GeoRefActions:
         if output_format == "File Geodatabase feature class":
             if not output_path.lower().endswith(".gdb"):
                 messagebox.showerror("Export Vector Features", "Select a valid File Geodatabase folder.")
-                return
+                return False
             gdb_tree = list_gdb_layer_tree(output_path)
             if gdb_tree.get("error") == "permission_denied":
                 messagebox.showerror(
                     "Export Vector Features",
                     "Unable to open the File Geodatabase. Check file permissions and try again.",
                 )
-                return
+                return False
             if gdb_tree.get("error") == "open_failed":
                 messagebox.showerror(
                     "Export Vector Features",
                     "Unable to open the File Geodatabase. It may be empty or contain empty feature datasets.",
                 )
-                return
+                return False
             if gdb_tree.get("empty"):
                 messagebox.showinfo(
                     "Export Vector Features",
@@ -2972,7 +2972,7 @@ class GeoRefActions:
                 tree_data=gdb_tree,
             )
             if not selection:
-                return
+                return False
             if selection["mode"] == "append":
                 layer_name_override = selection["layer_path"]
                 append_mode = True
@@ -2992,7 +2992,7 @@ class GeoRefActions:
                     ),
                 )
                 if append_choice is None:
-                    return
+                    return False
                 if append_choice:
                     gpkg_layers = list_gpkg_layers(output_path)
                     selection = LayerSelectionDialog.prompt(
@@ -3001,7 +3001,7 @@ class GeoRefActions:
                         flat_layers=gpkg_layers,
                     )
                     if not selection:
-                        return
+                        return False
                     if selection["mode"] == "append":
                         layer_name_override = selection["layer_path"]
                         append_mode = True
@@ -3016,7 +3016,7 @@ class GeoRefActions:
                             "Export Vector Features",
                             "Unable to remove the existing GeoPackage. Check file permissions and try again.",
                         )
-                        return
+                        return False
             if not append_mode:
                 layer_name_override = os.path.splitext(os.path.basename(output_path))[0]
                 output_path = f"{output_path}|{layer_name_override}"
@@ -3031,7 +3031,7 @@ class GeoRefActions:
                 ),
             )
             if append_choice is None:
-                return
+                return False
             if append_choice:
                 append_mode = True
             else:
@@ -3040,7 +3040,7 @@ class GeoRefActions:
                         "Export Vector Features",
                         "Unable to remove the existing shapefile. Check file permissions and try again.",
                     )
-                    return
+                    return False
 
         if output_format in {"GeoJSON", "KML/KMZ"} and os.path.exists(output_path):
             overwrite = messagebox.askyesno(
@@ -3048,7 +3048,7 @@ class GeoRefActions:
                 f"The file '{output_path}' already exists. Overwrite it?",
             )
             if not overwrite:
-                return
+                return False
 
         layer_name_for_fields = None
         if append_mode:
@@ -3079,11 +3079,13 @@ class GeoRefActions:
         )
         if export_result.get("success"):
             messagebox.showinfo("Export Vector Features", export_result.get("message", "Export completed."))
-        else:
-            messagebox.showerror(
-                "Export Vector Features",
-                export_result.get("message", "Export failed. See console for details."),
-            )
+            return True
+
+        messagebox.showerror(
+            "Export Vector Features",
+            export_result.get("message", "Export failed. See console for details."),
+        )
+        return False
 
     def save_georef_info(self):
         controller = self.controller
