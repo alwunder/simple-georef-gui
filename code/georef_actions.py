@@ -449,6 +449,7 @@ class ArcGISLoginDialog(tk.Toplevel):
         self.authenticate_callback = authenticate_callback
         self._minimum_dialog_width = 0
         self._minimum_dialog_height = 0
+        self._size_buffer_pixels = 10
 
         self.portal_var = tk.StringVar(value=portal_url)
         self.username_var = tk.StringVar(value=username)
@@ -560,10 +561,12 @@ class ArcGISLoginDialog(tk.Toplevel):
     def _set_status(self, message):
         self.status_var.set(message)
         self.update_idletasks()
-        required_width = max(self._minimum_dialog_width, self.winfo_reqwidth())
-        required_height = max(self._minimum_dialog_height, self.winfo_reqheight())
+        required_width = max(self._minimum_dialog_width, self.winfo_reqwidth() + self._size_buffer_pixels)
+        required_height = max(self._minimum_dialog_height, self.winfo_reqheight() + self._size_buffer_pixels)
         current_width = self.winfo_width()
         current_height = self.winfo_height()
+
+        self.minsize(required_width, required_height)
 
         if required_width > current_width or required_height > current_height:
             self.geometry(f"{required_width}x{required_height}")
