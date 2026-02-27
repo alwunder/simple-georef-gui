@@ -39,8 +39,8 @@ def crs_label_from_wkid(wkid) -> str:
 class App(tk.Tk):
     def __init__(self):
         super().__init__()
-        self.title("Tk → Map Picker (separate process)")
-        self.geometry("980x320")
+        self.title("Tk → Map Coordiante Picker (separate process)")
+        self.geometry("980x350")
 
         # Status + raw values
         self.status_var = tk.StringVar(value="Ready.")
@@ -130,8 +130,8 @@ class App(tk.Tk):
         ttk.Entry(frm, textvariable=self.view_sr_var, width=140, state="readonly").grid(row=3, column=0, sticky="ew")
 
         # Status
-        ttk.Label(frm, text="Status:").grid(row=4, column=0, sticky="w", pady=(12, 0))
-        ttk.Label(frm, textvariable=self.status_var, wraplength=950).grid(row=5, column=0, sticky="ew")
+        ttk.Label(frm, text="Status:").grid(row=4, column=0, sticky="w", pady=(12, 3))
+        ttk.Label(frm, textvariable=self.status_var, wraplength=950).grid(row=5, column=0, sticky="ew", pady=(0, 6))
 
     def set_status(self, msg: str):
         self.status_var.set(msg)

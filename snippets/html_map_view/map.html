@@ -98,7 +98,7 @@
         <button id="searchBtn">Go</button>
       </div>
       <div class="small" id="searchHint">
-        Uses ArcGIS World Geocoding Service (no widget UI).
+        Uses ArcGIS World Geocoding Service.
       </div>
       <div id="searchResults" class="small"></div>
 
@@ -403,7 +403,7 @@
       graphics.removeAll();
       graphics.add(new Graphic({
         geometry: pointGeom,
-        symbol: { type: "simple-marker", style: "circle", size: 10, outline: { width: 1 } }
+        symbol: { type: "simple-marker", style: "circle", size: 10, outline: { width: 1, color: "red" } }
       }));
     }
 
