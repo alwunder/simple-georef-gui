@@ -1493,7 +1493,7 @@ class GeoRefActions:
         if projection_changed and existing_gcp_count > 0:
             should_clear_georef_info = messagebox.askyesno(
                 "Change Projection",
-                "Changing the projection will clear the current georeferencing control points and solution data."
+                "Changing the projection will clear the current georeferencing control points and solution data (existing AOI will be preserved)."
                 "\n\nDo you want to continue?",
             )
             if not should_clear_georef_info:
