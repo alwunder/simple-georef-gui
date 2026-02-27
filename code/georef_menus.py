@@ -88,8 +88,8 @@ def create_menubar(root, callbacks):
         command=callbacks["draw_area_of_interest_from_extent"],
     )
     georef_menu.add_separator()
-    georef_menu.add_command(label="Save Georeferencing Info", command=callbacks["save_georef_info"])
-    georef_menu.add_command(label="Load Georeferencing Info", command=callbacks["load_georef_info"])
+    georef_menu.add_command(label="Load Georeferencing Info...", command=callbacks["load_georef_info"])
+    georef_menu.add_command(label="Save Georeferencing Info...", command=callbacks["save_georef_info"])
     menubar.add_cascade(label="Georeference", menu=georef_menu)
 
     root.config(menu=menubar)
@@ -167,10 +167,10 @@ def create_toolbar(parent, callbacks, button_style="Toolbar.TButton"):
             "Specify the EPSG coordinate reference system",
         ),
         (
-            "Toggle GCP Table",
-            callbacks["toggle_gcp_table"],
-            "code/assets/AllApps_e71d.png",
-            "Show or hide the ground control point table",
+            "Measure Image Scale",
+            callbacks["set_scale"],
+            "code/assets/UnitHoriz_ecc6.png",
+            "Measure a scale bar on the map image (synthetic affine)",
         ),
         (
             "Separator",
@@ -179,10 +179,10 @@ def create_toolbar(parent, callbacks, button_style="Toolbar.TButton"):
             "",
         ),
         (
-            "Measure Image Scale",
-            callbacks["set_scale"],
-            "code/assets/UnitHoriz_ecc6.png",
-            "Measure a scale bar on the map image (synthetic affine)",
+            "Toggle GCP Table",
+            callbacks["toggle_gcp_table"],
+            "code/assets/AllApps_e71d.png",
+            "Show or hide the ground control point table",
         ),
         (
             "Single GCP-Azimuth",
@@ -215,16 +215,16 @@ def create_toolbar(parent, callbacks, button_style="Toolbar.TButton"):
             "",
         ),
         (
-            "Save Georef Info",
-            callbacks["save_georef_info"],
-            "code/assets/SaveAs_e792.png",
-            "Save georeferencing information",
-        ),
-        (
             "Load Georef Info",
             callbacks["load_georef_info"],
-            "code/assets/SaveLocal_e78c.png",
+            "code/assets/GeorefInfoImport_eb1d.png",
             "Load georeferencing information from JSON",
+        ),
+        (
+            "Save Georef Info",
+            callbacks["save_georef_info"],
+            "code/assets/GeorefInfoExport_eb1d.png",
+            "Save georeferencing information to JSON",
         ),
         (
             "Export World File",
