@@ -1466,25 +1466,52 @@ class GeoRefActions:
             INPUT_EPSG_OPTIONS,
             initial_epsg_code=getattr(controller, "projection_epsg", None),
         )
-        if dialog_result is not None:
-            if dialog_result.get("clear"):
-                controller.projection_value = None
-                controller.projection_units = None
-                controller.projection_epsg = None
-            else:
-                crs_input = dialog_result.get("epsg", "").strip()
-                if not crs_input:
-                    controller.projection_value = None
-                    controller.projection_units = None
-                    controller.projection_epsg = None
-                else:
-                    try:
-                        crs_name, crs_unit = epsg_pyproj(crs_input)
-                        controller.projection_value = dialog_result.get("name") or crs_name
-                        controller.projection_units = dialog_result.get("units") or crs_unit
-                        controller.projection_epsg = crs_input
-                    except Exception as exc:
-                        messagebox.showerror("Invalid projection", f"Could not set projection: {exc}")
+        if dialog_result is None:
+            return
+
+        current_projection = (
+            getattr(controller, "projection_epsg", None),
+            getattr(controller, "projection_value", None),
+            getattr(controller, "projection_units", None),
+        )
+
+        next_projection_epsg = None
+        next_projection_name = None
+        next_projection_units = None
+        if not dialog_result.get("clear"):
+            crs_input = dialog_result.get("epsg", "").strip()
+            if crs_input:
+                try:
+                    crs_name, crs_unit = epsg_pyproj(crs_input)
+                    next_projection_epsg = crs_input
+                    next_projection_name = dialog_result.get("name") or crs_name
+                    next_projection_units = dialog_result.get("units") or crs_unit
+                except Exception as exc:
+                    messagebox.showerror("Invalid projection", f"Could not set projection: {exc}")
+                    return
+
+        projection_changed = current_projection != (
+            next_projection_epsg,
+            next_projection_name,
+            next_projection_units,
+        )
+        existing_gcp_count = len(controller.gcp_table_panel.get_all_gcps()) if controller.gcp_table_panel else 0
+        if projection_changed and existing_gcp_count > 0:
+            should_clear_georef_info = messagebox.askyesno(
+                "Change Projection",
+                "Changing the projection will clear the current georeferencing control points and solution data."
+                "\n\nDo you want to continue?",
+            )
+            if not should_clear_georef_info:
+                return
+            controller.reset_gcp_table()
+            self._clear_gcp_marker_overlays()
+
+        controller.projection_value = next_projection_name
+        controller.projection_units = next_projection_units
+        controller.projection_epsg = next_projection_epsg
+        if projection_changed:
+            controller.gcp_input_epsg_memory = None
         controller.update_info_label()
         controller.update_gcp_table_units()
 
