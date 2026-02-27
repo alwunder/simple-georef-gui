@@ -44,14 +44,14 @@
       justify-content: space-between;
       gap: 8px;
     }
-    #toolsBody { padding: 10px; }
+    #toolsBody { padding: 0 10px 10px 10px; }
     .sectionTitle { font-weight: 600; margin: 10px 0 6px 0; }
     .row { display: flex; align-items: center; gap: 8px; margin: 6px 0; }
     .small { font-size: 12px; opacity: 0.85; }
     select { width: 100%; padding: 6px; }
 
     /* search */
-    #searchRow { display: flex; gap: 8px; }
+    #searchRow { display: flex; gap: 8px; margin-bottom: 6px; }
     #searchInput { flex: 1; padding: 6px; }
     #searchBtn { padding: 6px 10px; cursor: pointer; }
     #searchResults { margin-top: 6px; }
@@ -98,7 +98,7 @@
         <button id="searchBtn">Go</button>
       </div>
       <div class="small" id="searchHint">
-        Uses ArcGIS World Geocoding Service (no widget UI). Results are projected to the view SR. :contentReference[oaicite:1]{index=1}
+        Uses ArcGIS World Geocoding Service (no widget UI).
       </div>
       <div id="searchResults" class="small"></div>
 
@@ -107,6 +107,14 @@
         <select id="basemapSelect"></select>
       </div>
       <div class="small" id="basemapHint"></div>
+
+
+      <div class="sectionTitle">Snapping</div>
+      <label class="row" style="justify-content:flex-start;">
+        <input id="snapToVertexToggle" type="checkbox" checked />
+        <span>Snap to nearest vertex</span>
+      </label>
+      <div class="small">When enabled, clicks near a vector feature layer vertex will report the exact vertex coordinates.</div>
 
       <div class="sectionTitle">Layers</div>
       <div id="layersList" class="small">Loading layers…</div>
@@ -131,6 +139,8 @@
     const searchInputEl = document.getElementById("searchInput");
     const searchBtnEl = document.getElementById("searchBtn");
     const searchResultsEl = document.getElementById("searchResults");
+
+    const snapToggleEl = document.getElementById("snapToVertexToggle");
 
     const log = (msg) => { statusEl.textContent = msg; console.log("MAP:", msg); };
 
@@ -184,6 +194,19 @@
 
     let lastPayload = null;
 
+    // ---- Click snapping (toggle + pixel tolerance) ----
+    let SNAP_TO_VERTEX_ENABLED = true;
+    const SNAP_TOLERANCE_PX = 10;
+
+    if (snapToggleEl) {
+      SNAP_TO_VERTEX_ENABLED = snapToggleEl.checked;
+      snapToggleEl.addEventListener("change", () => {
+        SNAP_TO_VERTEX_ENABLED = snapToggleEl.checked;
+        log(`Snap to nearest vertex: ${SNAP_TO_VERTEX_ENABLED ? "ON" : "OFF"}`);
+      });
+    }
+
+
     btnTools.addEventListener("click", () => {
       toolsPanel.style.display = (toolsPanel.style.display === "none" || !toolsPanel.style.display) ? "block" : "none";
     });
@@ -204,6 +227,7 @@
     import TileLayer from "https://js.arcgis.com/4.29/@arcgis/core/layers/TileLayer.js";
     import Basemap from "https://js.arcgis.com/4.29/@arcgis/core/Basemap.js";
     import Extent from "https://js.arcgis.com/4.29/@arcgis/core/geometry/Extent.js";
+    import * as geometryEngine from "https://js.arcgis.com/4.29/@arcgis/core/geometry/geometryEngine.js";
 
     esriConfig.assetsPath = "https://js.arcgis.com/4.29/@arcgis/core/assets";
     esriConfig.portalUrl = portalUrl;
@@ -288,7 +312,7 @@
 
       if (match) basemapSelectEl.value = match.id;
 
-      basemapHintEl.textContent = "Changing basemap does not affect click coordinates (still in view SR).";
+      basemapHintEl.textContent = "Some basemaps are scale-limited (max zoom is variable).";
     }
 
     basemapSelectEl.addEventListener("change", async () => {
@@ -382,6 +406,39 @@
         symbol: { type: "simple-marker", style: "circle", size: 10, outline: { width: 1 } }
       }));
     }
+
+
+    // ---- Helper: snap click to nearest vertex of a clicked feature/graphic ----
+    async function snapClickToVertex(event, tolerancePx = SNAP_TOLERANCE_PX) {
+      // hitTest finds the top-most graphic/feature under the pointer
+      const hit = await view.hitTest(event);
+      const graphic = hit?.results?.find(r => r.graphic && r.graphic.geometry)?.graphic;
+      if (!graphic) return null;
+
+      const g = graphic.geometry;
+      if (!g) return null;
+
+      // If it's already a point, return it directly
+      if (g.type === "point") return g;
+
+      const clickPt = event.mapPoint;
+      if (!clickPt) return null;
+
+      // nearestVertex works for polyline/polygon; returns { coordinate, distance, ... }
+      const nv = geometryEngine.nearestVertex(g, clickPt);
+      const snappedPt = nv?.coordinate;
+      if (!snappedPt) return null;
+
+      // Pixel tolerance check so behavior is consistent across zoom levels
+      const s0 = view.toScreen(clickPt);
+      const s1 = view.toScreen(snappedPt);
+      const dx = s0.x - s1.x;
+      const dy = s0.y - s1.y;
+      const distPx = Math.sqrt(dx * dx + dy * dy);
+
+      return distPx <= tolerancePx ? snappedPt : null;
+    }
+
 
     // ---- Search (geocode) ----
     // The ArcGIS Search component uses World Geocoding Service by default. :contentReference[oaicite:2]{index=2}
@@ -521,8 +578,14 @@
     view.on("click", async (event) => {
       if (event.stopPropagation) event.stopPropagation();
 
-      const mp = event.mapPoint;
+      const snapped = SNAP_TO_VERTEX_ENABLED ? await snapClickToVertex(event, SNAP_TOLERANCE_PX) : null;
+
+      const mp = snapped || event.mapPoint;
       if (!mp) return;
+
+      if (snapped) {
+        console.log("MAP: Snapped to vertex:", { x: mp.x, y: mp.y });
+      }
 
       const sr = mp.spatialReference || view.spatialReference;
       const wkid = sr ? (sr.latestWkid || sr.wkid || null) : null;
