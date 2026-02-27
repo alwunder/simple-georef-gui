@@ -9,6 +9,7 @@ import tempfile
 import threading
 import time
 import tkinter as tk
+import tkinter.font as tkfont
 from tkinter import filedialog, messagebox, simpledialog, ttk
 
 from PIL import Image
@@ -446,6 +447,8 @@ class ArcGISLoginDialog(tk.Toplevel):
         self.protocol("WM_DELETE_WINDOW", self._on_cancel)
         self.result = None
         self.authenticate_callback = authenticate_callback
+        self._minimum_dialog_width = 0
+        self._minimum_dialog_height = 0
 
         self.portal_var = tk.StringVar(value=portal_url)
         self.username_var = tk.StringVar(value=username)
@@ -473,8 +476,14 @@ class ArcGISLoginDialog(tk.Toplevel):
         query_entry = ttk.Entry(main, textvariable=self.query_text_var, width=42)
         query_entry.grid(row=3, column=1, sticky="ew", pady=4)
 
-        status_label = ttk.Label(main, textvariable=self.status_var, foreground="#1f4f82", wraplength=360)
-        status_label.grid(row=4, column=0, columnspan=2, sticky="w", pady=(8, 0))
+        self.status_label = ttk.Label(
+            main,
+            textvariable=self.status_var,
+            foreground="#1f4f82",
+            wraplength=360,
+            justify="left",
+        )
+        self.status_label.grid(row=4, column=0, columnspan=2, sticky="w", pady=(8, 0))
 
         button_frame = ttk.Frame(main)
         button_frame.grid(row=5, column=0, columnspan=2, sticky="e", pady=(12, 0))
@@ -485,9 +494,25 @@ class ArcGISLoginDialog(tk.Toplevel):
         self.bind("<Return>", lambda _event: self._on_ok())
         self.bind("<Escape>", lambda _event: self._on_cancel())
 
-        self.after(10, self._center_over_parent)
+        self.after(10, self._initialize_dialog_layout)
         self.grab_set()
         portal_entry.focus_set()
+
+    def _initialize_dialog_layout(self):
+        self._set_minimum_dialog_size(status_line_count=2)
+        self._center_over_parent()
+
+    def _set_minimum_dialog_size(self, status_line_count=2):
+        self.update_idletasks()
+        status_font = tkfont.nametofont(self.status_label.cget("font"))
+        status_line_height = status_font.metrics("linespace")
+        requested_width = self.winfo_reqwidth()
+        requested_height = self.winfo_reqheight()
+        minimum_height = requested_height + max(0, status_line_count - 1) * status_line_height
+
+        self._minimum_dialog_width = requested_width
+        self._minimum_dialog_height = minimum_height
+        self.minsize(self._minimum_dialog_width, self._minimum_dialog_height)
 
     def _center_over_parent(self):
         parent = self.master
@@ -535,6 +560,13 @@ class ArcGISLoginDialog(tk.Toplevel):
     def _set_status(self, message):
         self.status_var.set(message)
         self.update_idletasks()
+        required_width = max(self._minimum_dialog_width, self.winfo_reqwidth())
+        required_height = max(self._minimum_dialog_height, self.winfo_reqheight())
+        current_width = self.winfo_width()
+        current_height = self.winfo_height()
+
+        if required_width > current_width or required_height > current_height:
+            self.geometry(f"{required_width}x{required_height}")
 
     @classmethod
     def prompt(cls, parent, portal_url="", username="", query_text="", authenticate_callback=None):
