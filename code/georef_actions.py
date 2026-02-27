@@ -1469,11 +1469,7 @@ class GeoRefActions:
         if dialog_result is None:
             return
 
-        current_projection = (
-            getattr(controller, "projection_epsg", None),
-            getattr(controller, "projection_value", None),
-            getattr(controller, "projection_units", None),
-        )
+        current_projection_epsg = getattr(controller, "projection_epsg", None)
 
         next_projection_epsg = None
         next_projection_name = None
@@ -1490,11 +1486,9 @@ class GeoRefActions:
                     messagebox.showerror("Invalid projection", f"Could not set projection: {exc}")
                     return
 
-        projection_changed = current_projection != (
-            next_projection_epsg,
-            next_projection_name,
-            next_projection_units,
-        )
+        normalized_current_epsg = str(current_projection_epsg).strip() if current_projection_epsg is not None else None
+        normalized_next_epsg = str(next_projection_epsg).strip() if next_projection_epsg is not None else None
+        projection_changed = normalized_current_epsg != normalized_next_epsg
         existing_gcp_count = len(controller.gcp_table_panel.get_all_gcps()) if controller.gcp_table_panel else 0
         if projection_changed and existing_gcp_count > 0:
             should_clear_georef_info = messagebox.askyesno(
