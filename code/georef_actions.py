@@ -1969,7 +1969,8 @@ class GeoRefActions:
         if prompt is None:
             return False
         if prompt:
-            return bool(self.save_georef_info())
+            self.export_vector_features()
+            return True
         return True
 
     def _clear_area_of_interest_shape(self):
