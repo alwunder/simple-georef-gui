@@ -504,7 +504,7 @@ class ArcGISLoginDialog(tk.Toplevel):
 
     def _set_minimum_dialog_size(self, status_line_count=2):
         self.update_idletasks()
-        status_font = tkfont.nametofont(self.status_label.cget("font"))
+        status_font = tkfont.Font(font=self.status_label.cget("font"))
         status_line_height = status_font.metrics("linespace")
         requested_width = self.winfo_reqwidth()
         requested_height = self.winfo_reqheight()
