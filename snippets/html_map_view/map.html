@@ -80,15 +80,15 @@
 <body>
   <div id="topBar">
     <div id="status">Loading…</div>
-    <button id="btnTools">Tools</button>
+    <button id="btnOptions">Options</button>
     <button id="btnCopy">Copy coords</button>
     <button id="btnClose">Close</button>
   </div>
 
   <div id="toolsPanel">
     <div id="toolsHeader">
-      <div><strong>Map Tools</strong></div>
-      <button id="btnToolsClose">✕</button>
+      <div><strong>Map Options</strong></div>
+      <button id="btnOptionsClose">✕</button>
     </div>
 
     <div id="toolsBody">
@@ -98,7 +98,7 @@
         <button id="searchBtn">Go</button>
       </div>
       <div class="small" id="searchHint">
-        Uses ArcGIS World Geocoding Service.
+        Type an address, point of interest, or location to return a list of suggestions. Click to zoom map.
       </div>
       <div id="searchResults" class="small"></div>
 
@@ -125,8 +125,8 @@
 
   <script type="module">
     const statusEl = document.getElementById("status");
-    const btnTools = document.getElementById("btnTools");
-    const btnToolsClose = document.getElementById("btnToolsClose");
+    const btnOptions = document.getElementById("btnOptions");
+    const btnOptionsClose = document.getElementById("btnOptionsClose");
     const toolsPanel = document.getElementById("toolsPanel");
 
     const btnCopy = document.getElementById("btnCopy");
@@ -207,10 +207,10 @@
     }
 
 
-    btnTools.addEventListener("click", () => {
+    btnOptions.addEventListener("click", () => {
       toolsPanel.style.display = (toolsPanel.style.display === "none" || !toolsPanel.style.display) ? "block" : "none";
     });
-    btnToolsClose.addEventListener("click", () => {
+    btnOptionsClose.addEventListener("click", () => {
       toolsPanel.style.display = "none";
     });
 
@@ -236,7 +236,9 @@
 
     const webmap = new WebMap({ portalItem: { id: webmapId } });
 
-    const graphics = new GraphicsLayer();
+    //const graphics = new GraphicsLayer();
+    // Name the graphics layer for the user-click marker symbol so it displays in the layer list nicely
+    const graphics = new GraphicsLayer({ title: "User-clicked marker" });
     webmap.add(graphics);
 
     try {
@@ -384,7 +386,10 @@
     }
 
     function refreshLayerList() {
-      const layers = webmap.layers.toArray();
+      // Load all layer items into an array to display in the layer list
+      //const layers = webmap.layers.toArray();
+      // OPTION to filter out the graphics layer that holds the user-click marker symbol
+      const layers = webmap.layers.toArray().filter(l => l !== graphics);
       layersListEl.innerHTML = "";
 
       if (!layers.length) {
@@ -441,8 +446,10 @@
 
 
     // ---- Search (geocode) ----
-    // The ArcGIS Search component uses World Geocoding Service by default. :contentReference[oaicite:2]{index=2}
+    // The ArcGIS Search component uses World Geocoding Service by default.
     const GEOCODE_URL = "https://geocode.arcgis.com/arcgis/rest/services/World/GeocodeServer/findAddressCandidates";
+    // This adds the ability to make suggestions as user types
+    const SUGGEST_URL = "https://geocode.arcgis.com/arcgis/rest/services/World/GeocodeServer/suggest";
 
     async function geocodeSingleLine(query, maxLocations = 6) {
       const sr = view.spatialReference || new SpatialReference({ wkid: 102100 });
@@ -459,6 +466,225 @@
       const resp = await fetch(url, { method: "GET" });
       if (!resp.ok) throw new Error(`Geocode HTTP ${resp.status}`);
       return await resp.json();
+    }
+
+    async function geocodeSingleLineWithMagic(text, magicKey, maxLocations = 6) {
+      const sr = view.spatialReference || new SpatialReference({ wkid: 102100 });
+      const outWkid = sr.latestWkid || sr.wkid || 102100;
+
+      const url =
+        `${GEOCODE_URL}?f=pjson` +
+        `&singleLine=${encodeURIComponent(text)}` +
+        (magicKey ? `&magicKey=${encodeURIComponent(magicKey)}` : "") +
+        `&outFields=${encodeURIComponent("Match_addr,Addr_type,PlaceName,Place_addr,Type,Score")}` +
+        `&maxLocations=${encodeURIComponent(String(maxLocations))}` +
+        `&outSR=${encodeURIComponent(String(outWkid))}` +
+        `&forStorage=false`;
+
+      const resp = await fetch(url, { method: "GET" });
+      if (!resp.ok) throw new Error(`Geocode HTTP ${resp.status}`);
+      return await resp.json();
+    }
+
+    async function suggestPlaces(query, maxSuggestions = 6) {
+      const q = (query || "").trim();
+      if (!q) return { suggestions: [] };
+
+      const EXTENT_PAD_METERS = 50000; // tweak: 25k–150k depending on how “local” you want it
+
+      // Base request
+      let base =
+        `${SUGGEST_URL}?f=pjson` +
+        `&text=${encodeURIComponent(q)}` +
+        `&maxSuggestions=${encodeURIComponent(String(maxSuggestions))}` +
+        `&returnCollections=false`;
+
+      function getViewWkid() {
+        const sr = (view && (view.spatialReference || view.center?.spatialReference)) || null;
+        return sr ? (sr.latestWkid || sr.wkid || 102100) : 102100;
+      }
+
+      function buildSearchExtentJSON() {
+        if (!view || !view.extent) return null;
+
+        const e = view.extent;
+        const wkid = getViewWkid();
+
+        // Pad only if Web Mercator-ish; padding assumes meters
+        const isWebMercator = (wkid === 102100 || wkid === 3857 || wkid === 102113);
+
+        const xmin = isWebMercator ? (e.xmin - EXTENT_PAD_METERS) : e.xmin;
+        const ymin = isWebMercator ? (e.ymin - EXTENT_PAD_METERS) : e.ymin;
+        const xmax = isWebMercator ? (e.xmax + EXTENT_PAD_METERS) : e.xmax;
+        const ymax = isWebMercator ? (e.ymax + EXTENT_PAD_METERS) : e.ymax;
+
+        // NOTE: suggest expects searchExtent as JSON with spatialReference (per docs)
+        return {
+          xmin, ymin, xmax, ymax,
+          spatialReference: { wkid }
+        };
+      }
+
+      function appendLocationBias(url) {
+        if (!view || !view.center) return url;
+
+        const c = view.center;
+        const wkid = getViewWkid();
+
+        url += `&location=${encodeURIComponent(`${c.x},${c.y}`)}`;
+        url += `&locationSR=${encodeURIComponent(String(wkid))}`;
+
+        // Optional: outSR can be set, but not required for suggest
+        // url += `&outSR=${encodeURIComponent(String(wkid))}`;
+        return url;
+      }
+
+      async function fetchSuggest(url, label) {
+        console.log("MAP: suggest request (" + label + "):", url);
+        const resp = await fetch(url, { method: "GET" });
+        if (!resp.ok) throw new Error(`Suggest HTTP ${resp.status}`);
+        const json = await resp.json();
+        console.log("MAP: suggest response (" + label + "):", {
+          count: json?.suggestions?.length || 0,
+          first: json?.suggestions?.[0]?.text || null
+        });
+        return json;
+      }
+
+      // PASS 1: local-first using JSON searchExtent + location bias
+      let url1 = base;
+      const se = buildSearchExtentJSON();
+      if (se) {
+        url1 += `&searchExtent=${encodeURIComponent(JSON.stringify(se))}`;
+      }
+      url1 = appendLocationBias(url1);
+
+      const j1 = await fetchSuggest(url1, "extent+location");
+      if ((j1?.suggestions?.length || 0) > 0) return j1;
+
+      // PASS 2: fallback (no searchExtent) so you never get “nothing”
+      let url2 = appendLocationBias(base);
+      return await fetchSuggest(url2, "location-only");
+    }
+
+    async function geocodeBestFromSuggestion(text, magicKey) {
+      // Ask for ONLY the best result to avoid the “second list” UX
+      const data = await geocodeSingleLineWithMagic(text, magicKey, 1);
+      const c = data?.candidates?.[0] || null;
+      return c;
+    }
+
+    async function goToGeocodeCandidate(c, labelTextForStatus = "") {
+      const loc = c?.location;
+      if (!loc) throw new Error("Candidate has no location.");
+
+      const viewSR = view.spatialReference ? view.spatialReference.toJSON() : null;
+      const sr = view.spatialReference || new SpatialReference({ wkid: 102100 });
+      const wkid = sr.latestWkid || sr.wkid || null;
+
+      const pt = new Point({ x: loc.x, y: loc.y, spatialReference: sr });
+      setMarker(pt);
+
+      // Zoom: prefer extent if present
+      if (c.extent && typeof c.extent === "object") {
+        const e = new Extent({
+          xmin: c.extent.xmin,
+          ymin: c.extent.ymin,
+          xmax: c.extent.xmax,
+          ymax: c.extent.ymax,
+          spatialReference: view.spatialReference
+        });
+
+        if ([e.xmin, e.ymin, e.xmax, e.ymax].every(v => typeof v === "number" && isFinite(v))) {
+          await view.goTo(e.expand(1.2), { animate: true });
+        } else {
+          await view.goTo({ target: pt, zoom: Math.max(view.zoom || 12, 15) }, { animate: true });
+        }
+      } else {
+        await view.goTo({ target: pt, zoom: Math.max(view.zoom || 12, 15) }, { animate: true });
+      }
+
+      // Compute WGS84 lat/lon (optional)
+      let lat = null, lon = null;
+      try {
+        if (projection && projection.project) {
+          const wgs84 = new SpatialReference({ wkid: 4326 });
+          const projected = projection.project(pt, wgs84);
+          if (projected) { lon = projected.x; lat = projected.y; }
+        }
+      } catch (_) {}
+
+      const addr = c.address || c.attributes?.Match_addr || labelTextForStatus || "Search result";
+      const score = c.score != null ? c.score : c.attributes?.Score;
+
+      lastPayload = {
+        source: { x: pt.x, y: pt.y, wkid: wkid, sr_name: sr.name || null },
+        dest: { wkid: 4326, sr_name: "WGS 84", lat: lat, lon: lon },
+        view_sr: viewSR,
+        search: { address: addr, score: score ?? null }
+      };
+
+      log(`Search: ${addr} | SRC(${wkid}): x=${pt.x.toFixed(3)} y=${pt.y.toFixed(3)} | lat=${lat ?? "n/a"} lon=${lon ?? "n/a"}`);
+      await safeCall("report_click", lastPayload);
+    }
+
+    function renderSuggestResults(suggestJson) {
+      searchResultsEl.innerHTML = "";
+
+      const items = suggestJson?.suggestions || [];
+      if (!items.length) {
+        searchResultsEl.textContent = "No suggestions.";
+        return;
+      }
+
+      items.forEach((s) => {
+        const div = document.createElement("div");
+        div.className = "resultItem";
+
+        const t = document.createElement("div");
+        t.className = "resultTitle";
+        t.textContent = s.text || "Suggestion";
+
+        const m = document.createElement("div");
+        m.className = "resultMeta";
+        m.textContent = "suggestion";
+
+        div.appendChild(t);
+        div.appendChild(m);
+
+        div.addEventListener("click", async () => {
+          try {
+            const text = (s.text || "").trim();
+            if (!text) return;
+
+            // Put chosen text in the input for clarity
+            searchInputEl.value = text;
+
+            // Optional: show a short “working” message
+            searchResultsEl.textContent = "Locating…";
+
+            // Geocode silently using magicKey, but only ask for 1 best candidate
+            const c = await geocodeBestFromSuggestion(text, s.magicKey || null);
+            if (!c) {
+              searchResultsEl.textContent = "No match found for that suggestion.";
+              return;
+            }
+
+            // Hide the list (so it feels like a picker, not a second step)
+            searchResultsEl.innerHTML = "";
+
+            // Go to it + set marker + send payload to Tk
+            await goToGeocodeCandidate(c, text);
+
+          } catch (e) {
+            console.warn("Suggestion locate failed:", e);
+            searchResultsEl.textContent = "Locate failed (see console).";
+            log("Locate failed.");
+          }
+        });
+
+        searchResultsEl.appendChild(div);
+      });
     }
 
     function renderSearchResults(candidates) {
@@ -552,9 +778,48 @@
       });
     }
 
+    let suggestTimer = null;
+    let suggestSeq = 0;
+
+    function clearSuggestUI() {
+      searchResultsEl.innerHTML = "";
+    }
+
+    function scheduleSuggest() {
+      const q = (searchInputEl.value || "").trim();
+
+      if (suggestTimer) clearTimeout(suggestTimer);
+
+      // Don't suggest until user has typed a bit
+      if (q.length < 3) {
+        clearSuggestUI();
+        return;
+      }
+
+      suggestTimer = setTimeout(async () => {
+        const mySeq = ++suggestSeq;
+        try {
+          const sj = await suggestPlaces(q, 6);
+
+          // Ignore out-of-order responses
+          if (mySeq !== suggestSeq) return;
+
+          renderSuggestResults(sj);
+          // Don't spam status bar here; keep typing smooth
+        } catch (e) {
+          // Suggest failing shouldn't break anything
+          console.warn("Suggest failed:", e);
+        }
+      }, 200);
+    }
+
     async function runSearch() {
       const q = (searchInputEl.value || "").trim();
       if (!q) { searchResultsEl.textContent = "Type something to search."; return; }
+
+      // Cancel pending suggestions and mark current as stale
+      if (suggestTimer) clearTimeout(suggestTimer);
+      suggestSeq++;
 
       searchResultsEl.textContent = "Searching…";
       try {
@@ -569,9 +834,19 @@
       }
     }
 
+    // Event listeners for search
     searchBtnEl.addEventListener("click", runSearch);
+
     searchInputEl.addEventListener("keydown", (e) => {
       if (e.key === "Enter") runSearch();
+    });
+
+    searchInputEl.addEventListener("input", scheduleSuggest);
+
+    searchInputEl.addEventListener("keydown", (e) => {
+      if (e.key === "Escape") {
+        clearSuggestUI();
+      }
     });
 
     // ---- Click reporting ----
