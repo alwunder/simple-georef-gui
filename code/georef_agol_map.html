@@ -178,6 +178,7 @@
     // ---- Persist/restore window + map view state (no widgets required) ----
     const STATE_SAVE_DEBOUNCE_MS = 600;
     let _stateSaveTimer = null;
+    let _savedBasemapId = null;
 
     function _getViewWkid() {
       const sr = (view && (view.spatialReference || view.center?.spatialReference)) || null;
@@ -208,7 +209,8 @@
           extent: e ? { xmin: e.xmin, ymin: e.ymin, xmax: e.xmax, ymax: e.ymax, wkid } : null
         },
         ui: {
-          snapEnabled: !!snapToggleEl?.checked
+          snapEnabled: !!snapToggleEl?.checked,
+          basemapId: basemapSelectEl?.value || null
         }
       };
     }
@@ -230,7 +232,7 @@
       if (!view) return;
 
       const st = await safeCall("get_initial_state", { portalUrl, webmap: webmapId });
-      if (!st || !st.view) return;
+      if (!st) return;
 
       // Restore UI toggles first
       try {
@@ -238,9 +240,13 @@
           snapToggleEl.checked = st.ui.snapEnabled;
           SNAP_TO_VERTEX_ENABLED = snapToggleEl.checked;
         }
+        if (typeof st.ui?.basemapId === "string" && st.ui.basemapId.trim()) {
+          _savedBasemapId = st.ui.basemapId.trim();
+        }
       } catch (_) {}
 
       // Restore map view (prefer extent)
+      if (!st.view) return;
       try {
         const wkid = _getViewWkid();
         const sr = new SpatialReference({ wkid });
@@ -522,13 +528,23 @@
           webmap.basemap = Basemap.fromId(choice.id);
           log("Basemap set to: " + choice.id);
         }
+        scheduleSaveClientState();
       } catch (e) {
         console.warn("Basemap change failed:", e);
         log("Basemap change failed (see console).");
       }
     });
 
+    async function restoreSavedBasemapSelection() {
+      if (!_savedBasemapId) return;
+      const choice = basemapChoices.find((item) => item.id === _savedBasemapId);
+      if (!choice) return;
+      basemapSelectEl.value = choice.id;
+      basemapSelectEl.dispatchEvent(new Event("change"));
+    }
+
     populateBasemaps();
+    await restoreSavedBasemapSelection();
 
     // ---- DIY layer list (with simple recursion for group layers) ----
     function makeLayerRow(layer, idx, container, depth = 0) {
