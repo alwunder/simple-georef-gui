@@ -10,6 +10,9 @@ import tempfile
 import threading
 import time
 import tkinter as tk
+from urllib.error import URLError
+from urllib.parse import urlencode
+from urllib.request import urlopen
 import tkinter.font as tkfont
 from tkinter import filedialog, messagebox, simpledialog, ttk
 
@@ -440,7 +443,7 @@ class LayerSelectionDialog(tk.Toplevel):
 class ArcGISLoginDialog(tk.Toplevel):
     """Dialog to collect ArcGIS Online portal credentials."""
 
-    def __init__(self, parent, portal_url="", username="", query_text="", authenticate_callback=None):
+    def __init__(self, parent, portal_url="", username="", query_text="", authenticate_callback=None, show_query_input=True):
         super().__init__(parent)
         self.title("ArcGIS Online Sign In")
         self.transient(parent)
@@ -451,6 +454,7 @@ class ArcGISLoginDialog(tk.Toplevel):
         self._minimum_dialog_width = 0
         self._minimum_dialog_height = 0
         self._size_buffer_pixels = 10
+        self.show_query_input = bool(show_query_input)
 
         self.portal_var = tk.StringVar(value=portal_url)
         self.username_var = tk.StringVar(value=username)
@@ -474,9 +478,12 @@ class ArcGISLoginDialog(tk.Toplevel):
         password_entry = ttk.Entry(main, textvariable=self.password_var, width=32, show="*")
         password_entry.grid(row=2, column=1, sticky="w", pady=4)
 
-        ttk.Label(main, text="Layer query (optional):").grid(row=3, column=0, sticky="e", padx=(0, 6), pady=4)
-        query_entry = ttk.Entry(main, textvariable=self.query_text_var, width=42)
-        query_entry.grid(row=3, column=1, sticky="ew", pady=4)
+        next_row_index = 3
+        if self.show_query_input:
+            ttk.Label(main, text="Layer query (optional):").grid(row=next_row_index, column=0, sticky="e", padx=(0, 6), pady=4)
+            query_entry = ttk.Entry(main, textvariable=self.query_text_var, width=42)
+            query_entry.grid(row=next_row_index, column=1, sticky="ew", pady=4)
+            next_row_index += 1
 
         self.status_label = ttk.Label(
             main,
@@ -485,10 +492,10 @@ class ArcGISLoginDialog(tk.Toplevel):
             wraplength=360,
             justify="left",
         )
-        self.status_label.grid(row=4, column=0, columnspan=2, sticky="w", pady=(8, 0))
+        self.status_label.grid(row=next_row_index, column=0, columnspan=2, sticky="w", pady=(8, 0))
 
         button_frame = ttk.Frame(main)
-        button_frame.grid(row=5, column=0, columnspan=2, sticky="e", pady=(12, 0))
+        button_frame.grid(row=next_row_index + 1, column=0, columnspan=2, sticky="e", pady=(12, 0))
         self.sign_in_button = ttk.Button(button_frame, text="Sign In", command=self._on_ok)
         self.sign_in_button.grid(row=0, column=0, padx=(0, 6))
         ttk.Button(button_frame, text="Cancel", command=self._on_cancel).grid(row=0, column=1)
@@ -535,7 +542,7 @@ class ArcGISLoginDialog(tk.Toplevel):
         portal_url = self.portal_var.get().strip()
         username = self.username_var.get().strip()
         password = self.password_var.get()
-        query_text = self.query_text_var.get().strip()
+        query_text = self.query_text_var.get().strip() if self.show_query_input else ""
         if not portal_url or not username or not password:
             messagebox.showerror("Sign In", "Portal URL, username, and password are required.")
             return
@@ -573,13 +580,14 @@ class ArcGISLoginDialog(tk.Toplevel):
             self.geometry(f"{required_width}x{required_height}")
 
     @classmethod
-    def prompt(cls, parent, portal_url="", username="", query_text="", authenticate_callback=None):
+    def prompt(cls, parent, portal_url="", username="", query_text="", authenticate_callback=None, show_query_input=True):
         dialog = cls(
             parent,
             portal_url=portal_url,
             username=username,
             query_text=query_text,
             authenticate_callback=authenticate_callback,
+            show_query_input=show_query_input,
         )
         parent.wait_window(dialog)
         return dialog.result
@@ -813,6 +821,69 @@ class ReferencePointDialog(simpledialog.Dialog):
         except Exception:
             return None
 
+    def _can_access_webmap_item(self, portal_url, webmap_item_id, token=None):
+        request_url = f"{portal_url.rstrip('/')}/sharing/rest/content/items/{webmap_item_id}"
+        request_params = {"f": "json"}
+        if token:
+            request_params["token"] = token
+        request_url = f"{request_url}?{urlencode(request_params)}"
+
+        try:
+            with urlopen(request_url, timeout=10) as response:
+                payload = json.loads(response.read().decode("utf-8"))
+        except URLError:
+            return False
+        except Exception:
+            return False
+
+        if not isinstance(payload, dict):
+            return False
+        if payload.get("error"):
+            return False
+        return bool(payload.get("id"))
+
+    def _prompt_for_map_picker_sign_in(self, portal_url, username):
+        actions = getattr(self.parent_app, "actions", None)
+        authenticate_callback = getattr(actions, "_authenticate_arcgis_login", None)
+        if authenticate_callback is None:
+            messagebox.showerror("Map Picker", "ArcGIS Online sign-in is not available in this session.")
+            return None
+
+        login_result = ArcGISLoginDialog.prompt(
+            self.parent_app,
+            portal_url=portal_url,
+            username=username,
+            query_text="",
+            authenticate_callback=authenticate_callback,
+            show_query_input=False,
+        )
+        if not login_result:
+            return None
+
+        self.parent_app.arcgis_session = login_result
+        return login_result
+
+    def _resolve_map_picker_auth(self, portal_url, webmap_item_id, username):
+        current_token = self._get_arcgis_token()
+        if self._can_access_webmap_item(portal_url, webmap_item_id, token=current_token):
+            return portal_url, current_token
+
+        login_result = self._prompt_for_map_picker_sign_in(portal_url, username)
+        if not login_result:
+            return None, None
+
+        resolved_portal_url = login_result.get("portal_url", portal_url)
+        resolved_token = self._get_arcgis_token()
+        if self._can_access_webmap_item(resolved_portal_url, webmap_item_id, token=resolved_token):
+            return resolved_portal_url, resolved_token
+
+        messagebox.showerror(
+            "Map Picker",
+            "The selected webmap could not be accessed after sign-in. "
+            "Verify portal URL, webmap ID, and account permissions.",
+        )
+        return None, None
+
     def open_map_picker(self):
         if self.proc is not None and self.proc.is_alive():
             return
@@ -821,12 +892,16 @@ class ReferencePointDialog(simpledialog.Dialog):
         map_html_path = os.path.join(os.path.dirname(__file__), "georef_agol_map.html")
         portal_url = settings.get("portal_url", "https://tdec.maps.arcgis.com")
         webmap_item_id = settings.get("webmap_id", "19f77856107a40c3a15064361f14d280")
+        username = settings.get("username", "")
+
+        portal_url, agol_token = self._resolve_map_picker_auth(portal_url, webmap_item_id, username)
+        if not portal_url:
+            return
 
         # pywebview must run on the child process main thread on Windows; we launch
         # a dedicated process and communicate with Tk via an mp.Pipe + after polling.
         parent_conn, child_conn = mp.Pipe()
         self.conn = parent_conn
-        agol_token = self._get_arcgis_token()
 
         from .georef_map_picker import run_map_picker
 
