@@ -747,7 +747,9 @@ class ReferencePointDialog(simpledialog.Dialog):
         self.proc = None
         self.conn = None
         self._ipc_polling_active = False
-        self._auto_close_map_picker = True
+        # Keep map picker open after clicks so users can refine selections;
+        # it is closed when the dialog is confirmed/cancelled/destroyed.
+        self._auto_close_map_picker = False
         super().__init__(parent, title="Map Coordinates")
 
     def body(self, master):
