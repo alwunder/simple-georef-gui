@@ -245,11 +245,35 @@
         }
       } catch (_) {}
 
-      // Restore map view (prefer extent)
+      // Restore map view. Prefer center+zoom because extent-fit can appear one
+      // level farther out when window size/aspect changes between sessions.
       if (!st.view) return;
       try {
         const wkid = _getViewWkid();
         const sr = new SpatialReference({ wkid });
+        const c = st.view.center;
+        const z = st.view.zoom;
+        const scale = st.view.scale;
+
+        if (c && typeof c.x === "number" && typeof c.y === "number") {
+          const centerPoint = new Point({ x: c.x, y: c.y, spatialReference: sr });
+          if (typeof z === "number") {
+            await view.goTo({ center: centerPoint, zoom: z }, { animate: false });
+            return;
+          }
+          if (typeof scale === "number" && isFinite(scale) && scale > 0) {
+            await view.goTo({ center: centerPoint, scale: scale }, { animate: false });
+            return;
+          }
+          await view.goTo({ center: centerPoint }, { animate: false });
+          return;
+        }
+
+        if (typeof z === "number") {
+          await view.goTo({ zoom: z }, { animate: false });
+          return;
+        }
+
         const ex = st.view.extent;
         if (ex && [ex.xmin, ex.ymin, ex.xmax, ex.ymax].every(v => typeof v === "number" && isFinite(v))) {
           const e = new Extent({
@@ -257,15 +281,6 @@
             spatialReference: sr
           });
           await view.goTo(e, { animate: false });
-          return;
-        }
-
-        const c = st.view.center;
-        const z = st.view.zoom;
-        if (c && typeof c.x === "number" && typeof c.y === "number") {
-          await view.goTo({ center: new Point({ x: c.x, y: c.y, spatialReference: sr }), zoom: (typeof z === "number" ? z : view.zoom) }, { animate: false });
-        } else if (typeof z === "number") {
-          await view.goTo({ zoom: z }, { animate: false });
         }
       } catch (e) {
         console.warn("MAP: restoreClientState failed:", e);
