@@ -1,6 +1,7 @@
 """Main application functions for the Simple Georef GUI"""
 
 import math
+import multiprocessing as mp
 import os
 import tkinter as tk
 from tkinter import ttk
@@ -967,6 +968,12 @@ class GeoRefApp(tk.Tk):
 
 
 def main():
+    mp.freeze_support()
+    try:
+        mp.set_start_method("spawn", force=True)
+    except RuntimeError:
+        pass
+
     app = GeoRefApp()
     app.mainloop()
 

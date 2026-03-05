@@ -3,6 +3,7 @@
 import importlib
 import json
 import math
+import multiprocessing as mp
 import os
 import queue
 import tempfile
@@ -722,6 +723,7 @@ class ReferencePointDialog(simpledialog.Dialog):
     """Dialog to capture map coordinates and input CRS for a reference point."""
 
     def __init__(self, parent, epsg_options, initial_epsg_code=None):
+        self.parent_app = parent
         self.epsg_options = epsg_options
         self.x_var = tk.StringVar()
         self.y_var = tk.StringVar()
@@ -734,6 +736,10 @@ class ReferencePointDialog(simpledialog.Dialog):
                     break
         self.epsg_var = tk.StringVar(value=default_display)
         self.display_to_epsg = {display: code for (code, _), display in zip(epsg_options, self.display_options)}
+        self.proc = None
+        self.conn = None
+        self._ipc_polling_active = False
+        self._auto_close_map_picker = True
         super().__init__(parent, title="Map Coordinates")
 
     def body(self, master):
@@ -753,6 +759,16 @@ class ReferencePointDialog(simpledialog.Dialog):
         y_entry = ttk.Entry(master, width=28, textvariable=self.y_var)
         y_entry.grid(row=2, column=1, sticky="w", pady=(6, 0))
 
+        # Map picker settings are read from code/georef_map_picker_settings.json so
+        # webmap and portal defaults can be changed externally without editing code.
+        ttk.Button(master, text="Coord from map...", command=self.open_map_picker).grid(
+            row=2,
+            column=2,
+            sticky="w",
+            padx=(8, 0),
+            pady=(6, 0),
+        )
+
         ttk.Label(master, text="Input EPSG:").grid(row=3, column=0, sticky="e", padx=(0, 6), pady=(10, 0))
         self.epsg_combo = ttk.Combobox(
             master,
@@ -764,6 +780,142 @@ class ReferencePointDialog(simpledialog.Dialog):
         self.epsg_combo.grid(row=3, column=1, sticky="w", pady=(10, 0))
 
         return x_entry
+
+    def _load_map_picker_settings(self):
+        settings_path = os.path.join(os.path.dirname(__file__), "georef_map_picker_settings.json")
+        default_settings = {
+            "portal_url": "https://tdec.maps.arcgis.com",
+            "username": "andrew.wunderlich_tdec",
+            "webmap_id": "19f77856107a40c3a15064361f14d280",
+        }
+        try:
+            if os.path.exists(settings_path):
+                with open(settings_path, "r", encoding="utf-8") as settings_file:
+                    loaded_settings = json.load(settings_file)
+                if isinstance(loaded_settings, dict):
+                    default_settings.update({k: v for k, v in loaded_settings.items() if v})
+            else:
+                with open(settings_path, "w", encoding="utf-8") as settings_file:
+                    json.dump(default_settings, settings_file, indent=2)
+        except Exception:
+            pass
+        return default_settings
+
+    def _get_arcgis_token(self):
+        session = getattr(self.parent_app, "arcgis_session", None)
+        if not isinstance(session, dict):
+            return None
+        gis = session.get("gis")
+        if gis is None:
+            return None
+        try:
+            return getattr(gis._con, "token", None)
+        except Exception:
+            return None
+
+    def open_map_picker(self):
+        if self.proc is not None and self.proc.is_alive():
+            return
+
+        settings = self._load_map_picker_settings()
+        map_html_path = os.path.join(os.path.dirname(__file__), "georef_agol_map.html")
+        portal_url = settings.get("portal_url", "https://tdec.maps.arcgis.com")
+        webmap_item_id = settings.get("webmap_id", "19f77856107a40c3a15064361f14d280")
+
+        # pywebview must run on the child process main thread on Windows; we launch
+        # a dedicated process and communicate with Tk via an mp.Pipe + after polling.
+        parent_conn, child_conn = mp.Pipe()
+        self.conn = parent_conn
+        agol_token = self._get_arcgis_token()
+
+        from .georef_map_picker import run_map_picker
+
+        self.proc = mp.Process(
+            target=run_map_picker,
+            args=(child_conn, map_html_path, webmap_item_id, portal_url, agol_token),
+            daemon=True,
+        )
+        self.proc.start()
+        self._ipc_polling_active = True
+        self.after(100, self._poll_ipc)
+
+    def close_map_picker(self):
+        conn = self.conn
+        proc = self.proc
+        self.conn = None
+        self.proc = None
+        self._ipc_polling_active = False
+
+        if conn is not None:
+            try:
+                conn.send({"type": "command", "name": "close"})
+            except Exception:
+                pass
+
+        if proc is not None:
+            proc.join(timeout=1.2)
+            if proc.is_alive():
+                proc.terminate()
+                proc.join(timeout=1.0)
+
+        if conn is not None:
+            try:
+                conn.close()
+            except Exception:
+                pass
+
+    def _poll_ipc(self):
+        if not self._ipc_polling_active or not self.winfo_exists():
+            return
+        try:
+            if self.conn and self.conn.poll():
+                message = self.conn.recv()
+                self._handle_map_msg(message)
+        except Exception as exc:
+            if "NoneType" in str(exc) and "poll" in str(exc):
+                return
+            self.close_map_picker()
+            return
+        self.after(100, self._poll_ipc)
+
+    def _handle_map_msg(self, msg):
+        if not isinstance(msg, dict):
+            return
+        msg_type = msg.get("type")
+        if msg_type == "click":
+            source = msg.get("source") if isinstance(msg.get("source"), dict) else msg
+            source_x = source.get("x")
+            source_y = source.get("y")
+            source_wkid = source.get("wkid")
+            if source_x is not None:
+                self.x_var.set(str(source_x))
+            if source_y is not None:
+                self.y_var.set(str(source_y))
+            self._set_epsg_combo_by_code(source_wkid)
+            if self._auto_close_map_picker:
+                self.close_map_picker()
+        elif msg_type == "closed":
+            self.close_map_picker()
+
+    def _set_epsg_combo_by_code(self, wkid):
+        # EPSG combobox values are "{code} - {label}"; we match only the leading
+        # code so a returned WKID like 3857 selects "3857 - WGS 84 / Pseudo-Mercator".
+        if wkid is None:
+            return
+        target_code = str(wkid)
+        for display_text in self.display_options:
+            leading_code = display_text.split("-", 1)[0].strip()
+            if leading_code == target_code:
+                self.epsg_var.set(display_text)
+                return
+
+    def cancel(self, event=None):
+        self.close_map_picker()
+        super().cancel(event)
+
+    def destroy(self):
+        self.close_map_picker()
+        super().destroy()
 
     def validate(self):
         if not self.x_var.get().strip() or not self.y_var.get().strip():

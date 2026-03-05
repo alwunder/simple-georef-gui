@@ -167,11 +167,12 @@
     const safeCall = async (method, payload) => {
       try {
         if (apiReady() && window.pywebview.api[method]) {
-          await window.pywebview.api[method](payload);
+          return await window.pywebview.api[method](payload);
         }
       } catch (e) {
         console.warn(method + " failed:", e);
       }
+      return null;
     };
 
     // ---- Persist/restore window + map view state (no widgets required) ----
@@ -207,7 +208,7 @@
           extent: e ? { xmin: e.xmin, ymin: e.ymin, xmax: e.xmax, ymax: e.ymax, wkid } : null
         },
         ui: {
-          snapEnabled: !!snapCheckbox?.checked
+          snapEnabled: !!snapToggleEl?.checked
         }
       };
     }
@@ -233,8 +234,9 @@
 
       // Restore UI toggles first
       try {
-        if (typeof st.ui?.snapEnabled === "boolean" && snapCheckbox) {
-          snapCheckbox.checked = st.ui.snapEnabled;
+        if (typeof st.ui?.snapEnabled === "boolean" && snapToggleEl) {
+          snapToggleEl.checked = st.ui.snapEnabled;
+          SNAP_TO_VERTEX_ENABLED = snapToggleEl.checked;
         }
       } catch (_) {}
 
