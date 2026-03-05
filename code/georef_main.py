@@ -1,6 +1,7 @@
 """Main application functions for the Simple Georef GUI"""
 
 import math
+import multiprocessing as mp
 import os
 import tkinter as tk
 from tkinter import ttk
@@ -169,6 +170,7 @@ class GeoRefApp(tk.Tk):
         self.thumbnail_original_size = (1, 1)
         self.status_label = None
         self.map_info_label = None
+        self.agol_status_label = None
         self.message_label = None
         self.georef_info_label = None
         self.toolbar = None
@@ -339,9 +341,11 @@ class GeoRefApp(tk.Tk):
         self.status_frame = ttk.Frame(self, padding=2)
         self.status_frame.grid(row=5, column=0, columnspan=2, sticky="ew")
         self.status_frame.columnconfigure(0, weight=1)
+        self.status_frame.columnconfigure(1, weight=0)
+        self.status_frame.columnconfigure(2, weight=0)
 
         self.status_separator = ttk.Separator(self.status_frame, orient="horizontal")
-        self.status_separator.grid(row=0, column=0, sticky="ew", columnspan=2)
+        self.status_separator.grid(row=0, column=0, sticky="ew", columnspan=3)
 
         self.status_label = ttk.Label(
             self.status_frame, text="Open an image to begin georeferencing", anchor="w", font=("TkDefaultFont", 9)
@@ -350,6 +354,10 @@ class GeoRefApp(tk.Tk):
 
         self.map_info_label = ttk.Label(self.status_frame, text="", anchor="e", font=("TkDefaultFont", 9))
         self.map_info_label.grid(row=1, column=1, sticky="e", padx=(10, 0))
+
+        self.agol_status_label = ttk.Label(self.status_frame, text="", anchor="e", font=("TkDefaultFont", 9))
+        self.agol_status_label.grid(row=1, column=2, sticky="e", padx=(14, 0))
+        self.update_arcgis_status_label()
 
         # Thumbnail on the right
         self.thumbnail_frame = ttk.Frame(self, width=260)
@@ -594,6 +602,18 @@ class GeoRefApp(tk.Tk):
     # -------------------------
     # View + info helpers
     # -------------------------
+    def update_arcgis_status_label(self):
+        if not getattr(self, "agol_status_label", None):
+            return
+        session = getattr(self, "arcgis_session", None)
+        username = ""
+        if isinstance(session, dict):
+            username = str(session.get("username", "")).strip()
+        if username:
+            self.agol_status_label.config(text=f"AGOL: Signed in as {username}")
+        else:
+            self.agol_status_label.config(text="AGOL: Not signed in")
+
     def update_info_label(self):
         if getattr(self, "map_info_label", None):
             info_parts = []
@@ -604,6 +624,8 @@ class GeoRefApp(tk.Tk):
 
         #if getattr(self, "ref_count_text", None):
             #self.ref_count_text.set(f"Ref Points: {len(self.ref_points)}")
+        self.update_arcgis_status_label()
+
         if getattr(self, "aoi_count_text", None):
             self.aoi_count_text.set(f"AOI Points: {len(self.area_of_interest_points)}")
 
@@ -967,6 +989,12 @@ class GeoRefApp(tk.Tk):
 
 
 def main():
+    mp.freeze_support()
+    try:
+        mp.set_start_method("spawn", force=True)
+    except RuntimeError:
+        pass
+
     app = GeoRefApp()
     app.mainloop()
 

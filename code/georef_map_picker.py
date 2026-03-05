@@ -6,8 +6,7 @@ import socket
 import json
 from pathlib import Path
 from http.server import ThreadingHTTPServer, SimpleHTTPRequestHandler
-from urllib.parse import urlencode, quote
-import webview
+from urllib.parse import urlencode
 
 
 def _find_free_port() -> int:
@@ -144,6 +143,8 @@ class Bridge:
         return True
 
     def request_close(self):
+        import webview
+
         try:
             self.conn.send({"type": "closed"})
         except Exception:
@@ -162,10 +163,11 @@ def run_map_picker(conn, map_html_path: str, webmap_item_id: str, portal_url: st
     Serves map.html via localhost (NOT file://) to avoid browser security/CORS issues.
     """
     httpd = None
+    stop_event = threading.Event()
     try:
-        bridge = Bridge(conn, portal_url=portal_url, webmap_item_id=webmap_item_id, agol_token=agol_token, echo_console=False)
+        import webview
 
-        stop_event = threading.Event()
+        bridge = Bridge(conn, portal_url=portal_url, webmap_item_id=webmap_item_id, agol_token=agol_token, echo_console=False)
 
         serve_dir = os.path.dirname(os.path.abspath(map_html_path))
         httpd, port = _start_local_server(serve_dir)

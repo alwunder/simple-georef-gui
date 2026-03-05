@@ -167,16 +167,18 @@
     const safeCall = async (method, payload) => {
       try {
         if (apiReady() && window.pywebview.api[method]) {
-          await window.pywebview.api[method](payload);
+          return await window.pywebview.api[method](payload);
         }
       } catch (e) {
         console.warn(method + " failed:", e);
       }
+      return null;
     };
 
     // ---- Persist/restore window + map view state (no widgets required) ----
     const STATE_SAVE_DEBOUNCE_MS = 600;
     let _stateSaveTimer = null;
+    let _savedBasemapId = null;
 
     function _getViewWkid() {
       const sr = (view && (view.spatialReference || view.center?.spatialReference)) || null;
@@ -207,7 +209,8 @@
           extent: e ? { xmin: e.xmin, ymin: e.ymin, xmax: e.xmax, ymax: e.ymax, wkid } : null
         },
         ui: {
-          snapEnabled: !!snapCheckbox?.checked
+          snapEnabled: !!snapToggleEl?.checked,
+          basemapId: basemapSelectEl?.value || null
         }
       };
     }
@@ -229,19 +232,48 @@
       if (!view) return;
 
       const st = await safeCall("get_initial_state", { portalUrl, webmap: webmapId });
-      if (!st || !st.view) return;
+      if (!st) return;
 
       // Restore UI toggles first
       try {
-        if (typeof st.ui?.snapEnabled === "boolean" && snapCheckbox) {
-          snapCheckbox.checked = st.ui.snapEnabled;
+        if (typeof st.ui?.snapEnabled === "boolean" && snapToggleEl) {
+          snapToggleEl.checked = st.ui.snapEnabled;
+          SNAP_TO_VERTEX_ENABLED = snapToggleEl.checked;
+        }
+        if (typeof st.ui?.basemapId === "string" && st.ui.basemapId.trim()) {
+          _savedBasemapId = st.ui.basemapId.trim();
         }
       } catch (_) {}
 
-      // Restore map view (prefer extent)
+      // Restore map view. Prefer center+zoom because extent-fit can appear one
+      // level farther out when window size/aspect changes between sessions.
+      if (!st.view) return;
       try {
         const wkid = _getViewWkid();
         const sr = new SpatialReference({ wkid });
+        const c = st.view.center;
+        const z = st.view.zoom;
+        const scale = st.view.scale;
+
+        if (c && typeof c.x === "number" && typeof c.y === "number") {
+          const centerPoint = new Point({ x: c.x, y: c.y, spatialReference: sr });
+          if (typeof z === "number") {
+            await view.goTo({ center: centerPoint, zoom: z }, { animate: false });
+            return;
+          }
+          if (typeof scale === "number" && isFinite(scale) && scale > 0) {
+            await view.goTo({ center: centerPoint, scale: scale }, { animate: false });
+            return;
+          }
+          await view.goTo({ center: centerPoint }, { animate: false });
+          return;
+        }
+
+        if (typeof z === "number") {
+          await view.goTo({ zoom: z }, { animate: false });
+          return;
+        }
+
         const ex = st.view.extent;
         if (ex && [ex.xmin, ex.ymin, ex.xmax, ex.ymax].every(v => typeof v === "number" && isFinite(v))) {
           const e = new Extent({
@@ -249,15 +281,6 @@
             spatialReference: sr
           });
           await view.goTo(e, { animate: false });
-          return;
-        }
-
-        const c = st.view.center;
-        const z = st.view.zoom;
-        if (c && typeof c.x === "number" && typeof c.y === "number") {
-          await view.goTo({ center: new Point({ x: c.x, y: c.y, spatialReference: sr }), zoom: (typeof z === "number" ? z : view.zoom) }, { animate: false });
-        } else if (typeof z === "number") {
-          await view.goTo({ zoom: z }, { animate: false });
         }
       } catch (e) {
         console.warn("MAP: restoreClientState failed:", e);
@@ -520,13 +543,23 @@
           webmap.basemap = Basemap.fromId(choice.id);
           log("Basemap set to: " + choice.id);
         }
+        scheduleSaveClientState();
       } catch (e) {
         console.warn("Basemap change failed:", e);
         log("Basemap change failed (see console).");
       }
     });
 
+    async function restoreSavedBasemapSelection() {
+      if (!_savedBasemapId) return;
+      const choice = basemapChoices.find((item) => item.id === _savedBasemapId);
+      if (!choice) return;
+      basemapSelectEl.value = choice.id;
+      basemapSelectEl.dispatchEvent(new Event("change"));
+    }
+
     populateBasemaps();
+    await restoreSavedBasemapSelection();
 
     // ---- DIY layer list (with simple recursion for group layers) ----
     function makeLayerRow(layer, idx, container, depth = 0) {

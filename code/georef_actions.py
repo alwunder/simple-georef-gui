@@ -3,12 +3,16 @@
 import importlib
 import json
 import math
+import multiprocessing as mp
 import os
 import queue
 import tempfile
 import threading
 import time
 import tkinter as tk
+from urllib.error import URLError
+from urllib.parse import urlencode
+from urllib.request import urlopen
 import tkinter.font as tkfont
 from tkinter import filedialog, messagebox, simpledialog, ttk
 
@@ -439,7 +443,7 @@ class LayerSelectionDialog(tk.Toplevel):
 class ArcGISLoginDialog(tk.Toplevel):
     """Dialog to collect ArcGIS Online portal credentials."""
 
-    def __init__(self, parent, portal_url="", username="", query_text="", authenticate_callback=None):
+    def __init__(self, parent, portal_url="", username="", query_text="", authenticate_callback=None, show_query_input=True):
         super().__init__(parent)
         self.title("ArcGIS Online Sign In")
         self.transient(parent)
@@ -450,6 +454,7 @@ class ArcGISLoginDialog(tk.Toplevel):
         self._minimum_dialog_width = 0
         self._minimum_dialog_height = 0
         self._size_buffer_pixels = 10
+        self.show_query_input = bool(show_query_input)
 
         self.portal_var = tk.StringVar(value=portal_url)
         self.username_var = tk.StringVar(value=username)
@@ -473,9 +478,12 @@ class ArcGISLoginDialog(tk.Toplevel):
         password_entry = ttk.Entry(main, textvariable=self.password_var, width=32, show="*")
         password_entry.grid(row=2, column=1, sticky="w", pady=4)
 
-        ttk.Label(main, text="Layer query (optional):").grid(row=3, column=0, sticky="e", padx=(0, 6), pady=4)
-        query_entry = ttk.Entry(main, textvariable=self.query_text_var, width=42)
-        query_entry.grid(row=3, column=1, sticky="ew", pady=4)
+        next_row_index = 3
+        if self.show_query_input:
+            ttk.Label(main, text="Layer query (optional):").grid(row=next_row_index, column=0, sticky="e", padx=(0, 6), pady=4)
+            query_entry = ttk.Entry(main, textvariable=self.query_text_var, width=42)
+            query_entry.grid(row=next_row_index, column=1, sticky="ew", pady=4)
+            next_row_index += 1
 
         self.status_label = ttk.Label(
             main,
@@ -484,10 +492,10 @@ class ArcGISLoginDialog(tk.Toplevel):
             wraplength=360,
             justify="left",
         )
-        self.status_label.grid(row=4, column=0, columnspan=2, sticky="w", pady=(8, 0))
+        self.status_label.grid(row=next_row_index, column=0, columnspan=2, sticky="w", pady=(8, 0))
 
         button_frame = ttk.Frame(main)
-        button_frame.grid(row=5, column=0, columnspan=2, sticky="e", pady=(12, 0))
+        button_frame.grid(row=next_row_index + 1, column=0, columnspan=2, sticky="e", pady=(12, 0))
         self.sign_in_button = ttk.Button(button_frame, text="Sign In", command=self._on_ok)
         self.sign_in_button.grid(row=0, column=0, padx=(0, 6))
         ttk.Button(button_frame, text="Cancel", command=self._on_cancel).grid(row=0, column=1)
@@ -534,7 +542,7 @@ class ArcGISLoginDialog(tk.Toplevel):
         portal_url = self.portal_var.get().strip()
         username = self.username_var.get().strip()
         password = self.password_var.get()
-        query_text = self.query_text_var.get().strip()
+        query_text = self.query_text_var.get().strip() if self.show_query_input else ""
         if not portal_url or not username or not password:
             messagebox.showerror("Sign In", "Portal URL, username, and password are required.")
             return
@@ -572,13 +580,14 @@ class ArcGISLoginDialog(tk.Toplevel):
             self.geometry(f"{required_width}x{required_height}")
 
     @classmethod
-    def prompt(cls, parent, portal_url="", username="", query_text="", authenticate_callback=None):
+    def prompt(cls, parent, portal_url="", username="", query_text="", authenticate_callback=None, show_query_input=True):
         dialog = cls(
             parent,
             portal_url=portal_url,
             username=username,
             query_text=query_text,
             authenticate_callback=authenticate_callback,
+            show_query_input=show_query_input,
         )
         parent.wait_window(dialog)
         return dialog.result
@@ -722,6 +731,7 @@ class ReferencePointDialog(simpledialog.Dialog):
     """Dialog to capture map coordinates and input CRS for a reference point."""
 
     def __init__(self, parent, epsg_options, initial_epsg_code=None):
+        self.parent_app = parent
         self.epsg_options = epsg_options
         self.x_var = tk.StringVar()
         self.y_var = tk.StringVar()
@@ -734,6 +744,12 @@ class ReferencePointDialog(simpledialog.Dialog):
                     break
         self.epsg_var = tk.StringVar(value=default_display)
         self.display_to_epsg = {display: code for (code, _), display in zip(epsg_options, self.display_options)}
+        self.proc = None
+        self.conn = None
+        self._ipc_polling_active = False
+        # Keep map picker open after clicks so users can refine selections;
+        # it is closed when the dialog is confirmed/cancelled/destroyed.
+        self._auto_close_map_picker = False
         super().__init__(parent, title="Map Coordinates")
 
     def body(self, master):
@@ -753,6 +769,16 @@ class ReferencePointDialog(simpledialog.Dialog):
         y_entry = ttk.Entry(master, width=28, textvariable=self.y_var)
         y_entry.grid(row=2, column=1, sticky="w", pady=(6, 0))
 
+        # Map picker settings are read from code/georef_map_picker_settings.json so
+        # webmap and portal defaults can be changed externally without editing code.
+        ttk.Button(master, text="Coord from map...", command=self.open_map_picker).grid(
+            row=2,
+            column=2,
+            sticky="w",
+            padx=(8, 0),
+            pady=(6, 0),
+        )
+
         ttk.Label(master, text="Input EPSG:").grid(row=3, column=0, sticky="e", padx=(0, 6), pady=(10, 0))
         self.epsg_combo = ttk.Combobox(
             master,
@@ -764,6 +790,214 @@ class ReferencePointDialog(simpledialog.Dialog):
         self.epsg_combo.grid(row=3, column=1, sticky="w", pady=(10, 0))
 
         return x_entry
+
+    def _load_map_picker_settings(self):
+        settings_path = os.path.join(os.path.dirname(__file__), "georef_map_picker_settings.json")
+        default_settings = {
+            "portal_url": "https://tdec.maps.arcgis.com",
+            "username": "andrew.wunderlich_tdec",
+            "webmap_id": "19f77856107a40c3a15064361f14d280",
+        }
+        try:
+            if os.path.exists(settings_path):
+                with open(settings_path, "r", encoding="utf-8") as settings_file:
+                    loaded_settings = json.load(settings_file)
+                if isinstance(loaded_settings, dict):
+                    default_settings.update({k: v for k, v in loaded_settings.items() if v})
+            else:
+                with open(settings_path, "w", encoding="utf-8") as settings_file:
+                    json.dump(default_settings, settings_file, indent=2)
+        except Exception:
+            pass
+        return default_settings
+
+    def _get_arcgis_token(self):
+        session = getattr(self.parent_app, "arcgis_session", None)
+        if not isinstance(session, dict):
+            return None
+        gis = session.get("gis")
+        if gis is None:
+            return None
+        try:
+            return getattr(gis._con, "token", None)
+        except Exception:
+            return None
+
+    def _can_access_webmap_item(self, portal_url, webmap_item_id, token=None):
+        request_url = f"{portal_url.rstrip('/')}/sharing/rest/content/items/{webmap_item_id}"
+        request_params = {"f": "json"}
+        if token:
+            request_params["token"] = token
+        request_url = f"{request_url}?{urlencode(request_params)}"
+
+        try:
+            with urlopen(request_url, timeout=10) as response:
+                payload = json.loads(response.read().decode("utf-8"))
+        except URLError:
+            return False
+        except Exception:
+            return False
+
+        if not isinstance(payload, dict):
+            return False
+        if payload.get("error"):
+            return False
+        return bool(payload.get("id"))
+
+    def _prompt_for_map_picker_sign_in(self, portal_url, username):
+        actions = getattr(self.parent_app, "actions", None)
+        authenticate_callback = getattr(actions, "_authenticate_arcgis_login", None)
+        if authenticate_callback is None:
+            messagebox.showerror("Map Picker", "ArcGIS Online sign-in is not available in this session.")
+            return None
+
+        login_result = ArcGISLoginDialog.prompt(
+            self.parent_app,
+            portal_url=portal_url,
+            username=username,
+            query_text="",
+            authenticate_callback=authenticate_callback,
+            show_query_input=False,
+        )
+        if not login_result:
+            return None
+
+        self.parent_app.arcgis_session = login_result
+        self.parent_app.update_arcgis_status_label()
+        return login_result
+
+    def _resolve_map_picker_auth(self, portal_url, webmap_item_id, username):
+        current_token = self._get_arcgis_token()
+        if self._can_access_webmap_item(portal_url, webmap_item_id, token=current_token):
+            return portal_url, current_token
+
+        login_result = self._prompt_for_map_picker_sign_in(portal_url, username)
+        if not login_result:
+            return None, None
+
+        resolved_portal_url = login_result.get("portal_url", portal_url)
+        resolved_token = self._get_arcgis_token()
+        if self._can_access_webmap_item(resolved_portal_url, webmap_item_id, token=resolved_token):
+            return resolved_portal_url, resolved_token
+
+        messagebox.showerror(
+            "Map Picker",
+            "The selected webmap could not be accessed after sign-in. "
+            "Verify portal URL, webmap ID, and account permissions.",
+        )
+        return None, None
+
+    def open_map_picker(self):
+        if self.proc is not None and self.proc.is_alive():
+            return
+
+        settings = self._load_map_picker_settings()
+        map_html_path = os.path.join(os.path.dirname(__file__), "georef_agol_map.html")
+        portal_url = settings.get("portal_url", "https://tdec.maps.arcgis.com")
+        webmap_item_id = settings.get("webmap_id", "19f77856107a40c3a15064361f14d280")
+        username = settings.get("username", "")
+
+        portal_url, agol_token = self._resolve_map_picker_auth(portal_url, webmap_item_id, username)
+        if not portal_url:
+            return
+
+        # pywebview must run on the child process main thread on Windows; we launch
+        # a dedicated process and communicate with Tk via an mp.Pipe + after polling.
+        parent_conn, child_conn = mp.Pipe()
+        self.conn = parent_conn
+
+        from .georef_map_picker import run_map_picker
+
+        self.proc = mp.Process(
+            target=run_map_picker,
+            args=(child_conn, map_html_path, webmap_item_id, portal_url, agol_token),
+            daemon=True,
+        )
+        self.proc.start()
+        self._ipc_polling_active = True
+        self.after(100, self._poll_ipc)
+
+    def close_map_picker(self):
+        conn = self.conn
+        proc = self.proc
+        self.conn = None
+        self.proc = None
+        self._ipc_polling_active = False
+
+        if conn is not None:
+            try:
+                conn.send({"type": "command", "name": "close"})
+            except Exception:
+                pass
+
+        if proc is not None:
+            proc.join(timeout=1.2)
+            if proc.is_alive():
+                proc.terminate()
+                proc.join(timeout=1.0)
+
+        if conn is not None:
+            try:
+                conn.close()
+            except Exception:
+                pass
+
+    def _poll_ipc(self):
+        if not self._ipc_polling_active or not self.winfo_exists():
+            return
+        try:
+            if self.conn and self.conn.poll():
+                message = self.conn.recv()
+                self._handle_map_msg(message)
+        except Exception as exc:
+            if "NoneType" in str(exc) and "poll" in str(exc):
+                return
+            self.close_map_picker()
+            return
+        self.after(100, self._poll_ipc)
+
+    def _handle_map_msg(self, msg):
+        if not isinstance(msg, dict):
+            return
+        msg_type = msg.get("type")
+        if msg_type == "click":
+            source = msg.get("source") if isinstance(msg.get("source"), dict) else msg
+            source_x = source.get("x")
+            source_y = source.get("y")
+            source_wkid = source.get("wkid")
+            if source_x is not None:
+                self.x_var.set(str(source_x))
+            if source_y is not None:
+                self.y_var.set(str(source_y))
+            self._set_epsg_combo_by_code(source_wkid)
+            if self._auto_close_map_picker:
+                self.close_map_picker()
+        elif msg_type == "error":
+            error_message = str(msg.get("message") or "Unknown map picker error.")
+            self.close_map_picker()
+            messagebox.showerror("Map Picker Error", error_message)
+        elif msg_type == "closed":
+            self.close_map_picker()
+
+    def _set_epsg_combo_by_code(self, wkid):
+        # EPSG combobox values are "{code} - {label}"; we match only the leading
+        # code so a returned WKID like 3857 selects "3857 - WGS 84 / Pseudo-Mercator".
+        if wkid is None:
+            return
+        target_code = str(wkid)
+        for display_text in self.display_options:
+            leading_code = display_text.split("-", 1)[0].strip()
+            if leading_code == target_code:
+                self.epsg_var.set(display_text)
+                return
+
+    def cancel(self, event=None):
+        self.close_map_picker()
+        super().cancel(event)
+
+    def destroy(self):
+        self.close_map_picker()
+        super().destroy()
 
     def validate(self):
         if not self.x_var.get().strip() or not self.y_var.get().strip():
@@ -2577,6 +2811,7 @@ class GeoRefActions:
                 return existing_session
             except Exception:
                 controller.arcgis_session = None
+                controller.update_arcgis_status_label()
 
         portal_url = ""
         username = ""
@@ -2598,6 +2833,7 @@ class GeoRefActions:
             return None
 
         controller.arcgis_session = login_result
+        controller.update_arcgis_status_label()
         try:
             layers = self._run_with_progress_dialog(
                 "ArcGIS Online",
@@ -2611,6 +2847,7 @@ class GeoRefActions:
         except Exception as exc:
             messagebox.showerror("ArcGIS Online", f"Unable to load hosted feature layers: {exc}")
             controller.arcgis_session = None
+            controller.update_arcgis_status_label()
             return None
 
         controller.arcgis_layer_cache = {

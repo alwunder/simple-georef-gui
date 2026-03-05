@@ -1,0 +1,72 @@
+{
+  "https://tdec.maps.arcgis.com|19f77856107a40c3a15064361f14d280": {
+    "meta": {
+      "portalUrl": "https://tdec.maps.arcgis.com",
+      "webmap": "19f77856107a40c3a15064361f14d280",
+      "ts": 1772723283496,
+      "wkid": 3857
+    },
+    "window": {
+      "w": 840,
+      "h": 461,
+      "dpr": 1
+    },
+    "view": {
+      "zoom": 15,
+      "scale": 18055.954822,
+      "center": {
+        "x": -9365128.617691424,
+        "y": 4363047.769780143,
+        "wkid": 3857
+      },
+      "extent": {
+        "xmin": -9367135.089683963,
+        "ymin": 4361946.598841381,
+        "xmax": -9363122.145698885,
+        "ymax": 4364148.940718905,
+        "wkid": 3857
+      }
+    },
+    "ui": {
+      "snapEnabled": true,
+      "basemapId": "usa-topo-maps"
+    }
+  },
+  "_last": {
+    "key": "https://tdec.maps.arcgis.com|96eda70c76a74c05be5e666dd6f0d14a",
+    "ts": 1772728943.8636901
+  },
+  "https://tdec.maps.arcgis.com|96eda70c76a74c05be5e666dd6f0d14a": {
+    "meta": {
+      "portalUrl": "https://tdec.maps.arcgis.com",
+      "webmap": "96eda70c76a74c05be5e666dd6f0d14a",
+      "ts": 1772728943858,
+      "wkid": 3857
+    },
+    "window": {
+      "w": 1087,
+      "h": 615,
+      "dpr": 1
+    },
+    "view": {
+      "zoom": 14,
+      "scale": 36111.909643,
+      "center": {
+        "x": -9342231.547570463,
+        "y": 4373246.141413199,
+        "wkid": 3857
+      },
+      "extent": {
+        "xmin": -9347424.488179581,
+        "ymin": 4370308.093138492,
+        "xmax": -9337038.606961345,
+        "ymax": 4376184.189687906,
+        "wkid": 3857
+      }
+    },
+    "ui": {
+      "snapEnabled": true,
+      "basemapId": "usgs-tnm-topo"
+    }
+  }
+}
