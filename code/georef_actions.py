@@ -894,6 +894,10 @@ class ReferencePointDialog(simpledialog.Dialog):
             self._set_epsg_combo_by_code(source_wkid)
             if self._auto_close_map_picker:
                 self.close_map_picker()
+        elif msg_type == "error":
+            error_message = str(msg.get("message") or "Unknown map picker error.")
+            self.close_map_picker()
+            messagebox.showerror("Map Picker Error", error_message)
         elif msg_type == "closed":
             self.close_map_picker()
 
