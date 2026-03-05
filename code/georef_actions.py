@@ -861,6 +861,7 @@ class ReferencePointDialog(simpledialog.Dialog):
             return None
 
         self.parent_app.arcgis_session = login_result
+        self.parent_app.update_arcgis_status_label()
         return login_result
 
     def _resolve_map_picker_auth(self, portal_url, webmap_item_id, username):
@@ -2808,6 +2809,7 @@ class GeoRefActions:
                 return existing_session
             except Exception:
                 controller.arcgis_session = None
+                controller.update_arcgis_status_label()
 
         portal_url = ""
         username = ""
@@ -2829,6 +2831,7 @@ class GeoRefActions:
             return None
 
         controller.arcgis_session = login_result
+        controller.update_arcgis_status_label()
         try:
             layers = self._run_with_progress_dialog(
                 "ArcGIS Online",
@@ -2842,6 +2845,7 @@ class GeoRefActions:
         except Exception as exc:
             messagebox.showerror("ArcGIS Online", f"Unable to load hosted feature layers: {exc}")
             controller.arcgis_session = None
+            controller.update_arcgis_status_label()
             return None
 
         controller.arcgis_layer_cache = {
