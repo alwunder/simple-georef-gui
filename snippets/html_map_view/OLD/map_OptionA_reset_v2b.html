@@ -1,0 +1,1098 @@
+<!doctype html>
+<html>
+<head>
+  <meta charset="utf-8" />
+  <title>Map Picker</title>
+  <meta name="viewport" content="initial-scale=1, maximum-scale=1, user-scalable=no" />
+
+  <link rel="stylesheet" href="https://js.arcgis.com/4.29/@arcgis/core/assets/esri/themes/light/main.css" />
+
+  <style>
+    html, body, #viewDiv { height: 100%; width: 100%; margin: 0; padding: 0; }
+
+    #topBar {
+      position: absolute; top: 10px; left: 10px; right: 10px;
+      z-index: 20; display: flex; gap: 8px; align-items: center;
+      background: rgba(255,255,255,0.92); padding: 8px 10px; border-radius: 8px;
+      font-family: Arial, sans-serif; font-size: 13px;
+      box-shadow: 0 2px 10px rgba(0,0,0,0.12);
+    }
+    #status { flex: 1; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+    button { padding: 6px 10px; cursor: pointer; }
+
+    /* Zoom tools */
+    #btnZoomOut, #btnZoomIn { width: 34px; font-weight: 700; }
+    #btnHome { padding-left: 10px; padding-right: 10px; }
+
+    /* Side tools panel */
+    #toolsPanel {
+      position: absolute;
+      top: 58px;
+      left: 10px;
+      z-index: 20;
+      width: 360px;
+      max-height: calc(100vh - 80px);
+      overflow: auto;
+      background: rgba(255,255,255,0.92);
+      border-radius: 8px;
+      box-shadow: 0 2px 10px rgba(0,0,0,0.12);
+      font-family: Arial, sans-serif;
+      font-size: 13px;
+      display: none;
+    }
+    #toolsHeader {
+      padding: 10px 10px 6px 10px;
+      border-bottom: 1px solid rgba(0,0,0,0.08);
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+    }
+    #toolsBody { padding: 0 10px 10px 10px; }
+    .sectionTitle { font-weight: 600; margin: 10px 0 6px 0; }
+    .row { display: flex; align-items: center; gap: 8px; margin: 6px 0; }
+    .small { font-size: 12px; opacity: 0.85; }
+    select { width: 100%; padding: 6px; }
+
+    /* search */
+    #searchRow { display: flex; gap: 8px; margin-bottom: 6px; }
+    #searchInput { flex: 1; padding: 6px; }
+    #searchBtn { padding: 6px 10px; cursor: pointer; }
+    #searchResults { margin-top: 6px; }
+    .resultItem {
+      padding: 6px 8px;
+      border-radius: 6px;
+      border: 1px solid rgba(0,0,0,0.10);
+      margin: 6px 0;
+      cursor: pointer;
+      background: rgba(255,255,255,0.85);
+    }
+    .resultItem:hover { background: rgba(255,255,255,1); }
+    .resultTitle { font-weight: 600; }
+    .resultMeta { font-size: 12px; opacity: 0.8; margin-top: 2px; }
+
+    /* layers */
+    .layerItem { display: flex; gap: 8px; align-items: flex-start; padding: 4px 0; }
+    .layerItem input { margin-top: 2px; }
+    .layerText { flex: 1; }
+    .layerName { font-weight: 500; }
+    .layerMeta { font-size: 12px; opacity: 0.8; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+    .layerChildren { margin-left: 18px; border-left: 2px solid rgba(0,0,0,0.08); padding-left: 10px; }
+  </style>
+</head>
+
+<body>
+  <div id="topBar">
+    <div id="status">Loading…</div>
+    <button id="btnOptions" title="Toggle map options panel">Options</button>
+    <button id="btnZoomOut" title="Zoom out">−</button>
+    <button id="btnZoomIn" title="Zoom in">+</button>
+    <button id="btnHome" title="Return to initial extent">Home</button>
+  </div>
+
+  <div id="toolsPanel">
+    <div id="toolsHeader">
+      <div><strong>Map Options</strong></div>
+      <button id="btnOptionsClose">✕</button>
+    </div>
+
+    <div id="toolsBody">
+      <div class="sectionTitle">Search</div>
+      <div id="searchRow">
+        <input id="searchInput" type="text" placeholder="Find a place (address, POI)…" />
+        <button id="searchBtn">Go</button>
+      </div>
+      <div class="small" id="searchHint">
+        Type an address, point of interest, or location to return a list of suggestions. Click to zoom map.
+      </div>
+      <div id="searchResults" class="small"></div>
+
+      <div class="sectionTitle">Basemap</div>
+      <div class="row">
+        <select id="basemapSelect"></select>
+      </div>
+      <div class="small" id="basemapHint"></div>
+
+
+      <div class="sectionTitle">Snapping</div>
+      <label class="row" style="justify-content:flex-start;">
+        <input id="snapToVertexToggle" type="checkbox" checked />
+        <span>Snap to nearest vertex</span>
+      </label>
+      <div class="small">When enabled, clicks near a vector feature layer vertex will report the exact vertex coordinates.</div>
+
+      <div class="sectionTitle">Layers</div>
+      <div id="layersList" class="small">Loading layers…</div>
+    </div>
+  </div>
+
+  <div id="viewDiv"></div>
+
+  <script type="module">
+    const statusEl = document.getElementById("status");
+    const btnOptions = document.getElementById("btnOptions");
+    const btnOptionsClose = document.getElementById("btnOptionsClose");
+    const toolsPanel = document.getElementById("toolsPanel");
+
+    const btnZoomIn = document.getElementById("btnZoomIn");
+    const btnZoomOut = document.getElementById("btnZoomOut");
+    const btnHome = document.getElementById("btnHome");
+
+    const layersListEl = document.getElementById("layersList");
+    const basemapSelectEl = document.getElementById("basemapSelect");
+    const basemapHintEl = document.getElementById("basemapHint");
+
+    const searchInputEl = document.getElementById("searchInput");
+    const searchBtnEl = document.getElementById("searchBtn");
+    const searchResultsEl = document.getElementById("searchResults");
+
+    const snapToggleEl = document.getElementById("snapToVertexToggle");
+
+    const log = (msg) => { statusEl.textContent = msg; console.log("MAP:", msg); };
+
+    window.addEventListener("error", (e) => {
+      log("JS error: " + (e.message || "unknown"));
+      console.error("window.error:", e);
+    });
+    window.addEventListener("unhandledrejection", (e) => {
+      log("Promise rejection: " + (e.reason?.message || e.reason || "unknown"));
+      console.error("unhandledrejection:", e);
+    });
+
+    const params = new URLSearchParams(window.location.search);
+    const webmapId = params.get("webmap") || "19f77856107a40c3a15064361f14d280";
+    const portalUrl = params.get("portalUrl") || "https://tdec.maps.arcgis.com";
+
+    const apiReady = () => (window.pywebview && window.pywebview.api);
+    const safeCall = async (method, payload) => {
+      try {
+        if (apiReady() && window.pywebview.api[method]) {
+          await window.pywebview.api[method](payload);
+        }
+      } catch (e) {
+        console.warn(method + " failed:", e);
+      }
+    };
+
+// ---- Persist/restore window + map view state (no widgets required) ----
+const STATE_SAVE_DEBOUNCE_MS = 600;
+let _stateSaveTimer = null;
+
+function _getViewWkid() {
+  const sr = (view && (view.spatialReference || view.center?.spatialReference)) || null;
+  return sr ? (sr.latestWkid || sr.wkid || 102100) : 102100;
+}
+
+function buildClientState() {
+  const wkid = _getViewWkid();
+  const c = view?.center || null;
+  const e = view?.extent || null;
+
+  return {
+    meta: {
+      portalUrl: portalUrl,
+      webmap: webmapItemId,
+      ts: Date.now(),
+      wkid
+    },
+    window: {
+      w: Math.round(window.innerWidth || 0),
+      h: Math.round(window.innerHeight || 0),
+      dpr: window.devicePixelRatio || 1
+    },
+    view: {
+      zoom: view?.zoom ?? null,
+      scale: view?.scale ?? null,
+      center: c ? { x: c.x, y: c.y, wkid } : null,
+      extent: e ? { xmin: e.xmin, ymin: e.ymin, xmax: e.xmax, ymax: e.ymax, wkid } : null
+    },
+    ui: {
+      snapEnabled: !!snapCheckbox?.checked
+    }
+  };
+}
+
+async function saveClientStateNow() {
+  if (!view) return;
+  const payload = buildClientState();
+  await safeCall("save_client_state", payload);
+}
+
+function scheduleSaveClientState() {
+  if (_stateSaveTimer) clearTimeout(_stateSaveTimer);
+  _stateSaveTimer = setTimeout(() => {
+    saveClientStateNow().catch(() => {});
+  }, STATE_SAVE_DEBOUNCE_MS);
+}
+
+async function restoreClientState() {
+  if (!view) return;
+
+  const st = await safeCall("get_initial_state", { portalUrl, webmap: webmapItemId });
+  if (!st || !st.view) return;
+
+  // Restore UI toggles first
+  try {
+    if (typeof st.ui?.snapEnabled === "boolean" && snapCheckbox) {
+      snapCheckbox.checked = st.ui.snapEnabled;
+    }
+  } catch (_) {}
+
+  // Restore map view (prefer extent)
+  try {
+    const wkid = _getViewWkid();
+    const sr = new SpatialReference({ wkid });
+    const ex = st.view.extent;
+    if (ex && [ex.xmin, ex.ymin, ex.xmax, ex.ymax].every(v => typeof v === "number" && isFinite(v))) {
+      const e = new Extent({
+        xmin: ex.xmin, ymin: ex.ymin, xmax: ex.xmax, ymax: ex.ymax,
+        spatialReference: sr
+      });
+      await view.goTo(e, { animate: false });
+      return;
+    }
+
+    const c = st.view.center;
+    const z = st.view.zoom;
+    if (c && typeof c.x === "number" && typeof c.y === "number") {
+      await view.goTo({ center: new Point({ x: c.x, y: c.y, spatialReference: sr }), zoom: (typeof z === "number" ? z : view.zoom) }, { animate: false });
+    } else if (typeof z === "number") {
+      await view.goTo({ zoom: z }, { animate: false });
+    }
+  } catch (e) {
+    console.warn("MAP: restoreClientState failed:", e);
+  }
+}
+
+
+
+    // ---- Forward console output to Python (pywebview) ----
+    const sendConsole = async (level, args) => {
+      try {
+        if (!apiReady() || !window.pywebview.api.log_console) return;
+
+        const msg = args.map(a => {
+          if (typeof a === "string") return a;
+          try { return JSON.stringify(a); } catch { return String(a); }
+        }).join(" ");
+
+        await window.pywebview.api.log_console({ level, message: msg });
+      } catch (_) {}
+    };
+
+    ["log", "warn", "error"].forEach((level) => {
+      const original = console[level].bind(console);
+      console[level] = (...args) => {
+        original(...args);
+        if (typeof args[0] === "string" && !args[0].startsWith("MAP:")) return;
+        sendConsole(level, args);
+      };
+    });
+    // ---- End console forward ----
+
+    let lastPayload = null;
+
+    // ---- Click snapping (toggle + pixel tolerance) ----
+    let SNAP_TO_VERTEX_ENABLED = true;
+    const SNAP_TOLERANCE_PX = 10;
+
+    if (snapToggleEl) {
+      SNAP_TO_VERTEX_ENABLED = snapToggleEl.checked;
+      snapToggleEl.addEventListener("change", () => {
+        SNAP_TO_VERTEX_ENABLED = snapToggleEl.checked;
+        log(`Snap to nearest vertex: ${SNAP_TO_VERTEX_ENABLED ? "ON" : "OFF"}`);
+      });
+    }
+
+
+    btnOptions.addEventListener("click", () => {
+      toolsPanel.style.display = (toolsPanel.style.display === "none" || !toolsPanel.style.display) ? "block" : "none";
+    });
+    btnOptionsClose.addEventListener("click", () => {
+      toolsPanel.style.display = "none";
+    });
+
+    log("Origin: " + window.location.origin + " | importing ArcGIS ESM…");
+
+    import esriConfig from "https://js.arcgis.com/4.29/@arcgis/core/config.js";
+    import IdentityManager from "https://js.arcgis.com/4.29/@arcgis/core/identity/IdentityManager.js";
+    import WebMap from "https://js.arcgis.com/4.29/@arcgis/core/WebMap.js";
+    import MapView from "https://js.arcgis.com/4.29/@arcgis/core/views/MapView.js";
+    import Viewpoint from "https://js.arcgis.com/4.29/@arcgis/core/Viewpoint.js";
+    import GraphicsLayer from "https://js.arcgis.com/4.29/@arcgis/core/layers/GraphicsLayer.js";
+    import Graphic from "https://js.arcgis.com/4.29/@arcgis/core/Graphic.js";
+    import SpatialReference from "https://js.arcgis.com/4.29/@arcgis/core/geometry/SpatialReference.js";
+    import Point from "https://js.arcgis.com/4.29/@arcgis/core/geometry/Point.js";
+    import * as projection from "https://js.arcgis.com/4.29/@arcgis/core/geometry/projection.js";
+    import TileLayer from "https://js.arcgis.com/4.29/@arcgis/core/layers/TileLayer.js";
+    import Basemap from "https://js.arcgis.com/4.29/@arcgis/core/Basemap.js";
+    import Extent from "https://js.arcgis.com/4.29/@arcgis/core/geometry/Extent.js";
+    import * as geometryEngine from "https://js.arcgis.com/4.29/@arcgis/core/geometry/geometryEngine.js";
+
+    esriConfig.assetsPath = "https://js.arcgis.com/4.29/@arcgis/core/assets";
+
+    // --- Option A auth: get token from Python (pywebview) and register it before loading secured items ---
+    async function waitForPywebviewApi(timeoutMs = 2500) {
+      const start = performance.now();
+      while (performance.now() - start < timeoutMs) {
+        if (apiReady()) return true;
+        await new Promise(r => setTimeout(r, 50));
+      }
+      return apiReady();
+    }
+
+    let portalUrlEffective = portalUrl;
+    let agolToken = null;
+
+    try {
+      // If running in pywebview, prefer portalUrl/token supplied by Python over URL params.
+      if (await waitForPywebviewApi()) {
+        if (window.pywebview.api.get_portal_url) {
+          const p = await window.pywebview.api.get_portal_url();
+          if (p && typeof p === "string") portalUrlEffective = p;
+        }
+        if (window.pywebview.api.get_agol_token) {
+          const t = await window.pywebview.api.get_agol_token();
+          if (t && typeof t === "string") agolToken = t;
+        }
+      }
+    } catch (e) {
+      console.warn("Auth bridge call failed:", e);
+    }
+
+    // Configure portal
+    esriConfig.portalUrl = portalUrlEffective;
+
+    // Register token (if provided) for portal item + secured service access.
+    if (agolToken) {
+      const server = portalUrlEffective.replace(/\/+$/, "") + "/sharing/rest";
+      try {
+        IdentityManager.registerToken({ server, token: agolToken });
+        log("Auth: token registered for " + server);
+      } catch (e) {
+        console.warn("registerToken failed:", e);
+        log("Auth: token registration failed (see console).");
+      }
+    } else {
+      log("Auth: no token provided (public access only).");
+    }
+
+    log(`Portal: ${portalUrlEffective} | WebMap: ${webmapId} | initializing…`);
+
+
+    // ---- Option A token registration (minimal patch) ----
+    try {
+      if (window.pywebview?.api?.get_agol_token && window.pywebview?.api?.get_portal_url) {
+        const token = await window.pywebview.api.get_agol_token();
+        const purl = await window.pywebview.api.get_portal_url();
+        if (token && purl) {
+          IdentityManager.registerToken({
+            server: purl.replace(/\/$/, "") + "/sharing/rest",
+            token
+          });
+        }
+      }
+    } catch (e) {
+      console.warn("Token registration skipped:", e);
+    }
+
+    const webmap = new WebMap({ portalItem: { id: webmapId } });
+
+    //const graphics = new GraphicsLayer();
+    // Name the graphics layer for the user-click marker symbol so it displays in the layer list nicely
+    const graphics = new GraphicsLayer({ listMode: "hide" });
+    webmap.add(graphics);
+
+    try {
+      await webmap.load();
+      log("WebMap loaded. Creating view…");
+    } catch (err) {
+      log("WebMap load failed: " + (err?.message || err));
+      console.error(err);
+    }
+
+    const view = new MapView({ container: "viewDiv", map: webmap });
+    view.ui.components = [];
+    view.popupEnabled = false;
+
+    let HOME_VIEWPOINT = null;
+
+    try {
+      await view.when();
+      HOME_VIEWPOINT = view.viewpoint?.clone?.() || null;
+
+      const viewSR = view.spatialReference ? view.spatialReference.toJSON() : null;
+      log("Map ready. view.spatialReference=" + JSON.stringify(viewSR));
+
+// Restore saved map state (extent/zoom + some UI toggles)
+await restoreClientState();
+
+// Schedule state saves when the view settles / window resizes
+try {
+  view.watch("stationary", (isStationary) => {
+    if (isStationary) scheduleSaveClientState();
+  });
+} catch (_) {}
+
+window.addEventListener("resize", scheduleSaveClientState);
+window.addEventListener("pagehide", () => { scheduleSaveClientState(); });
+      await safeCall("report_ready", { view_sr: viewSR });
+    } catch (err) {
+      log("MapView failed: " + (err?.message || err));
+      console.error(err);
+    }
+
+    // Click-handlers for zoom tools
+    btnZoomIn?.addEventListener("click", async () => {
+      if (!view) return;
+      await view.goTo({ scale: view.scale * 0.5 }, { animate: true });
+    });
+
+    btnZoomOut?.addEventListener("click", async () => {
+      if (!view) return;
+      await view.goTo({ scale: view.scale * 2.0 }, { animate: true });
+    });
+
+    btnHome?.addEventListener("click", async () => {
+      if (!view) return;
+
+      // If we successfully captured the initial viewpoint, go back to it.
+      if (HOME_VIEWPOINT) {
+        await view.goTo(HOME_VIEWPOINT, { animate: true });
+        return;
+      }
+
+      // Fallback: if something prevented cloning, at least go to the webmap’s initialViewpoint.
+      if (webmap?.initialViewpoint) {
+        await view.goTo(webmap.initialViewpoint, { animate: true });
+      }
+    });
+
+    // projection.load is optional
+    try {
+      if (projection && projection.load) await projection.load();
+    } catch (e) {
+      console.warn("projection.load failed; lat/lon may be null", e);
+    }
+
+    // ---- DIY basemap selector (named ids + custom URL basemaps) ----
+    const basemapChoices = [
+      { id: "topo-vector", label: "Topographic (vector)" },
+      // { id: "osm", label: "OpenStreetMap (vector)" },
+      // { id: "streets-relief-vector", label: "Streets Relief (vector)" },
+      { id: "satellite", label: "Satellite" },
+      { id: "hybrid", label: "Hybrid" },
+      // { id: "streets-night-vector", label: "Streets Night (vector)" },
+      // { id: "gray-vector", label: "Light Gray (vector)" },
+      // { id: "dark-gray-vector", label: "Dark Gray (vector)" },
+
+      // Legacy/Scanned topo mosaic
+      {
+        id: "usa-topo-maps",
+        label: "USA Topo Maps (Legacy/Scanned Raster)",
+        url: "https://services.arcgisonline.com/arcgis/rest/services/USA_Topo_Maps/MapServer"
+      },
+
+      // Optional: USGS The National Map topo
+      {
+        id: "usgs-tnm-topo",
+        label: "USGS Topo (The National Map)",
+        url: "https://basemap.nationalmap.gov/arcgis/rest/services/USGSTopo/MapServer"
+      }
+    ];
+
+    function populateBasemaps() {
+      basemapSelectEl.innerHTML = "";
+      basemapChoices.forEach(b => {
+        const opt = document.createElement("option");
+        opt.value = b.id;
+        opt.textContent = b.label;
+        basemapSelectEl.appendChild(opt);
+      });
+
+      const currentId = webmap.basemap && webmap.basemap.id ? webmap.basemap.id : "";
+      const currentTitle = webmap.basemap && webmap.basemap.title ? webmap.basemap.title : "";
+
+      const match =
+        basemapChoices.find(b => b.id === currentId) ||
+        basemapChoices.find(b => b.label === currentTitle);
+
+      if (match) basemapSelectEl.value = match.id;
+
+      basemapHintEl.textContent = "Some basemaps are scale-limited (max zoom is variable).";
+    }
+
+    basemapSelectEl.addEventListener("change", async () => {
+      const choice = basemapChoices.find(b => b.id === basemapSelectEl.value);
+      if (!choice) return;
+
+      try {
+        if (choice.url) {
+          webmap.basemap = new Basemap({
+            title: choice.label,
+            baseLayers: [new TileLayer({ url: choice.url })]
+          });
+          log("Basemap set to (custom URL): " + choice.label);
+        } else {
+          webmap.basemap = Basemap.fromId(choice.id);
+          log("Basemap set to: " + choice.id);
+        }
+      } catch (e) {
+        console.warn("Basemap change failed:", e);
+        log("Basemap change failed (see console).");
+      }
+    });
+
+    populateBasemaps();
+
+    // ---- DIY layer list (with simple recursion for group layers) ----
+    function makeLayerRow(layer, idx, container, depth = 0) {
+      const item = document.createElement("div");
+      item.className = "layerItem";
+      if (depth > 0) item.style.marginLeft = `${Math.min(depth * 10, 30)}px`;
+
+      const cb = document.createElement("input");
+      cb.type = "checkbox";
+      cb.checked = !!layer.visible;
+
+      cb.addEventListener("change", () => {
+        layer.visible = cb.checked;
+        log(`Layer visibility: ${layer.title || layer.id || ("Layer " + idx)} = ${layer.visible}`);
+      });
+
+      const text = document.createElement("div");
+      text.className = "layerText";
+
+      const name = document.createElement("div");
+      name.className = "layerName";
+      name.textContent = layer.title || layer.id || ("Layer " + idx);
+
+      const meta = document.createElement("div");
+      meta.className = "layerMeta";
+      meta.title = layer.type || "";
+      meta.textContent = `type=${layer.type || "?"}`;
+
+      text.appendChild(name);
+      text.appendChild(meta);
+
+      item.appendChild(cb);
+      item.appendChild(text);
+      container.appendChild(item);
+
+      if (layer.layers && typeof layer.layers.toArray === "function") {
+        const kids = layer.layers.toArray();
+        if (kids.length) {
+          const childWrap = document.createElement("div");
+          childWrap.className = "layerChildren";
+          container.appendChild(childWrap);
+          kids.forEach((child, j) => makeLayerRow(child, `${idx}.${j + 1}`, childWrap, depth + 1));
+        }
+      }
+    }
+
+    function refreshLayerList() {
+      // Load all layer items into an array to display in the layer list
+      //const layers = webmap.layers.toArray();
+      // OPTION to filter out the graphics layer that holds the user-click marker symbol
+      const layers = webmap.layers.toArray().filter(l => l !== graphics);
+      layersListEl.innerHTML = "";
+
+      if (!layers.length) {
+        layersListEl.textContent = "No operational layers found.";
+        return;
+      }
+
+      layers.forEach((layer, idx) => makeLayerRow(layer, idx + 1, layersListEl, 0));
+    }
+
+    refreshLayerList();
+    webmap.layers.on("change", refreshLayerList);
+
+    // ---- Helper: set marker at a point ----
+    function setMarker(pointGeom) {
+      graphics.removeAll();
+      graphics.add(new Graphic({
+        geometry: pointGeom,
+        symbol: { type: "simple-marker", style: "circle", size: 10, outline: { width: 1, color: "red" } }
+      }));
+    }
+
+
+    // ---- Helper: snap click to nearest vertex of a clicked feature/graphic ----
+    async function snapClickToVertex(event, tolerancePx = SNAP_TOLERANCE_PX) {
+      // hitTest finds the top-most graphic/feature under the pointer
+      const hit = await view.hitTest(event);
+      const graphic = hit?.results?.find(r => r.graphic && r.graphic.geometry)?.graphic;
+      if (!graphic) return null;
+
+      const g = graphic.geometry;
+      if (!g) return null;
+
+      // If it's already a point, return it directly
+      if (g.type === "point") return g;
+
+      const clickPt = event.mapPoint;
+      if (!clickPt) return null;
+
+      // nearestVertex works for polyline/polygon; returns { coordinate, distance, ... }
+      const nv = geometryEngine.nearestVertex(g, clickPt);
+      const snappedPt = nv?.coordinate;
+      if (!snappedPt) return null;
+
+      // Pixel tolerance check so behavior is consistent across zoom levels
+      const s0 = view.toScreen(clickPt);
+      const s1 = view.toScreen(snappedPt);
+      const dx = s0.x - s1.x;
+      const dy = s0.y - s1.y;
+      const distPx = Math.sqrt(dx * dx + dy * dy);
+
+      return distPx <= tolerancePx ? snappedPt : null;
+    }
+
+
+    // ---- Search (geocode) ----
+    // The ArcGIS Search component uses World Geocoding Service by default.
+    const GEOCODE_URL = "https://geocode.arcgis.com/arcgis/rest/services/World/GeocodeServer/findAddressCandidates";
+    // This adds the ability to make suggestions as user types
+    const SUGGEST_URL = "https://geocode.arcgis.com/arcgis/rest/services/World/GeocodeServer/suggest";
+
+    async function geocodeSingleLine(query, maxLocations = 6) {
+      const sr = view.spatialReference || new SpatialReference({ wkid: 102100 });
+      const outWkid = sr.latestWkid || sr.wkid || 102100;
+
+      const url =
+        `${GEOCODE_URL}?f=pjson` +
+        `&singleLine=${encodeURIComponent(query)}` +
+        `&outFields=${encodeURIComponent("Match_addr,Addr_type,PlaceName,Place_addr,Type,Score")}` +
+        `&maxLocations=${encodeURIComponent(String(maxLocations))}` +
+        `&outSR=${encodeURIComponent(String(outWkid))}` +
+        `&forStorage=false`;
+
+      const resp = await fetch(url, { method: "GET" });
+      if (!resp.ok) throw new Error(`Geocode HTTP ${resp.status}`);
+      return await resp.json();
+    }
+
+    async function geocodeSingleLineWithMagic(text, magicKey, maxLocations = 6) {
+      const sr = view.spatialReference || new SpatialReference({ wkid: 102100 });
+      const outWkid = sr.latestWkid || sr.wkid || 102100;
+
+      const url =
+        `${GEOCODE_URL}?f=pjson` +
+        `&singleLine=${encodeURIComponent(text)}` +
+        (magicKey ? `&magicKey=${encodeURIComponent(magicKey)}` : "") +
+        `&outFields=${encodeURIComponent("Match_addr,Addr_type,PlaceName,Place_addr,Type,Score")}` +
+        `&maxLocations=${encodeURIComponent(String(maxLocations))}` +
+        `&outSR=${encodeURIComponent(String(outWkid))}` +
+        `&forStorage=false`;
+
+      const resp = await fetch(url, { method: "GET" });
+      if (!resp.ok) throw new Error(`Geocode HTTP ${resp.status}`);
+      return await resp.json();
+    }
+
+    async function suggestPlaces(query, maxSuggestions = 6) {
+      const q = (query || "").trim();
+      if (!q) return { suggestions: [] };
+
+      const EXTENT_PAD_METERS = 50000; // tweak: 25k–150k depending on how “local” you want it
+
+      // Base request
+      let base =
+        `${SUGGEST_URL}?f=pjson` +
+        `&text=${encodeURIComponent(q)}` +
+        `&maxSuggestions=${encodeURIComponent(String(maxSuggestions))}` +
+        `&returnCollections=false`;
+
+      function getViewWkid() {
+        const sr = (view && (view.spatialReference || view.center?.spatialReference)) || null;
+        return sr ? (sr.latestWkid || sr.wkid || 102100) : 102100;
+      }
+
+      function buildSearchExtentJSON() {
+        if (!view || !view.extent) return null;
+
+        const e = view.extent;
+        const wkid = getViewWkid();
+
+        // Pad only if Web Mercator-ish; padding assumes meters
+        const isWebMercator = (wkid === 102100 || wkid === 3857 || wkid === 102113);
+
+        const xmin = isWebMercator ? (e.xmin - EXTENT_PAD_METERS) : e.xmin;
+        const ymin = isWebMercator ? (e.ymin - EXTENT_PAD_METERS) : e.ymin;
+        const xmax = isWebMercator ? (e.xmax + EXTENT_PAD_METERS) : e.xmax;
+        const ymax = isWebMercator ? (e.ymax + EXTENT_PAD_METERS) : e.ymax;
+
+        // NOTE: suggest expects searchExtent as JSON with spatialReference (per docs)
+        return {
+          xmin, ymin, xmax, ymax,
+          spatialReference: { wkid }
+        };
+      }
+
+      function appendLocationBias(url) {
+        if (!view || !view.center) return url;
+
+        const c = view.center;
+        const wkid = getViewWkid();
+
+        url += `&location=${encodeURIComponent(`${c.x},${c.y}`)}`;
+        url += `&locationSR=${encodeURIComponent(String(wkid))}`;
+
+        // Optional: outSR can be set, but not required for suggest
+        // url += `&outSR=${encodeURIComponent(String(wkid))}`;
+        return url;
+      }
+
+      async function fetchSuggest(url, label) {
+        console.log("MAP: suggest request (" + label + "):", url);
+        const resp = await fetch(url, { method: "GET" });
+        if (!resp.ok) throw new Error(`Suggest HTTP ${resp.status}`);
+        const json = await resp.json();
+        console.log("MAP: suggest response (" + label + "):", {
+          count: json?.suggestions?.length || 0,
+          first: json?.suggestions?.[0]?.text || null
+        });
+        return json;
+      }
+
+      // PASS 1: local-first using JSON searchExtent + location bias
+      let url1 = base;
+      const se = buildSearchExtentJSON();
+      if (se) {
+        url1 += `&searchExtent=${encodeURIComponent(JSON.stringify(se))}`;
+      }
+      url1 = appendLocationBias(url1);
+
+      const j1 = await fetchSuggest(url1, "extent+location");
+      if ((j1?.suggestions?.length || 0) > 0) return j1;
+
+      // PASS 2: fallback (no searchExtent) so you never get “nothing”
+      let url2 = appendLocationBias(base);
+      return await fetchSuggest(url2, "location-only");
+    }
+
+    async function geocodeBestFromSuggestion(text, magicKey) {
+      // Ask for ONLY the best result to avoid the “second list” UX
+      const data = await geocodeSingleLineWithMagic(text, magicKey, 1);
+      const c = data?.candidates?.[0] || null;
+      return c;
+    }
+
+    async function goToGeocodeCandidate(c, labelTextForStatus = "") {
+      const loc = c?.location;
+      if (!loc) throw new Error("Candidate has no location.");
+
+      const viewSR = view.spatialReference ? view.spatialReference.toJSON() : null;
+      const sr = view.spatialReference || new SpatialReference({ wkid: 102100 });
+      const wkid = sr.latestWkid || sr.wkid || null;
+
+      const pt = new Point({ x: loc.x, y: loc.y, spatialReference: sr });
+      setMarker(pt);
+
+      // Zoom: prefer extent if present
+      if (c.extent && typeof c.extent === "object") {
+        const e = new Extent({
+          xmin: c.extent.xmin,
+          ymin: c.extent.ymin,
+          xmax: c.extent.xmax,
+          ymax: c.extent.ymax,
+          spatialReference: view.spatialReference
+        });
+
+        if ([e.xmin, e.ymin, e.xmax, e.ymax].every(v => typeof v === "number" && isFinite(v))) {
+          await view.goTo(e.expand(1.2), { animate: true });
+        } else {
+          await view.goTo({ target: pt, zoom: Math.max(view.zoom || 12, 15) }, { animate: true });
+        }
+      } else {
+        await view.goTo({ target: pt, zoom: Math.max(view.zoom || 12, 15) }, { animate: true });
+      }
+
+      // Compute WGS84 lat/lon (optional)
+      let lat = null, lon = null;
+      try {
+        if (projection && projection.project) {
+          const wgs84 = new SpatialReference({ wkid: 4326 });
+          const projected = projection.project(pt, wgs84);
+          if (projected) { lon = projected.x; lat = projected.y; }
+        }
+      } catch (_) {}
+
+      const addr = c.address || c.attributes?.Match_addr || labelTextForStatus || "Search result";
+      const score = c.score != null ? c.score : c.attributes?.Score;
+
+      lastPayload = {
+        source: { x: pt.x, y: pt.y, wkid: wkid, sr_name: sr.name || null },
+        dest: { wkid: 4326, sr_name: "WGS 84", lat: lat, lon: lon },
+        view_sr: viewSR,
+        search: { address: addr, score: score ?? null }
+      };
+
+      log(`Search: ${addr} | SRC(${wkid}): x=${pt.x.toFixed(3)} y=${pt.y.toFixed(3)} | lat=${lat ?? "n/a"} lon=${lon ?? "n/a"}`);
+      await safeCall("report_click", lastPayload);
+    }
+
+    function renderSuggestResults(suggestJson) {
+      searchResultsEl.innerHTML = "";
+
+      const items = suggestJson?.suggestions || [];
+      if (!items.length) {
+        searchResultsEl.textContent = "No suggestions.";
+        return;
+      }
+
+      items.forEach((s) => {
+        const div = document.createElement("div");
+        div.className = "resultItem";
+
+        const t = document.createElement("div");
+        t.className = "resultTitle";
+        t.textContent = s.text || "Suggestion";
+
+        const m = document.createElement("div");
+        m.className = "resultMeta";
+        m.textContent = "suggestion";
+
+        div.appendChild(t);
+        div.appendChild(m);
+
+        div.addEventListener("click", async () => {
+          try {
+            const text = (s.text || "").trim();
+            if (!text) return;
+
+            // Put chosen text in the input for clarity
+            searchInputEl.value = text;
+
+            // Optional: show a short “working” message
+            searchResultsEl.textContent = "Locating…";
+
+            // Geocode silently using magicKey, but only ask for 1 best candidate
+            const c = await geocodeBestFromSuggestion(text, s.magicKey || null);
+            if (!c) {
+              searchResultsEl.textContent = "No match found for that suggestion.";
+              return;
+            }
+
+            // Hide the list (so it feels like a picker, not a second step)
+            searchResultsEl.innerHTML = "";
+
+            // Go to it + set marker + send payload to Tk
+            await goToGeocodeCandidate(c, text);
+
+          } catch (e) {
+            console.warn("Suggestion locate failed:", e);
+            searchResultsEl.textContent = "Locate failed (see console).";
+            log("Locate failed.");
+          }
+        });
+
+        searchResultsEl.appendChild(div);
+      });
+    }
+
+    function renderSearchResults(candidates) {
+      searchResultsEl.innerHTML = "";
+
+      if (!candidates || !candidates.length) {
+        searchResultsEl.textContent = "No results.";
+        return;
+      }
+
+      candidates.forEach((c, i) => {
+        const addr = c.address || c.attributes?.Match_addr || "Result";
+        const score = c.score != null ? c.score : c.attributes?.Score;
+        const meta = [
+          c.attributes?.Addr_type ? `type=${c.attributes.Addr_type}` : null,
+          score != null ? `score=${score}` : null
+        ].filter(Boolean).join(" • ");
+
+        const div = document.createElement("div");
+        div.className = "resultItem";
+
+        const t = document.createElement("div");
+        t.className = "resultTitle";
+        t.textContent = addr;
+
+        const m = document.createElement("div");
+        m.className = "resultMeta";
+        m.textContent = meta || "";
+
+        div.appendChild(t);
+        div.appendChild(m);
+
+        div.addEventListener("click", async () => {
+          try {
+            const loc = c.location;
+            if (!loc) return;
+
+            const viewSR = view.spatialReference ? view.spatialReference.toJSON() : null;
+            const sr = view.spatialReference || new SpatialReference({ wkid: 102100 });
+            const wkid = sr.latestWkid || sr.wkid || null;
+
+            const pt = new Point({ x: loc.x, y: loc.y, spatialReference: sr });
+            setMarker(pt);
+
+            // Zoom: if extent exists, prefer it (REST returns JSON, not an Extent object)
+            if (c.extent && typeof c.extent === "object") {
+              const e = new Extent({
+                xmin: c.extent.xmin,
+                ymin: c.extent.ymin,
+                xmax: c.extent.xmax,
+                ymax: c.extent.ymax,
+                spatialReference: view.spatialReference
+              });
+
+              // If numbers are valid, use it; otherwise fall back to point
+              if ([e.xmin, e.ymin, e.xmax, e.ymax].every(v => typeof v === "number" && isFinite(v))) {
+                await view.goTo(e.expand(1.2), { animate: true });
+              } else {
+                await view.goTo({ target: pt, zoom: Math.max(view.zoom || 12, 15) }, { animate: true });
+              }
+            } else {
+              await view.goTo({ target: pt, zoom: Math.max(view.zoom || 12, 15) }, { animate: true });
+            }
+
+            // Also compute WGS84 lat/lon if projection is available
+            let lat = null, lon = null;
+            try {
+              if (projection && projection.project) {
+                const wgs84 = new SpatialReference({ wkid: 4326 });
+                const projected = projection.project(pt, wgs84);
+                if (projected) { lon = projected.x; lat = projected.y; }
+              }
+            } catch (e) {}
+
+            lastPayload = {
+              source: { x: pt.x, y: pt.y, wkid: wkid, sr_name: sr.name || null },
+              dest: { wkid: 4326, sr_name: "WGS 84", lat: lat, lon: lon },
+              view_sr: viewSR,
+              search: { address: addr, score: score ?? null }
+            };
+
+            log(`Search result: ${addr} | SRC(${wkid}): x=${pt.x.toFixed(3)} y=${pt.y.toFixed(3)} | lat=${lat ?? "n/a"} lon=${lon ?? "n/a"}`);
+            await safeCall("report_click", lastPayload); // reuse your existing pipe handling
+          } catch (e) {
+            console.warn("Failed to go to search result:", e);
+            log("Failed to go to search result (see console).");
+          }
+        });
+
+        searchResultsEl.appendChild(div);
+      });
+    }
+
+    let suggestTimer = null;
+    let suggestSeq = 0;
+
+    function clearSuggestUI() {
+      searchResultsEl.innerHTML = "";
+    }
+
+    function scheduleSuggest() {
+      const q = (searchInputEl.value || "").trim();
+
+      if (suggestTimer) clearTimeout(suggestTimer);
+
+      // Don't suggest until user has typed a bit
+      if (q.length < 3) {
+        clearSuggestUI();
+        return;
+      }
+
+      suggestTimer = setTimeout(async () => {
+        const mySeq = ++suggestSeq;
+        try {
+          const sj = await suggestPlaces(q, 6);
+
+          // Ignore out-of-order responses
+          if (mySeq !== suggestSeq) return;
+
+          renderSuggestResults(sj);
+          // Don't spam status bar here; keep typing smooth
+        } catch (e) {
+          // Suggest failing shouldn't break anything
+          console.warn("Suggest failed:", e);
+        }
+      }, 200);
+    }
+
+    async function runSearch() {
+      const q = (searchInputEl.value || "").trim();
+      if (!q) { searchResultsEl.textContent = "Type something to search."; return; }
+
+      // Cancel pending suggestions and mark current as stale
+      if (suggestTimer) clearTimeout(suggestTimer);
+      suggestSeq++;
+
+      searchResultsEl.textContent = "Searching…";
+      try {
+        const data = await geocodeSingleLine(q, 6);
+        const candidates = data?.candidates || [];
+        renderSearchResults(candidates);
+        log(`Search complete: ${candidates.length} result(s)`);
+      } catch (e) {
+        console.warn("Search failed:", e);
+        searchResultsEl.textContent = "Search failed (see console).";
+        log("Search failed.");
+      }
+    }
+
+    // Event listeners for search
+    searchBtnEl.addEventListener("click", runSearch);
+
+    searchInputEl.addEventListener("keydown", (e) => {
+      if (e.key === "Enter") runSearch();
+    });
+
+    searchInputEl.addEventListener("input", scheduleSuggest);
+
+    searchInputEl.addEventListener("keydown", (e) => {
+      if (e.key === "Escape") {
+        clearSuggestUI();
+      }
+    });
+
+    // ---- Click reporting ----
+    view.on("click", async (event) => {
+      if (event.stopPropagation) event.stopPropagation();
+
+      const snapped = SNAP_TO_VERTEX_ENABLED ? await snapClickToVertex(event, SNAP_TOLERANCE_PX) : null;
+
+      const mp = snapped || event.mapPoint;
+      if (!mp) return;
+
+      if (snapped) {
+        console.log("MAP: Snapped to vertex:", { x: mp.x, y: mp.y });
+      }
+
+      const sr = mp.spatialReference || view.spatialReference;
+      const wkid = sr ? (sr.latestWkid || sr.wkid || null) : null;
+      const source_sr_label = sr ? (sr.name || null) : null;
+
+      setMarker(mp);
+
+      let lat = null, lon = null;
+      try {
+        if (projection && projection.project) {
+          const wgs84 = new SpatialReference({ wkid: 4326 });
+          const projected = projection.project(mp, wgs84);
+          if (projected) { lon = projected.x; lat = projected.y; }
+        }
+      } catch (e) {}
+
+      const viewSR = view.spatialReference ? view.spatialReference.toJSON() : null;
+
+      lastPayload = {
+        source: { x: mp.x, y: mp.y, wkid: wkid, sr_name: source_sr_label },
+        dest: { wkid: 4326, sr_name: "WGS 84", lat: lat, lon: lon },
+        view_sr: viewSR
+      };
+
+      log(`Click SRC(${wkid}${source_sr_label ? " " + source_sr_label : ""}): x=${mp.x.toFixed(3)} y=${mp.y.toFixed(3)} | DEST(4326): lat=${lat ?? "n/a"} lon=${lon ?? "n/a"}`);
+      await safeCall("report_click", lastPayload);
+    });
+  </script>
+</body>
+</html>

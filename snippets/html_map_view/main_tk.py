@@ -4,7 +4,10 @@ import tkinter as tk
 from tkinter import ttk
 import multiprocessing as mp
 
+# TGS Index map (public, no auth required)
 WEBMAP_ITEM_ID = "19f77856107a40c3a15064361f14d280"
+# Georeferencing map with grids and parcels (Auth required)
+#WEBMAP_ITEM_ID = "96eda70c76a74c05be5e666dd6f0d14a"
 
 
 # Optional: pyproj for CRS + ellipsoid names

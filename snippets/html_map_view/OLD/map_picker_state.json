@@ -1,0 +1,22 @@
+{
+  "https://tdec.maps.arcgis.com|19f77856107a40c3a15064361f14d280": {
+    "viewpoint": {
+      "rotation": 0,
+      "scale": 2256.994353,
+      "targetGeometry": {
+        "spatialReference": {
+          "latestWkid": 3857,
+          "wkid": 102100
+        },
+        "x": -9342246.372107223,
+        "y": 4305981.868759757
+      }
+    },
+    "zoom": 18,
+    "scale": 2256.994353
+  },
+  "_last": {
+    "key": "https://tdec.maps.arcgis.com|19f77856107a40c3a15064361f14d280",
+    "ts": 1772680312.29449
+  }
+}

@@ -20,6 +20,10 @@
     #status { flex: 1; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
     button { padding: 6px 10px; cursor: pointer; }
 
+    /* Zoom tools */
+    #btnZoomOut, #btnZoomIn { width: 34px; font-weight: 700; }
+    #btnHome { padding-left: 10px; padding-right: 10px; }
+
     /* Side tools panel */
     #toolsPanel {
       position: absolute;
@@ -80,9 +84,11 @@
 <body>
   <div id="topBar">
     <div id="status">Loading…</div>
-    <button id="btnOptions">Options</button>
-    <button id="btnCopy">Copy coords</button>
-    <button id="btnClose">Close</button>
+    <button id="btnOptions" title="Toggle map options panel">Options</button>
+    <button id="btnZoomOut" title="Zoom out">−</button>
+    <button id="btnZoomIn" title="Zoom in">+</button>
+    <button id="btnHome" title="Return to initial extent">Home</button>
+    <button id="btnClose" title="Close Map Picker">×</button>
   </div>
 
   <div id="toolsPanel">
@@ -129,7 +135,9 @@
     const btnOptionsClose = document.getElementById("btnOptionsClose");
     const toolsPanel = document.getElementById("toolsPanel");
 
-    const btnCopy = document.getElementById("btnCopy");
+    const btnZoomIn = document.getElementById("btnZoomIn");
+    const btnZoomOut = document.getElementById("btnZoomOut");
+    const btnHome = document.getElementById("btnHome");
     const btnClose = document.getElementById("btnClose");
 
     const layersListEl = document.getElementById("layersList");
@@ -253,8 +261,12 @@
     view.ui.components = [];
     view.popupEnabled = false;
 
+    let HOME_VIEWPOINT = null;
+
     try {
       await view.when();
+      HOME_VIEWPOINT = view.viewpoint?.clone?.() || null;
+
       const viewSR = view.spatialReference ? view.spatialReference.toJSON() : null;
       log("Map ready. view.spatialReference=" + JSON.stringify(viewSR));
       await safeCall("report_ready", { view_sr: viewSR });
@@ -262,6 +274,32 @@
       log("MapView failed: " + (err?.message || err));
       console.error(err);
     }
+
+    // Click-handlers for zoom tools
+    btnZoomIn?.addEventListener("click", async () => {
+      if (!view) return;
+      await view.goTo({ scale: view.scale * 0.5 }, { animate: true });
+    });
+
+    btnZoomOut?.addEventListener("click", async () => {
+      if (!view) return;
+      await view.goTo({ scale: view.scale * 2.0 }, { animate: true });
+    });
+
+    btnHome?.addEventListener("click", async () => {
+      if (!view) return;
+
+      // If we successfully captured the initial viewpoint, go back to it.
+      if (HOME_VIEWPOINT) {
+        await view.goTo(HOME_VIEWPOINT, { animate: true });
+        return;
+      }
+
+      // Fallback: if something prevented cloning, at least go to the webmap’s initialViewpoint.
+      if (webmap?.initialViewpoint) {
+        await view.goTo(webmap.initialViewpoint, { animate: true });
+      }
+    });
 
     // projection.load is optional
     try {
@@ -887,17 +925,6 @@
 
       log(`Click SRC(${wkid}${source_sr_label ? " " + source_sr_label : ""}): x=${mp.x.toFixed(3)} y=${mp.y.toFixed(3)} | DEST(4326): lat=${lat ?? "n/a"} lon=${lon ?? "n/a"}`);
       await safeCall("report_click", lastPayload);
-    });
-
-    btnCopy.addEventListener("click", async () => {
-      if (!lastPayload) { log("Nothing to copy yet. Click the map first."); return; }
-      try {
-        await navigator.clipboard.writeText(JSON.stringify(lastPayload, null, 2));
-        log("Copied last payload to clipboard.");
-      } catch (e) {
-        console.warn("Clipboard write failed:", e);
-        log("Clipboard copy failed (see console).");
-      }
     });
 
     btnClose.addEventListener("click", async () => {
