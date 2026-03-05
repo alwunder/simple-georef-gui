@@ -467,21 +467,21 @@ class ArcGISLoginDialog(tk.Toplevel):
         main.columnconfigure(1, weight=1)
 
         ttk.Label(main, text="Portal URL:").grid(row=0, column=0, sticky="e", padx=(0, 6), pady=4)
-        portal_entry = ttk.Entry(main, textvariable=self.portal_var, width=42)
+        portal_entry = ttk.Entry(main, textvariable=self.portal_var, width=54)
         portal_entry.grid(row=0, column=1, sticky="ew", pady=4)
 
         ttk.Label(main, text="Username:").grid(row=1, column=0, sticky="e", padx=(0, 6), pady=4)
-        username_entry = ttk.Entry(main, textvariable=self.username_var, width=32)
+        username_entry = ttk.Entry(main, textvariable=self.username_var, width=44)
         username_entry.grid(row=1, column=1, sticky="w", pady=4)
 
         ttk.Label(main, text="Password:").grid(row=2, column=0, sticky="e", padx=(0, 6), pady=4)
-        password_entry = ttk.Entry(main, textvariable=self.password_var, width=32, show="*")
+        password_entry = ttk.Entry(main, textvariable=self.password_var, width=44, show="*")
         password_entry.grid(row=2, column=1, sticky="w", pady=4)
 
         next_row_index = 3
         if self.show_query_input:
             ttk.Label(main, text="Layer query (optional):").grid(row=next_row_index, column=0, sticky="e", padx=(0, 6), pady=4)
-            query_entry = ttk.Entry(main, textvariable=self.query_text_var, width=42)
+            query_entry = ttk.Entry(main, textvariable=self.query_text_var, width=44)
             query_entry.grid(row=next_row_index, column=1, sticky="ew", pady=4)
             next_row_index += 1
 
@@ -489,7 +489,7 @@ class ArcGISLoginDialog(tk.Toplevel):
             main,
             textvariable=self.status_var,
             foreground="#1f4f82",
-            wraplength=360,
+            wraplength=420,
             justify="left",
         )
         self.status_label.grid(row=next_row_index, column=0, columnspan=2, sticky="w", pady=(8, 0))
@@ -755,10 +755,11 @@ class ReferencePointDialog(simpledialog.Dialog):
     def body(self, master):
         instruction = (
             "Enter X and Y coordinates (DMS (dd mm ss.ss NSEW), DD (dd.dd) or projected coordinates (mmmm.mm)) "
-            "which correspond with the clicked point on the map image."
+            "which correspond with the clicked point on the map image. Verify that the EPSG code for the coordinates "
+            "is correct."
         )
         ttk.Label(master, text=instruction, wraplength=360, justify="left").grid(
-            row=0, column=0, columnspan=2, sticky="w", pady=(0, 10)
+            row=0, column=0, columnspan=3, sticky="w", padx=(3,3), pady=(0, 10)
         )
 
         ttk.Label(master, text="X / Easting:").grid(row=1, column=0, sticky="e", padx=(0, 6))
@@ -771,12 +772,13 @@ class ReferencePointDialog(simpledialog.Dialog):
 
         # Map picker settings are read from code/georef_map_picker_settings.json so
         # webmap and portal defaults can be changed externally without editing code.
-        ttk.Button(master, text="Coord from map...", command=self.open_map_picker).grid(
-            row=2,
+        ttk.Button(master, text="Coordinate\nfrom map...", command=self.open_map_picker).grid(
+            row=1,
             column=2,
-            sticky="w",
-            padx=(8, 0),
-            pady=(6, 0),
+            rowspan=2,
+            sticky="ew",
+            padx=(3, 6),
+            pady=(3, 3),
         )
 
         ttk.Label(master, text="Input EPSG:").grid(row=3, column=0, sticky="e", padx=(0, 6), pady=(10, 0))
@@ -785,9 +787,9 @@ class ReferencePointDialog(simpledialog.Dialog):
             textvariable=self.epsg_var,
             values=self.display_options,
             state="readonly",
-            width=32,
+            width=40,
         )
-        self.epsg_combo.grid(row=3, column=1, sticky="w", pady=(10, 0))
+        self.epsg_combo.grid(row=3, column=1, columnspan=2, sticky="w", pady=(10, 0))
 
         return x_entry
 

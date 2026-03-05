@@ -34,7 +34,7 @@ class ProgressDialog(tk.Toplevel):
         self.protocol("WM_DELETE_WINDOW", lambda: None)
 
         self.dialog_width = 350
-        self.dialog_height = 150
+        self.dialog_height = 120
         self.progress_message = tk.StringVar(value="Task message")
         self._progress_running = False
 

@@ -65,13 +65,13 @@ class ArcGISLoginDialog(tk.Toplevel):
         frm.columnconfigure(1, weight=1)
 
         ttk.Label(frm, text="Portal URL:").grid(row=0, column=0, sticky="e", padx=(0, 8), pady=4)
-        ttk.Entry(frm, textvariable=self.portal_var, width=44).grid(row=0, column=1, sticky="ew", pady=4)
+        ttk.Entry(frm, textvariable=self.portal_var, width=54).grid(row=0, column=1, sticky="ew", pady=4)
 
         ttk.Label(frm, text="Username:").grid(row=1, column=0, sticky="e", padx=(0, 8), pady=4)
-        ttk.Entry(frm, textvariable=self.username_var, width=34).grid(row=1, column=1, sticky="w", pady=4)
+        ttk.Entry(frm, textvariable=self.username_var, width=44).grid(row=1, column=1, sticky="w", pady=4)
 
         ttk.Label(frm, text="Password:").grid(row=2, column=0, sticky="e", padx=(0, 8), pady=4)
-        ttk.Entry(frm, textvariable=self.password_var, width=34, show="*").grid(row=2, column=1, sticky="w", pady=4)
+        ttk.Entry(frm, textvariable=self.password_var, width=44, show="*").grid(row=2, column=1, sticky="w", pady=4)
 
         ttk.Label(frm, textvariable=self.status_var, foreground="#1f4f82", wraplength=420, justify="left").grid(
             row=3, column=0, columnspan=2, sticky="w", pady=(8, 0)
