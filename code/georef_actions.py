@@ -3853,13 +3853,19 @@ class GeoRefActions:
         layer_name_for_fields = None
         attribute_mapping = None
         if append_mode:
+            source_field_names = sorted(
+                {
+                    attribute_name
+                    for feature_payload in payload.get("features", [])
+                    for attribute_name in feature_payload.get("attributes", {}).keys()
+                }
+            )
             if "|" in output_path:
                 layer_name_for_fields = output_path.split("|", 1)[1]
             elif output_format == "Shapefile":
                 layer_name_for_fields = os.path.splitext(os.path.basename(output_path))[0]
             if layer_name_for_fields:
                 field_names = list_layer_fields(output_path, output_format, layer_name_for_fields)
-                source_field_names = sorted(source_schema_attributes.keys())
                 if field_names:
                     mapping_result = AppendFieldMappingDialog.prompt(controller, field_names, source_field_names)
                     if mapping_result is None:
