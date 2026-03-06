@@ -154,7 +154,10 @@ class GeoRefApp(tk.Tk):
             "format": "GeoJSON",
             "include_custom_aoi": True,
             "include_image_extent": True,
+            "operation_mode": "new",
         }
+        self.file_name_schema = None
+        self.file_name_schema_path = None
         self._temp_pdf_image = None
         self.arcgis_session = None
         self.arcgis_layer_cache = None
@@ -274,6 +277,7 @@ class GeoRefApp(tk.Tk):
 
     def create_menus(self):
         self.menubar = georef_menus.create_menubar(self, self.actions.callbacks)
+        self.actions._set_file_name_schema_menu_state()
         if hasattr(self.menubar, "view_menu"):
             self.menubar.view_menu.add_separator()
             self.menubar.view_menu.add_checkbutton(

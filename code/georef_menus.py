@@ -92,11 +92,24 @@ def create_menubar(root, callbacks):
     georef_menu.add_command(label="Save Georeferencing Info...", command=callbacks["save_georef_info"])
     menubar.add_cascade(label="Georeference", menu=georef_menu)
 
+    attributes_menu = tk.Menu(menubar, tearoff=0)
+    attributes_menu.add_command(
+        label="Load File Name Schema...",
+        command=callbacks["load_file_name_schema"],
+    )
+    attributes_menu.add_command(
+        label="Clear File Name Schema",
+        command=callbacks["clear_file_name_schema"],
+        state="disabled",
+    )
+    menubar.add_cascade(label="Attributes", menu=attributes_menu)
+
     root.config(menu=menubar)
     # Expose commonly used menus so callers can append additional actions.
     menubar.file_menu = file_menu
     menubar.view_menu = view_menu
     menubar.georef_menu = georef_menu
+    menubar.attributes_menu = attributes_menu
     return menubar
 
 
