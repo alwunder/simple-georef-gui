@@ -3809,6 +3809,16 @@ class GeoRefActions:
                     layer_name_override = selection["layer_path"]
                     output_path = f"{output_path}|{layer_name_override}"
                 else:
+                    overwrite_choice = messagebox.askyesnocancel(
+                        "GeoPackage Exists",
+                        (
+                            "The GeoPackage already exists.\n\n"
+                            "Yes: Overwrite existing GeoPackage\n"
+                            "No: Keep the existing file and return to export settings"
+                        ),
+                    )
+                    if overwrite_choice is None or not overwrite_choice:
+                        return False
                     try:
                         os.remove(output_path)
                     except Exception:
