@@ -3945,8 +3945,23 @@ class GeoRefActions:
             return False
 
         normalized_fields = []
-        for field_name in schema_fields:
-            cleaned_name = str(field_name).strip()
+        for field_definition in schema_fields:
+            if isinstance(field_definition, dict):
+                cleaned_name = str(
+                    field_definition.get("name")
+                    or field_definition.get("field")
+                    or field_definition.get("attribute")
+                    or field_definition.get("key")
+                    or ""
+                ).strip()
+                if not cleaned_name:
+                    continue
+                normalized_field_definition = dict(field_definition)
+                normalized_field_definition["name"] = cleaned_name
+                normalized_fields.append(normalized_field_definition)
+                continue
+
+            cleaned_name = str(field_definition).strip()
             if cleaned_name:
                 normalized_fields.append(cleaned_name)
 
