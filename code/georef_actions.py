@@ -3855,7 +3855,8 @@ class GeoRefActions:
                     explicit_index = field_definition.get("part")
                 try:
                     if explicit_index is not None:
-                        token_index = int(explicit_index)
+                        parsed_index = int(explicit_index)
+                        token_index = parsed_index - 1 if parsed_index > 0 else parsed_index
                 except Exception:
                     token_index = field_index
             else:
