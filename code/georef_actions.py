@@ -4130,7 +4130,7 @@ class GeoRefActions:
                     feature_attributes[field_name] = field_value
 
         output_format = dialog_result["format"]
-        operation_mode = dialog_result.get("operation_mode", "new")
+        operation_mode = dialog_result.get("operation_mode", "append")
         if output_format == "ArcGIS Online Hosted Feature Layer" and operation_mode == "new":
             messagebox.showerror(
                 "Export Vector Features",
