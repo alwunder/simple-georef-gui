@@ -443,7 +443,6 @@ class AppendFieldMappingDialog(tk.Toplevel):
         self.attribute_names = [self.IGNORE_VALUE] + list(self.parsed_attributes.keys())
         self.mapping_vars = {}
         self.preview_labels = {}
-        self.source_fields = list(source_fields or [])
 
         main = ttk.Frame(self, padding=8)
         main.grid(row=0, column=0, sticky="nsew")
