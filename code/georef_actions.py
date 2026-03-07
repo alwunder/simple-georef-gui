@@ -235,6 +235,8 @@ class TiffOptionsDialog(tk.Toplevel):
 class ExportVectorFeaturesDialog(tk.Toplevel):
     """Dialog for selecting export vector feature options."""
 
+    AGOL_FORMAT_LABEL = "ArcGIS Online Hosted Feature Layer"
+
     def __init__(self, parent, has_custom_aoi=False, initial_options=None):
         super().__init__(parent)
         self.title("Export Vector Features")
@@ -253,6 +255,12 @@ class ExportVectorFeaturesDialog(tk.Toplevel):
         self.format_var = tk.StringVar(value=initial_format)
         self.custom_aoi_var = tk.BooleanVar(value=initial_custom_aoi)
         self.image_extent_var = tk.BooleanVar(value=initial_image_extent)
+        initial_mode = initial_options.get("operation_mode", "new")
+        if initial_mode not in {"new", "append", "replace"}:
+            initial_mode = "new"
+        self.operation_mode_var = tk.StringVar(value=initial_mode)
+
+        self.format_radio_buttons = {}
 
         main = ttk.Frame(self, padding=8)
         main.grid(row=0, column=0, sticky="nsew")
@@ -261,35 +269,437 @@ class ExportVectorFeaturesDialog(tk.Toplevel):
         format_frame = ttk.LabelFrame(main, text="Export Format")
         format_frame.grid(row=2, column=0, sticky="ew", pady=(0, 8))
         for idx, option in enumerate(EXPORT_FORMATS):
-            ttk.Radiobutton(
+            radio_button = ttk.Radiobutton(
                 format_frame,
                 text=option,
                 value=option,
                 variable=self.format_var,
-            ).grid(row=idx, column=0, sticky="w", padx=6, pady=2)
+            )
+            radio_button.grid(row=idx, column=0, sticky="w", padx=6, pady=2)
+            self.format_radio_buttons[option] = radio_button
 
         options_frame = ttk.LabelFrame(main, text="AOI Options")
         options_frame.grid(row=3, column=0, sticky="ew")
-        custom_aoi_check = ttk.Checkbutton(
+        self.custom_aoi_check = ttk.Checkbutton(
             options_frame,
             text="Export custom AOI",
             variable=self.custom_aoi_var,
+            command=self._sync_operation_constraints,
         )
-        custom_aoi_check.grid(row=0, column=0, sticky="w", padx=6, pady=2)
+        self.custom_aoi_check.grid(row=0, column=0, sticky="w", padx=6, pady=2)
         if not has_custom_aoi:
-            custom_aoi_check.state(["disabled"])
+            self.custom_aoi_check.state(["disabled"])
             self.custom_aoi_var.set(False)
 
-        ttk.Checkbutton(
+        self.image_extent_check = ttk.Checkbutton(
             options_frame,
             text="Export image extent as AOI",
             variable=self.image_extent_var,
-        ).grid(row=1, column=0, sticky="w", padx=6, pady=2)
+            command=self._sync_operation_constraints,
+        )
+        self.image_extent_check.grid(row=1, column=0, sticky="w", padx=6, pady=2)
+
+        mode_frame = ttk.LabelFrame(main, text="Operation")
+        mode_frame.grid(row=4, column=0, sticky="ew", pady=(8, 0))
+        self.new_mode_radio = ttk.Radiobutton(mode_frame, text="New", value="new", variable=self.operation_mode_var)
+        self.new_mode_radio.grid(row=0, column=0, sticky="w", padx=6, pady=2)
+        self.append_mode_radio = ttk.Radiobutton(mode_frame, text="Append", value="append", variable=self.operation_mode_var)
+        self.append_mode_radio.grid(row=0, column=1, sticky="w", padx=6, pady=2)
+        self.replace_mode_radio = ttk.Radiobutton(mode_frame, text="Replace", value="replace", variable=self.operation_mode_var)
+        self.replace_mode_radio.grid(row=0, column=2, sticky="w", padx=6, pady=2)
 
         button_frame = ttk.Frame(main)
-        button_frame.grid(row=4, column=0, sticky="e", pady=(12, 0))
+        button_frame.grid(row=5, column=0, sticky="e", pady=(12, 0))
         ttk.Button(button_frame, text="OK", command=self._on_ok).grid(row=0, column=0, padx=(0, 6))
         ttk.Button(button_frame, text="Cancel", command=self._on_cancel).grid(row=0, column=1)
+
+        self.format_var.trace_add("write", self._on_format_or_mode_changed)
+        self.operation_mode_var.trace_add("write", self._on_format_or_mode_changed)
+        self.custom_aoi_var.trace_add("write", self._on_aoi_selection_changed)
+        self.image_extent_var.trace_add("write", self._on_aoi_selection_changed)
+
+        self.bind("<Return>", lambda _event: self._on_ok())
+        self.bind("<Escape>", lambda _event: self._on_cancel())
+
+        self.after(10, self._center_over_parent)
+        self.after(20, self._sync_operation_constraints)
+        self.grab_set()
+
+    def _center_over_parent(self):
+        parent = self.master
+        if not parent:
+            return
+        self.update_idletasks()
+        parent_x = parent.winfo_rootx()
+        parent_y = parent.winfo_rooty()
+        parent_w = parent.winfo_width()
+        parent_h = parent.winfo_height()
+        width = self.winfo_reqwidth()
+        height = self.winfo_reqheight()
+        x = parent_x + max(0, (parent_w - width) // 2)
+        y = parent_y + max(0, (parent_h - height) // 2)
+        self.geometry(f"{width}x{height}+{x}+{y}")
+
+    def _on_format_or_mode_changed(self, *_args):
+        self._sync_operation_constraints()
+
+    def _on_aoi_selection_changed(self, *_args):
+        self._sync_operation_constraints()
+
+    def _sync_operation_constraints(self):
+        selected_mode = self.operation_mode_var.get()
+        selected_format = self.format_var.get()
+        both_aoi_selected = self.custom_aoi_var.get() and self.image_extent_var.get()
+
+        agol_radio = self.format_radio_buttons.get(self.AGOL_FORMAT_LABEL)
+        if agol_radio is not None:
+            if selected_mode == "new":
+                agol_radio.state(["disabled"])
+                if selected_format == self.AGOL_FORMAT_LABEL:
+                    self.format_var.set(EXPORT_FORMATS[0])
+            else:
+                agol_radio.state(["!disabled"])
+
+        if selected_format == self.AGOL_FORMAT_LABEL:
+            self.new_mode_radio.state(["disabled"])
+            if selected_mode == "new":
+                self.operation_mode_var.set("append")
+        else:
+            self.new_mode_radio.state(["!disabled"])
+
+        if both_aoi_selected:
+            self.replace_mode_radio.state(["disabled"])
+            if selected_mode == "replace":
+                self.operation_mode_var.set("append")
+        else:
+            self.replace_mode_radio.state(["!disabled"])
+
+        if self.operation_mode_var.get() == "replace":
+            if not self.custom_aoi_var.get() and not self.image_extent_var.get():
+                if self.custom_aoi_check.instate(["disabled"]):
+                    self.image_extent_var.set(True)
+                else:
+                    self.custom_aoi_var.set(True)
+            if self.custom_aoi_var.get():
+                self.image_extent_check.state(["disabled"])
+                if not self.custom_aoi_check.instate(["disabled"]):
+                    self.custom_aoi_check.state(["!disabled"])
+            elif self.image_extent_var.get():
+                if not self.custom_aoi_check.instate(["disabled"]):
+                    self.custom_aoi_check.state(["disabled"])
+                self.image_extent_check.state(["!disabled"])
+        else:
+            if not self.custom_aoi_check.instate(["disabled"]):
+                self.custom_aoi_check.state(["!disabled"])
+            self.image_extent_check.state(["!disabled"])
+
+    def _on_ok(self):
+        self.result = {
+            "format": self.format_var.get(),
+            "include_custom_aoi": self.custom_aoi_var.get(),
+            "include_image_extent": self.image_extent_var.get(),
+            "operation_mode": self.operation_mode_var.get(),
+        }
+        self.destroy()
+
+    def _on_cancel(self):
+        self.result = None
+        self.destroy()
+
+    @classmethod
+    def prompt(cls, parent, has_custom_aoi=False, initial_options=None):
+        dialog = cls(parent, has_custom_aoi=has_custom_aoi, initial_options=initial_options)
+        parent.wait_window(dialog)
+        return dialog.result
+
+
+class AppendFieldMappingDialog(tk.Toplevel):
+    """Dialog for mapping source attributes to editable target fields during append."""
+
+    IGNORE_VALUE = "-- ignore --"
+
+    def __init__(self, parent, target_fields, parsed_attributes):
+        super().__init__(parent)
+        self.title("Append Field Mapping")
+        self.transient(parent)
+        self.resizable(True, True)
+        self.protocol("WM_DELETE_WINDOW", self._on_cancel)
+        self.result = None
+
+        self.target_fields = list(target_fields or [])
+        self.parsed_attributes = dict(parsed_attributes or {})
+        self.attribute_names = [self.IGNORE_VALUE] + list(self.parsed_attributes.keys())
+        self.mapping_vars = {}
+        self.preview_labels = {}
+
+        main = ttk.Frame(self, padding=8)
+        main.grid(row=0, column=0, sticky="nsew")
+        self.rowconfigure(0, weight=1)
+        self.columnconfigure(0, weight=1)
+        main.rowconfigure(1, weight=1)
+        main.columnconfigure(0, weight=1)
+
+        top_frame = ttk.Frame(main)
+        top_frame.grid(row=0, column=0, sticky="ew", pady=(0, 6))
+        top_frame.columnconfigure(0, weight=1)
+
+        ttk.Label(
+            top_frame,
+            text="Map parsed filename attributes to target fields",
+        ).grid(row=0, column=0, sticky="w")
+
+        button_strip = ttk.Frame(top_frame)
+        button_strip.grid(row=0, column=1, sticky="e")
+        ttk.Button(button_strip, text="Auto Match", command=self._auto_match).grid(row=0, column=0, padx=(0, 4))
+        ttk.Button(button_strip, text="Clear", command=self._clear_matches).grid(row=0, column=1, padx=(0, 4))
+
+        paned_window = ttk.Panedwindow(main, orient="horizontal")
+        paned_window.grid(row=1, column=0, sticky="nsew")
+
+        left_container = ttk.Frame(paned_window)
+        paned_window.add(left_container, weight=4)
+        left_container.rowconfigure(1, weight=1)
+        left_container.columnconfigure(0, weight=1)
+
+        header = ttk.Frame(left_container)
+        header.grid(row=0, column=0, sticky="ew", pady=(0, 4))
+        ttk.Label(header, text="Target Field", width=24, anchor="w").grid(row=0, column=0, sticky="w", padx=4)
+        ttk.Label(header, text="Target Type", width=18, anchor="w").grid(row=0, column=1, sticky="w", padx=4)
+        ttk.Label(header, text="Parsed Attribute", width=24, anchor="w").grid(row=0, column=2, sticky="w", padx=4)
+        ttk.Label(header, text="Value Preview", width=32, anchor="w").grid(row=0, column=3, sticky="w", padx=4)
+
+        rows_container = ttk.Frame(left_container)
+        rows_container.grid(row=1, column=0, sticky="nsew")
+        rows_container.rowconfigure(0, weight=1)
+        rows_container.columnconfigure(0, weight=1)
+
+        rows_canvas = tk.Canvas(rows_container, highlightthickness=0, borderwidth=0, height=360)
+        rows_canvas.grid(row=0, column=0, sticky="nsew")
+        scrollbar = ttk.Scrollbar(rows_container, orient="vertical", command=rows_canvas.yview)
+        scrollbar.grid(row=0, column=1, sticky="ns")
+        rows_canvas.configure(yscrollcommand=scrollbar.set)
+
+        self.scrollable_rows_frame = ttk.Frame(rows_canvas)
+        self._canvas_window = rows_canvas.create_window((0, 0), window=self.scrollable_rows_frame, anchor="nw")
+
+        def _on_rows_configured(_event):
+            rows_canvas.configure(scrollregion=rows_canvas.bbox("all"))
+
+        def _on_canvas_resized(event):
+            rows_canvas.itemconfigure(self._canvas_window, width=event.width)
+
+        self.scrollable_rows_frame.bind("<Configure>", _on_rows_configured)
+        rows_canvas.bind("<Configure>", _on_canvas_resized)
+
+        for row_index, target_field in enumerate(self.target_fields):
+            self._add_mapping_row(row_index, target_field)
+
+        right_container = ttk.Frame(paned_window, padding=(8, 4, 0, 0))
+        paned_window.add(right_container, weight=1)
+        right_container.rowconfigure(1, weight=1)
+        right_container.columnconfigure(0, weight=1)
+
+        ttk.Label(right_container, text="Parsed Attributes").grid(row=0, column=0, sticky="w", pady=(0, 6))
+        reference_tree = ttk.Treeview(right_container, columns=("value",), show="headings", height=14)
+        reference_tree.heading("value", text="Name = Value")
+        reference_tree.column("value", width=290, anchor="w")
+        reference_tree.grid(row=1, column=0, sticky="nsew")
+        for attribute_name, attribute_value in self.parsed_attributes.items():
+            reference_tree.insert("", "end", values=(f"{attribute_name} = {attribute_value}",))
+
+        bottom_frame = ttk.Frame(main)
+        bottom_frame.grid(row=2, column=0, sticky="e", pady=(8, 0))
+        ttk.Button(bottom_frame, text="OK", command=self._on_ok).grid(row=0, column=0, padx=(0, 6))
+        ttk.Button(bottom_frame, text="Cancel", command=self._on_cancel).grid(row=0, column=1)
+
+        self._auto_match()
+
+        self.bind("<Return>", lambda _event: self._on_ok())
+        self.bind("<Escape>", lambda _event: self._on_cancel())
+
+        self.after(10, self._center_over_parent)
+        self.grab_set()
+
+    def _add_mapping_row(self, row_index, target_field):
+        target_field_name = str(target_field.get("name", "")).strip()
+        target_field_type = str(target_field.get("type", "")).strip()
+
+        row_frame = ttk.Frame(self.scrollable_rows_frame, padding=(2, 2))
+        row_frame.grid(row=row_index, column=0, sticky="ew")
+
+        ttk.Label(row_frame, text=target_field_name, width=24, anchor="w").grid(row=0, column=0, sticky="w", padx=4)
+        ttk.Label(row_frame, text=target_field_type, width=18, anchor="w").grid(row=0, column=1, sticky="w", padx=4)
+
+        mapping_var = tk.StringVar(value=self.IGNORE_VALUE)
+        self.mapping_vars[target_field_name] = mapping_var
+
+        combobox = ttk.Combobox(
+            row_frame,
+            textvariable=mapping_var,
+            values=self.attribute_names,
+            state="readonly",
+            width=28,
+        )
+        combobox.grid(row=0, column=2, sticky="w", padx=4)
+        combobox.bind("<<ComboboxSelected>>", lambda _event, field_name=target_field_name: self._update_preview(field_name))
+
+        preview_label = ttk.Label(row_frame, text="", width=32, anchor="w")
+        preview_label.grid(row=0, column=3, sticky="w", padx=4)
+        self.preview_labels[target_field_name] = preview_label
+
+    def _center_over_parent(self):
+        parent = self.master
+        if not parent:
+            return
+        self.update_idletasks()
+        width = min(max(980, self.winfo_reqwidth()), 1280)
+        height = min(max(520, self.winfo_reqheight()), 820)
+        parent_x = parent.winfo_rootx()
+        parent_y = parent.winfo_rooty()
+        parent_w = parent.winfo_width()
+        parent_h = parent.winfo_height()
+        x_position = parent_x + max(0, (parent_w - width) // 2)
+        y_position = parent_y + max(0, (parent_h - height) // 2)
+        self.geometry(f"{width}x{height}+{x_position}+{y_position}")
+
+    def _normalize_name(self, field_name):
+        return str(field_name).lower().replace("_", "").replace(" ", "")
+
+    def _auto_match(self):
+        normalized_lookup = {
+            self._normalize_name(attribute_name): attribute_name
+            for attribute_name in self.parsed_attributes.keys()
+        }
+        for target_field in self.target_fields:
+            target_field_name = str(target_field.get("name", "")).strip()
+            normalized_target_name = self._normalize_name(target_field_name)
+            selected_attribute_name = normalized_lookup.get(normalized_target_name, self.IGNORE_VALUE)
+            self.mapping_vars[target_field_name].set(selected_attribute_name)
+            self._update_preview(target_field_name)
+
+    def _clear_matches(self):
+        for target_field_name, mapping_var in self.mapping_vars.items():
+            mapping_var.set(self.IGNORE_VALUE)
+            self._update_preview(target_field_name)
+
+    def _update_preview(self, target_field_name):
+        selected_attribute_name = self.mapping_vars[target_field_name].get()
+        preview_label = self.preview_labels.get(target_field_name)
+        if preview_label is None:
+            return
+        if selected_attribute_name == self.IGNORE_VALUE:
+            preview_label.configure(text="")
+            return
+        preview_value = self.parsed_attributes.get(selected_attribute_name)
+        preview_label.configure(text="" if preview_value is None else str(preview_value))
+
+    def _collect_mapping(self):
+        mapping = {}
+        for target_field_name, mapping_var in self.mapping_vars.items():
+            selected_attribute_name = mapping_var.get().strip()
+            if selected_attribute_name and selected_attribute_name != self.IGNORE_VALUE:
+                mapping[target_field_name] = selected_attribute_name
+        return mapping
+
+    def _on_ok(self):
+        mapping = self._collect_mapping()
+        if not mapping:
+            proceed_without_mapping = messagebox.askyesno(
+                "Append Field Mapping",
+                "No target fields are currently mapped. Continue with system/default attributes only?",
+            )
+            if not proceed_without_mapping:
+                return
+        self.result = {"mapping": mapping}
+        self.destroy()
+
+    def _on_cancel(self):
+        self.result = None
+        self.destroy()
+
+    @classmethod
+    def prompt(cls, parent, target_fields, parsed_attributes):
+        dialog = cls(parent, target_fields=target_fields, parsed_attributes=parsed_attributes)
+        parent.wait_window(dialog)
+        return dialog.result
+
+
+class ReplaceGeometryMatchDialog(tk.Toplevel):
+    """Dialog for selecting target/source fields used to locate replacement geometry rows."""
+
+    def __init__(self, parent, target_fields, source_fields, source_values, initial_target_field=None, initial_source_field=None):
+        super().__init__(parent)
+        self.title("Replace Geometry Match")
+        self.transient(parent)
+        self.resizable(False, False)
+        self.protocol("WM_DELETE_WINDOW", self._on_cancel)
+        self.result = None
+
+        self.target_field_var = tk.StringVar()
+        self.source_field_var = tk.StringVar()
+        self.match_value_var = tk.StringVar()
+        self.source_values = source_values or {}
+
+        target_field_list = list(target_fields or [])
+        source_field_list = list(source_fields or [])
+
+        main = ttk.Frame(self, padding=8)
+        main.grid(row=0, column=0, sticky="nsew")
+        main.columnconfigure(1, weight=1)
+
+        ttk.Label(main, text="Target field:").grid(row=0, column=0, sticky="w", padx=(0, 6), pady=(0, 6))
+        self.target_field_combo = ttk.Combobox(
+            main,
+            textvariable=self.target_field_var,
+            values=target_field_list,
+            state="readonly",
+            width=42,
+        )
+        self.target_field_combo.grid(row=0, column=1, sticky="ew", pady=(0, 6))
+
+        ttk.Label(main, text="Source field:").grid(row=1, column=0, sticky="w", padx=(0, 6), pady=(0, 6))
+        self.source_field_combo = ttk.Combobox(
+            main,
+            textvariable=self.source_field_var,
+            values=source_field_list,
+            state="readonly" if source_field_list else "disabled",
+            width=42,
+        )
+        self.source_field_combo.grid(row=1, column=1, sticky="ew", pady=(0, 6))
+        self.source_field_combo.bind("<<ComboboxSelected>>", self._on_source_field_selected)
+
+        ttk.Label(main, text="Match value:").grid(row=2, column=0, sticky="w", padx=(0, 6))
+        self.match_value_entry = ttk.Entry(main, textvariable=self.match_value_var, width=44)
+        self.match_value_entry.grid(row=2, column=1, sticky="ew")
+
+        info_text = (
+            "Choose a destination field and source field to find an existing feature row. "
+            "If no source schema is loaded, enter the exact match value manually."
+        )
+        ttk.Label(main, text=info_text, wraplength=480, justify="left").grid(
+            row=3,
+            column=0,
+            columnspan=2,
+            sticky="w",
+            pady=(8, 0),
+        )
+
+        button_frame = ttk.Frame(main)
+        button_frame.grid(row=4, column=0, columnspan=2, sticky="e", pady=(12, 0))
+        ttk.Button(button_frame, text="OK", command=self._on_ok).grid(row=0, column=0, padx=(0, 6))
+        ttk.Button(button_frame, text="Cancel", command=self._on_cancel).grid(row=0, column=1)
+
+        if target_field_list:
+            if initial_target_field in target_field_list:
+                self.target_field_var.set(initial_target_field)
+            else:
+                self.target_field_var.set(target_field_list[0])
+        if source_field_list:
+            if initial_source_field in source_field_list:
+                self.source_field_var.set(initial_source_field)
+            else:
+                self.source_field_var.set(source_field_list[0])
+            self._on_source_field_selected()
 
         self.bind("<Return>", lambda _event: self._on_ok())
         self.bind("<Escape>", lambda _event: self._on_cancel())
@@ -312,11 +722,30 @@ class ExportVectorFeaturesDialog(tk.Toplevel):
         y = parent_y + max(0, (parent_h - height) // 2)
         self.geometry(f"{width}x{height}+{x}+{y}")
 
+    def _on_source_field_selected(self, _event=None):
+        source_field_name = self.source_field_var.get().strip()
+        if not source_field_name:
+            return
+        field_value = self.source_values.get(source_field_name)
+        if field_value is None:
+            self.match_value_var.set("")
+        else:
+            self.match_value_var.set(str(field_value))
+
     def _on_ok(self):
+        target_field_name = self.target_field_var.get().strip()
+        source_field_name = self.source_field_var.get().strip()
+        match_value = self.match_value_var.get().strip()
+        if not target_field_name:
+            messagebox.showerror("Replace Geometry", "Select a target field.")
+            return
+        if not match_value:
+            messagebox.showerror("Replace Geometry", "Provide a match value.")
+            return
         self.result = {
-            "format": self.format_var.get(),
-            "include_custom_aoi": self.custom_aoi_var.get(),
-            "include_image_extent": self.image_extent_var.get(),
+            "target_field": target_field_name,
+            "source_field": source_field_name,
+            "match_value": match_value,
         }
         self.destroy()
 
@@ -325,8 +754,23 @@ class ExportVectorFeaturesDialog(tk.Toplevel):
         self.destroy()
 
     @classmethod
-    def prompt(cls, parent, has_custom_aoi=False, initial_options=None):
-        dialog = cls(parent, has_custom_aoi=has_custom_aoi, initial_options=initial_options)
+    def prompt(
+        cls,
+        parent,
+        target_fields,
+        source_fields,
+        source_values,
+        initial_target_field=None,
+        initial_source_field=None,
+    ):
+        dialog = cls(
+            parent,
+            target_fields=target_fields,
+            source_fields=source_fields,
+            source_values=source_values,
+            initial_target_field=initial_target_field,
+            initial_source_field=initial_source_field,
+        )
         parent.wait_window(dialog)
         return dialog.result
 
@@ -1312,6 +1756,8 @@ class GeoRefActions:
             "save_georef_info": self.save_georef_info,
             "load_georef_info": self.load_georef_info,
             "toggle_center_crosshair": self.toggle_center_crosshair,
+            "load_file_name_schema": self.load_file_name_schema,
+            "clear_file_name_schema": self.clear_file_name_schema,
             "exit": controller.quit,
             "define_ground_control_azimuth": self.define_ground_control_azimuth,
             "toggle_gcp_table": controller.toggle_gcp_table,
@@ -2963,7 +3409,74 @@ class GeoRefActions:
             messagebox.showerror("Attribute Field", "Selected field does not exist on the layer.")
         return {"field_name": None, "attributes": {}}
 
-    def _export_arcgis_features(self, payload):
+
+    def _is_arcgis_field_editable(self, field, edit_field_info):
+        field_name = (field.get("name") or "").strip()
+        if not field_name:
+            return False
+        field_type = str(field.get("type") or "")
+        normalized_name = field_name.lower()
+
+        if field_type == "esriFieldTypeGeometry":
+            return False
+        if any(keyword in normalized_name for keyword in ("shape_area", "shape_length", "geometry")):
+            return False
+
+        protected_editor_fields = {
+            str(edit_field_info.get("creationDateField") or "").lower(),
+            str(edit_field_info.get("creatorField") or "").lower(),
+            str(edit_field_info.get("editDateField") or "").lower(),
+            str(edit_field_info.get("editorField") or "").lower(),
+        }
+        protected_editor_fields.discard("")
+        if normalized_name in protected_editor_fields:
+            return False
+
+        if field_type in {"esriFieldTypeOID", "esriFieldTypeGlobalID"}:
+            return field_name == "OBJECTID"
+
+        editable_flag = field.get("editable")
+        if editable_flag is None:
+            return True
+        return bool(editable_flag)
+
+    def _get_arcgis_target_fields(self, layer):
+        try:
+            layer_fields = list(layer.properties.fields or [])
+        except Exception:
+            layer_fields = []
+        try:
+            edit_field_info = dict(getattr(layer.properties, "editFieldsInfo", {}) or {})
+        except Exception:
+            edit_field_info = {}
+
+        filtered_fields = []
+        for field in layer_fields:
+            if not isinstance(field, dict):
+                continue
+            if not self._is_arcgis_field_editable(field, edit_field_info):
+                continue
+            filtered_fields.append(
+                {
+                    "name": field.get("name"),
+                    "type": str(field.get("type") or "").replace("esriFieldType", ""),
+                }
+            )
+        return filtered_fields
+
+    def _collect_preferred_attribute_mapping(self, target_fields, source_attributes):
+        mapping = {}
+        source_lookup = {str(name).lower(): name for name in source_attributes.keys()}
+        for field_info in target_fields:
+            target_field_name = str(field_info.get("name") or "").strip()
+            if not target_field_name:
+                continue
+            source_name = source_lookup.get(target_field_name.lower())
+            if source_name:
+                mapping[target_field_name] = source_name
+        return mapping
+
+    def _export_arcgis_features(self, payload, operation_mode="append", source_attributes=None):
         controller = self.controller
         prompt_login = False
         while True:
@@ -3021,7 +3534,23 @@ class GeoRefActions:
         if target_epsg and controller.projection_epsg:
             payload = transform_payload(payload, controller.projection_epsg, target_epsg)
 
-        field_info = self._resolve_arcgis_attribute_field(target_layer, payload.get("image_name"))
+        target_fields = self._get_arcgis_target_fields(target_layer)
+        target_field_names = {str(field_info.get("name") or "") for field_info in target_fields}
+
+        source_attributes = dict(source_attributes or {})
+        if "image_name" not in source_attributes and payload.get("image_name"):
+            source_attributes["image_name"] = payload.get("image_name")
+
+        attribute_mapping = self._collect_preferred_attribute_mapping(target_fields, source_attributes)
+        if operation_mode == "append":
+            mapping_dialog_result = AppendFieldMappingDialog.prompt(
+                controller,
+                target_fields=target_fields,
+                parsed_attributes=source_attributes,
+            )
+            if mapping_dialog_result is None:
+                return "retry_export_dialog"
+            attribute_mapping = mapping_dialog_result.get("mapping", {})
 
         from arcgis.features import Feature
 
@@ -3034,14 +3563,31 @@ class GeoRefActions:
             geometry = {"rings": [ring]}
             if spatial_ref:
                 geometry["spatialReference"] = spatial_ref
-            feature_attributes = dict(feature_payload.get("attributes", {}))
-            feature_attributes.update(field_info.get("attributes", {}))
+
+            feature_attributes = {}
+            source_feature_attributes = dict(feature_payload.get("attributes", {}))
+            if "image_name" in target_field_names and payload.get("image_name") is not None:
+                feature_attributes["image_name"] = payload.get("image_name")
+            if "aoi_type" in target_field_names:
+                feature_attributes["aoi_type"] = source_feature_attributes.get("aoi_type")
+
+            for target_field_name, source_field_name in attribute_mapping.items():
+                if target_field_name not in target_field_names:
+                    continue
+                source_value = source_attributes.get(source_field_name)
+                if source_value is None and source_field_name in source_feature_attributes:
+                    source_value = source_feature_attributes.get(source_field_name)
+                feature_attributes[target_field_name] = source_value
+
             feature = Feature(geometry=geometry, attributes=feature_attributes if feature_attributes else None)
             features.append(feature)
 
         if not features:
             messagebox.showerror("ArcGIS Online", "No features were prepared for upload.")
             return "retry_export_dialog"
+
+        if operation_mode == "replace":
+            return self._replace_arcgis_geometries(target_layer, payload, source_attributes, target_epsg)
 
         try:
             edit_result = self._run_with_progress_dialog(
@@ -3066,11 +3612,227 @@ class GeoRefActions:
         messagebox.showerror("ArcGIS Online", "Upload failed. Check ArcGIS Online for details.")
         return "retry_export_dialog"
 
+    def _replace_arcgis_geometries(self, target_layer, payload, source_attributes, target_epsg):
+        controller = self.controller
+        if len(payload.get("features", [])) != 1:
+            messagebox.showerror(
+                "ArcGIS Online",
+                "Replace geometry requires exactly one AOI geometry (custom AOI or image extent).",
+            )
+            return "retry_export_dialog"
+
+        target_fields = self._get_arcgis_target_fields(target_layer)
+        target_field_names = [str(field_info.get("name") or "") for field_info in target_fields if field_info.get("name")]
+        if not target_field_names:
+            messagebox.showerror("ArcGIS Online", "No eligible target fields are available for matching.")
+            return "retry_export_dialog"
+
+        source_attributes = dict(source_attributes or {})
+        source_name_key = None
+        for source_field_name in source_attributes.keys():
+            if str(source_field_name).lower() == "name":
+                source_name_key = source_field_name
+                break
+        source_field_names = ["Name"] if source_name_key else []
+        if source_name_key and source_name_key != "Name":
+            source_attributes["Name"] = source_attributes.get(source_name_key)
+
+        export_memory = getattr(controller, "export_options_memory", {}) or {}
+        initial_target_field = export_memory.get("replace_target_field")
+        initial_source_field = export_memory.get("replace_source_field")
+
+        match_dialog_result = ReplaceGeometryMatchDialog.prompt(
+            controller,
+            target_fields=target_field_names,
+            source_fields=source_field_names,
+            source_values=source_attributes,
+            initial_target_field=initial_target_field,
+            initial_source_field=initial_source_field,
+        )
+        if not match_dialog_result:
+            return "retry_export_dialog"
+
+        target_field_name = match_dialog_result.get("target_field")
+        source_field_name = match_dialog_result.get("source_field")
+        match_value = match_dialog_result.get("match_value")
+
+        if target_field_name in target_field_names:
+            export_memory["replace_target_field"] = target_field_name
+        if source_field_name in source_field_names:
+            export_memory["replace_source_field"] = source_field_name
+        controller.export_options_memory = export_memory
+
+        safe_value = str(match_value).replace("'", "''")
+        where_clause = f"{target_field_name} = '{safe_value}'"
+
+        try:
+            query_result = self._run_with_progress_dialog(
+                "ArcGIS Online",
+                "Searching for matching feature...",
+                lambda status_callback: target_layer.query(where=where_clause, out_fields="*"),
+            )
+        except Exception as exc:
+            messagebox.showerror("ArcGIS Online", f"Failed to query target records: {exc}")
+            return "retry_export_dialog"
+
+        matched_features = list(getattr(query_result, "features", []) or [])
+        if not matched_features:
+            messagebox.showerror("ArcGIS Online", "No matching record was found for the replacement criteria.")
+            return "retry_export_dialog"
+
+        selected_feature = matched_features[0]
+        if len(matched_features) > 1:
+            options = []
+            for index, feature in enumerate(matched_features, start=1):
+                object_id = feature.attributes.get("OBJECTID") or feature.attributes.get("FID") or index
+                options.append(f"{index}. OBJECTID={object_id}")
+            selected_index = simpledialog.askinteger(
+                "ArcGIS Online",
+                "Multiple matches were found. Enter the row number to replace:\n" + "\n".join(options[:20]),
+                minvalue=1,
+                maxvalue=len(matched_features),
+            )
+            if selected_index is None:
+                return "retry_export_dialog"
+            selected_feature = matched_features[selected_index - 1]
+
+        replacement_ring = payload.get("features", [])[0].get("geometry", [])
+        if not replacement_ring:
+            messagebox.showerror("ArcGIS Online", "Replacement geometry is empty.")
+            return "retry_export_dialog"
+
+        spatial_reference = {"wkid": int(target_epsg)} if target_epsg and str(target_epsg).isdigit() else None
+        new_geometry = {"rings": [replacement_ring]}
+        if spatial_reference:
+            new_geometry["spatialReference"] = spatial_reference
+        selected_feature.geometry = new_geometry
+
+        try:
+            edit_result = self._run_with_progress_dialog(
+                "ArcGIS Online",
+                "Submitting geometry replacement...",
+                lambda status_callback: target_layer.edit_features(updates=[selected_feature]),
+            )
+        except Exception as exc:
+            messagebox.showerror("ArcGIS Online", f"Geometry replacement failed: {exc}")
+            return "retry_export_dialog"
+
+        update_results = edit_result.get("updateResults") if isinstance(edit_result, dict) else None
+        if update_results and all(result.get("success") for result in update_results):
+            messagebox.showinfo("ArcGIS Online", "Geometry replacement completed successfully.")
+            return "success"
+
+        if isinstance(edit_result, dict) and edit_result.get("error"):
+            messagebox.showerror("ArcGIS Online", f"Geometry replacement failed: {edit_result['error']}")
+            return "retry_export_dialog"
+
+        messagebox.showerror("ArcGIS Online", "Geometry replacement did not complete successfully.")
+        return "retry_export_dialog"
+
     def _submit_arcgis_features(self, target_layer, features, status_callback=None):
         self._set_arcgis_status(status_callback, "Submitting features to ArcGIS Online...")
         edit_result = target_layer.edit_features(adds=features)
         self._set_arcgis_status(status_callback, "Upload completed. Processing response...")
         return edit_result
+
+    def _set_file_name_schema_menu_state(self):
+        controller = self.controller
+        menubar = getattr(controller, "menubar", None)
+        attributes_menu = getattr(menubar, "attributes_menu", None)
+        if attributes_menu is None:
+            return
+        menu_state = "normal" if getattr(controller, "file_name_schema", None) else "disabled"
+        try:
+            attributes_menu.entryconfigure("Clear File Name Schema", state=menu_state)
+        except Exception:
+            pass
+
+    def _parse_image_name_attributes(self, image_name):
+        controller = self.controller
+        schema = getattr(controller, "file_name_schema", None)
+        if not schema:
+            return {}
+
+        schema_fields = schema.get("fields")
+        delimiter_value = schema.get("delimiter", "_")
+        if not isinstance(schema_fields, list) or not schema_fields:
+            return {}
+
+        base_name = os.path.splitext(os.path.basename(str(image_name)))[0]
+        if delimiter_value is None or delimiter_value == "":
+            token_values = [base_name]
+        else:
+            token_values = base_name.split(str(delimiter_value))
+
+        extracted_attributes = {}
+        for field_index, field_name in enumerate(schema_fields):
+            field_name_text = str(field_name).strip()
+            if not field_name_text:
+                continue
+            if field_index < len(token_values):
+                extracted_attributes[field_name_text] = token_values[field_index]
+            else:
+                extracted_attributes[field_name_text] = None
+        return extracted_attributes
+
+    def load_file_name_schema(self):
+        controller = self.controller
+        schema_path = filedialog.askopenfilename(
+            title="Load File Name Schema",
+            filetypes=[("JSON", "*.json"), ("All Files", "*.*")],
+        )
+        if not schema_path:
+            return False
+
+        try:
+            with open(schema_path, "r", encoding="utf-8") as schema_file:
+                loaded_schema = json.load(schema_file)
+        except Exception as exc:
+            messagebox.showerror("Load File Name Schema", f"Unable to read schema file:\n{exc}")
+            return False
+
+        if not isinstance(loaded_schema, dict):
+            messagebox.showerror("Load File Name Schema", "Schema must be a JSON object.")
+            return False
+
+        schema_fields = loaded_schema.get("fields")
+        if not isinstance(schema_fields, list) or not schema_fields:
+            messagebox.showerror(
+                "Load File Name Schema",
+                "Schema JSON must include a non-empty 'fields' array.",
+            )
+            return False
+
+        normalized_fields = []
+        for field_name in schema_fields:
+            cleaned_name = str(field_name).strip()
+            if cleaned_name:
+                normalized_fields.append(cleaned_name)
+
+        if not normalized_fields:
+            messagebox.showerror("Load File Name Schema", "Schema fields cannot all be blank.")
+            return False
+
+        loaded_schema["fields"] = normalized_fields
+        loaded_schema["delimiter"] = str(loaded_schema.get("delimiter", "_"))
+        controller.file_name_schema = loaded_schema
+        controller.file_name_schema_path = schema_path
+        self._set_file_name_schema_menu_state()
+        messagebox.showinfo(
+            "Load File Name Schema",
+            f"Loaded schema with {len(normalized_fields)} fields from:\n{os.path.basename(schema_path)}",
+        )
+        return True
+
+    def clear_file_name_schema(self):
+        controller = self.controller
+        if not getattr(controller, "file_name_schema", None):
+            return False
+        controller.file_name_schema = None
+        controller.file_name_schema_path = None
+        self._set_file_name_schema_menu_state()
+        messagebox.showinfo("File Name Schema", "Loaded file name schema cleared.")
+        return True
 
     def export_world_file(self):
         controller = self.controller
@@ -3148,11 +3910,15 @@ class GeoRefActions:
                 "format": EXPORT_FORMATS[0],
                 "include_custom_aoi": True,
                 "include_image_extent": True,
+                "operation_mode": "new",
+                "replace_target_field": None,
+                "replace_source_field": None,
             }
         export_options_memory["format"] = dialog_result["format"]
         if has_custom_aoi:
             export_options_memory["include_custom_aoi"] = dialog_result["include_custom_aoi"]
         export_options_memory["include_image_extent"] = dialog_result["include_image_extent"]
+        export_options_memory["operation_mode"] = dialog_result.get("operation_mode", "new")
         controller.export_options_memory = export_options_memory
 
         image_name = controller.current_image_display_name
@@ -3186,9 +3952,24 @@ class GeoRefActions:
             messagebox.showerror("Export Vector Features", "No features were prepared for export.")
             return False
 
+        source_schema_attributes = self._parse_image_name_attributes(image_name)
+        if source_schema_attributes:
+            for feature_payload in payload.get("features", []):
+                feature_attributes = feature_payload.setdefault("attributes", {})
+                for field_name, field_value in source_schema_attributes.items():
+                    feature_attributes[field_name] = field_value
+
         output_format = dialog_result["format"]
+        operation_mode = dialog_result.get("operation_mode", "new")
+        if output_format == "ArcGIS Online Hosted Feature Layer" and operation_mode == "new":
+            messagebox.showerror(
+                "Export Vector Features",
+                "ArcGIS Online currently supports append or replace operations only.",
+            )
+            return False
+
         if output_format == "ArcGIS Online Hosted Feature Layer":
-            arcgis_result = self._export_arcgis_features(payload)
+            arcgis_result = self._export_arcgis_features(payload, operation_mode=operation_mode, source_attributes=source_schema_attributes)
             if arcgis_result == "retry_export_dialog":
                 return self.export_vector_features()
             return arcgis_result == "success"
@@ -3235,9 +4016,17 @@ class GeoRefActions:
             if not output_path:
                 return False
 
-        append_mode = False
+        append_mode = operation_mode == "append"
+        replace_mode = operation_mode == "replace"
         attribute_field = None
         layer_name_override = None
+
+        if replace_mode:
+            messagebox.showerror(
+                "Export Vector Features",
+                "Replace geometry is currently available for ArcGIS Online targets in this phase.",
+            )
+            return False
 
         if output_format == "File Geodatabase feature class":
             if not output_path.lower().endswith(".gdb"):
@@ -3270,25 +4059,21 @@ class GeoRefActions:
                 return False
             if selection["mode"] == "append":
                 layer_name_override = selection["layer_path"]
+                if operation_mode == "new":
+                    messagebox.showerror("Export Vector Features", "Operation is set to New; choose a new feature class name.")
+                    return False
                 append_mode = True
             else:
+                if operation_mode == "append":
+                    messagebox.showerror("Export Vector Features", "Operation is set to Append; select an existing feature class.")
+                    return False
                 group_path = selection.get("group_path", "")
                 layer_name_override = f"{group_path}/{selection['layer_name']}" if group_path else selection["layer_name"]
             output_path = f"{output_path}|{layer_name_override}"
 
         if output_format == "OGC GeoPackage":
             if os.path.exists(output_path):
-                append_choice = messagebox.askyesnocancel(
-                    "GeoPackage Exists",
-                    (
-                        "The GeoPackage already exists.\n\n"
-                        "Yes: Append features\n"
-                        "No: Overwrite existing GeoPackage"
-                    ),
-                )
-                if append_choice is None:
-                    return False
-                if append_choice:
+                if append_mode:
                     gpkg_layers = list_gpkg_layers(output_path)
                     selection = LayerSelectionDialog.prompt(
                         controller,
@@ -3297,11 +4082,10 @@ class GeoRefActions:
                     )
                     if not selection:
                         return False
-                    if selection["mode"] == "append":
-                        layer_name_override = selection["layer_path"]
-                        append_mode = True
-                    else:
-                        layer_name_override = selection["layer_name"]
+                    if selection["mode"] != "append":
+                        messagebox.showerror("Export Vector Features", "Append requires selecting an existing layer.")
+                        return False
+                    layer_name_override = selection["layer_path"]
                     output_path = f"{output_path}|{layer_name_override}"
                 else:
                     try:
@@ -3317,17 +4101,7 @@ class GeoRefActions:
                 output_path = f"{output_path}|{layer_name_override}"
 
         if output_format == "Shapefile" and os.path.exists(output_path):
-            append_choice = messagebox.askyesnocancel(
-                "Shapefile Exists",
-                (
-                    "The shapefile already exists.\n\n"
-                    "Yes: Append features\n"
-                    "No: Overwrite existing shapefile"
-                ),
-            )
-            if append_choice is None:
-                return False
-            if append_choice:
+            if append_mode:
                 append_mode = True
             else:
                 if not self._remove_shapefile_components(output_path):
@@ -3346,6 +4120,7 @@ class GeoRefActions:
                 return False
 
         layer_name_for_fields = None
+        attribute_mapping = None
         if append_mode:
             if "|" in output_path:
                 layer_name_for_fields = output_path.split("|", 1)[1]
@@ -3353,14 +4128,35 @@ class GeoRefActions:
                 layer_name_for_fields = os.path.splitext(os.path.basename(output_path))[0]
             if layer_name_for_fields:
                 field_names = list_layer_fields(output_path, output_format, layer_name_for_fields)
-                if field_names and "image_name" not in field_names:
-                    field_list = ", ".join(field_names)
-                    chosen_field = simpledialog.askstring(
-                        "Attribute Field",
-                        f"Existing fields: {field_list}\nEnter the field to store the image name (optional):",
+                if field_names:
+                    ignored_field_names = {
+                        "shape",
+                        "shape_length",
+                        "shape_area",
+                        "geometry",
+                        "created_user",
+                        "created_date",
+                        "last_edited_user",
+                        "last_edited_date",
+                    }
+                    editable_field_names = []
+                    for field_name in field_names:
+                        normalized_field_name = str(field_name).strip().lower()
+                        if normalized_field_name in ignored_field_names:
+                            continue
+                        if normalized_field_name.startswith("gdb_"):
+                            continue
+                        editable_field_names.append(field_name)
+
+                    target_fields = [{"name": field_name, "type": ""} for field_name in editable_field_names]
+                    mapping_result = AppendFieldMappingDialog.prompt(
+                        controller,
+                        target_fields=target_fields,
+                        parsed_attributes=source_schema_attributes,
                     )
-                    if chosen_field:
-                        attribute_field = chosen_field
+                    if mapping_result is None:
+                        return False
+                    attribute_mapping = mapping_result.get("mapping", {})
                 target_epsg = get_layer_epsg(output_path, output_format, layer_name_for_fields)
                 if target_epsg and controller.projection_epsg and target_epsg != controller.projection_epsg:
                     payload = transform_payload(payload, controller.projection_epsg, target_epsg)
@@ -3371,6 +4167,7 @@ class GeoRefActions:
             output_format,
             append=append_mode,
             attribute_field=attribute_field,
+            attribute_mapping=attribute_mapping,
         )
         if export_result.get("success"):
             messagebox.showinfo("Export Vector Features", export_result.get("message", "Export completed."))

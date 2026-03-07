@@ -79,6 +79,7 @@ def export_features(
     output_format: str,
     append: bool = False,
     attribute_field: Optional[str] = None,
+    attribute_mapping: Optional[Dict[str, str]] = None,
 ) -> Dict[str, str]:
     """Export features using GDAL and ArcPy when available."""
     if output_format == "File Geodatabase feature class":
@@ -87,6 +88,7 @@ def export_features(
             output_path,
             append=append,
             attribute_field=attribute_field,
+            attribute_mapping=attribute_mapping,
         )
         if arcpy_result and arcpy_result.get("success"):
             return arcpy_result
@@ -97,6 +99,7 @@ def export_features(
         output_format,
         append=append,
         attribute_field=attribute_field,
+        attribute_mapping=attribute_mapping,
     )
 
 
@@ -142,6 +145,7 @@ def export_features_with_gdal(
     output_format: str,
     append: bool = False,
     attribute_field: Optional[str] = None,
+    attribute_mapping: Optional[Dict[str, str]] = None,
 ) -> Dict[str, str]:
     ogr, osr = _get_gdal_modules()
     if ogr is None or osr is None:
@@ -207,16 +211,30 @@ def export_features_with_gdal(
 
     attribute_field_name = _resolve_attribute_field(layer, attribute_field)
     aoi_field_name = _resolve_optional_field(layer, "aoi_type")
+    layer_defn = layer.GetLayerDefn()
+    available_field_names = {
+        layer_defn.GetFieldDefn(index).GetName()
+        for index in range(layer_defn.GetFieldCount())
+    }
 
     for feature_payload in payload.get("features", []):
         geometry = _build_polygon_geometry(ogr, feature_payload.get("geometry", []))
         if geometry is None:
             continue
-        feature = ogr.Feature(layer.GetLayerDefn())
+        feature = ogr.Feature(layer_defn)
+        feature_attributes = dict(feature_payload.get("attributes", {}))
         if attribute_field_name:
             feature.SetField(attribute_field_name, payload.get("image_name"))
         if aoi_field_name:
-            feature.SetField(aoi_field_name, feature_payload.get("attributes", {}).get("aoi_type"))
+            feature.SetField(aoi_field_name, feature_attributes.get("aoi_type"))
+        if attribute_mapping:
+            for target_field_name, source_field_name in attribute_mapping.items():
+                if target_field_name not in available_field_names:
+                    continue
+                source_value = feature_attributes.get(source_field_name)
+                if source_value is None:
+                    continue
+                feature.SetField(target_field_name, source_value)
         feature.SetGeometry(geometry)
         layer.CreateFeature(feature)
         feature = None
@@ -230,6 +248,7 @@ def export_features_with_arcpy(
     output_path: str,
     append: bool = False,
     attribute_field: Optional[str] = None,
+    attribute_mapping: Optional[Dict[str, str]] = None,
 ) -> Optional[Dict[str, str]]:
     arcpy_module = _get_arcpy_module()
     if arcpy_module is None:
@@ -257,14 +276,33 @@ def export_features_with_arcpy(
             )[0]
 
         field_names = [field.name for field in arcpy_module.ListFields(target_path)]
-        image_field_name = attribute_field if attribute_field in field_names else "image_name"
+        lowered_field_lookup = {field_name.lower(): field_name for field_name in field_names}
+
+        if attribute_field and attribute_field.lower() in lowered_field_lookup:
+            image_field_name = lowered_field_lookup[attribute_field.lower()]
+        elif "image_name" in lowered_field_lookup:
+            image_field_name = lowered_field_lookup["image_name"]
+        else:
+            image_field_name = "image_name"
+
         if image_field_name not in field_names:
             arcpy_module.management.AddField(target_path, image_field_name, "TEXT", field_length=255)
-        aoi_field_name = "aoi_type"
+            field_names.append(image_field_name)
+            lowered_field_lookup[image_field_name.lower()] = image_field_name
+
+        aoi_field_name = lowered_field_lookup.get("aoi_type") or "aoi_type"
         if aoi_field_name not in field_names:
             arcpy_module.management.AddField(target_path, aoi_field_name, "TEXT", field_length=40)
+            field_names.append(aoi_field_name)
+            lowered_field_lookup[aoi_field_name.lower()] = aoi_field_name
 
-        fields = ["SHAPE@", image_field_name, aoi_field_name] if image_field_name else ["SHAPE@", aoi_field_name]
+        extra_fields = []
+        if attribute_mapping:
+            for target_field_name in attribute_mapping.keys():
+                if target_field_name in field_names and target_field_name not in {image_field_name, aoi_field_name}:
+                    extra_fields.append(target_field_name)
+
+        fields = ["SHAPE@", image_field_name, aoi_field_name] + extra_fields
         cursor = arcpy_module.da.InsertCursor(target_path, fields)
         for feature_payload in payload.get("features", []):
             geometry = feature_payload.get("geometry") or []
@@ -272,12 +310,12 @@ def export_features_with_arcpy(
                 continue
             array = arcpy_module.Array([arcpy_module.Point(x, y) for x, y in geometry])
             polygon = arcpy_module.Polygon(array, spatial_ref)
-            image_name = payload.get("image_name")
-            aoi_type = feature_payload.get("attributes", {}).get("aoi_type")
-            if image_field_name:
-                cursor.insertRow([polygon, image_name, aoi_type])
-            else:
-                cursor.insertRow([polygon, aoi_type])
+            feature_attributes = dict(feature_payload.get("attributes", {}))
+            row_values = [polygon, payload.get("image_name"), feature_attributes.get("aoi_type")]
+            for target_field_name in extra_fields:
+                source_field_name = attribute_mapping.get(target_field_name)
+                row_values.append(feature_attributes.get(source_field_name))
+            cursor.insertRow(row_values)
         del cursor
     except Exception as exc:
         return {"success": False, "message": f"ArcPy export failed: {exc}"}
@@ -555,10 +593,11 @@ def _resolve_attribute_field(layer, attribute_field: Optional[str]) -> Optional[
         return None
     layer_defn = layer.GetLayerDefn()
     available_fields = [layer_defn.GetFieldDefn(idx).GetName() for idx in range(layer_defn.GetFieldCount())]
-    if "image_name" in available_fields:
-        return "image_name"
-    if attribute_field and attribute_field in available_fields:
-        return attribute_field
+    lowered_lookup = {field_name.lower(): field_name for field_name in available_fields}
+    if "image_name" in lowered_lookup:
+        return lowered_lookup["image_name"]
+    if attribute_field and attribute_field.lower() in lowered_lookup:
+        return lowered_lookup[attribute_field.lower()]
     return None
 
 
@@ -567,9 +606,8 @@ def _resolve_optional_field(layer, field_name: str) -> Optional[str]:
         return None
     layer_defn = layer.GetLayerDefn()
     available_fields = [layer_defn.GetFieldDefn(idx).GetName() for idx in range(layer_defn.GetFieldCount())]
-    if field_name in available_fields:
-        return field_name
-    return None
+    lowered_lookup = {available_field.lower(): available_field for available_field in available_fields}
+    return lowered_lookup.get(field_name.lower())
 
 
 def _normalize_polygon(coords: Iterable[Tuple[float, float]]) -> Optional[List[Tuple[float, float]]]:
