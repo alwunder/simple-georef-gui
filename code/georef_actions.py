@@ -3410,16 +3410,25 @@ class GeoRefActions:
         return {"field_name": None, "attributes": {}}
 
 
-    def _is_arcgis_field_editable(self, field, edit_field_info):
-        field_name = (field.get("name") or "").strip()
+    def _arcgis_field_value(self, field, key_name, default_value=None):
+        if field is None:
+            return default_value
+        if isinstance(field, dict):
+            return field.get(key_name, default_value)
+        try:
+            return getattr(field, key_name)
+        except Exception:
+            return default_value
+
+    def _is_arcgis_field_editable(self, field, edit_field_info, include_object_id=False):
+        field_name = str(self._arcgis_field_value(field, "name", "") or "").strip()
         if not field_name:
             return False
-        field_type = str(field.get("type") or "")
+
+        field_type = str(self._arcgis_field_value(field, "type", "") or "")
         normalized_name = field_name.lower()
 
         if field_type == "esriFieldTypeGeometry":
-            return False
-        if any(keyword in normalized_name for keyword in ("shape_area", "shape_length", "geometry")):
             return False
 
         protected_editor_fields = {
@@ -3432,15 +3441,17 @@ class GeoRefActions:
         if normalized_name in protected_editor_fields:
             return False
 
-        if field_type in {"esriFieldTypeOID", "esriFieldTypeGlobalID"}:
-            return field_name == "OBJECTID"
+        if field_type == "esriFieldTypeOID":
+            return include_object_id and normalized_name == "objectid"
+        if field_type == "esriFieldTypeGlobalID":
+            return False
 
-        editable_flag = field.get("editable")
+        editable_flag = self._arcgis_field_value(field, "editable", None)
         if editable_flag is None:
             return True
         return bool(editable_flag)
 
-    def _get_arcgis_target_fields(self, layer):
+    def _get_arcgis_target_fields(self, layer, include_object_id=False):
         try:
             layer_fields = list(layer.properties.fields or [])
         except Exception:
@@ -3452,14 +3463,18 @@ class GeoRefActions:
 
         filtered_fields = []
         for field in layer_fields:
-            if not isinstance(field, dict):
+            if not self._is_arcgis_field_editable(
+                field,
+                edit_field_info,
+                include_object_id=include_object_id,
+            ):
                 continue
-            if not self._is_arcgis_field_editable(field, edit_field_info):
-                continue
+            field_name = self._arcgis_field_value(field, "name")
+            field_type = str(self._arcgis_field_value(field, "type") or "").replace("esriFieldType", "")
             filtered_fields.append(
                 {
-                    "name": field.get("name"),
-                    "type": str(field.get("type") or "").replace("esriFieldType", ""),
+                    "name": field_name,
+                    "type": field_type,
                 }
             )
         return filtered_fields
@@ -3534,7 +3549,7 @@ class GeoRefActions:
         if target_epsg and controller.projection_epsg:
             payload = transform_payload(payload, controller.projection_epsg, target_epsg)
 
-        target_fields = self._get_arcgis_target_fields(target_layer)
+        target_fields = self._get_arcgis_target_fields(target_layer, include_object_id=False)
         target_field_names = {str(field_info.get("name") or "") for field_info in target_fields}
 
         source_attributes = dict(source_attributes or {})
@@ -3621,7 +3636,7 @@ class GeoRefActions:
             )
             return "retry_export_dialog"
 
-        target_fields = self._get_arcgis_target_fields(target_layer)
+        target_fields = self._get_arcgis_target_fields(target_layer, include_object_id=True)
         target_field_names = [str(field_info.get("name") or "") for field_info in target_fields if field_info.get("name")]
         if not target_field_names:
             messagebox.showerror("ArcGIS Online", "No eligible target fields are available for matching.")
@@ -3765,14 +3780,41 @@ class GeoRefActions:
             token_values = base_name.split(str(delimiter_value))
 
         extracted_attributes = {}
-        for field_index, field_name in enumerate(schema_fields):
-            field_name_text = str(field_name).strip()
+        for field_index, field_definition in enumerate(schema_fields):
+            field_name_text = ""
+            token_index = field_index
+
+            if isinstance(field_definition, dict):
+                field_name_text = str(
+                    field_definition.get("name")
+                    or field_definition.get("field")
+                    or field_definition.get("attribute")
+                    or field_definition.get("key")
+                    or ""
+                ).strip()
+                explicit_index = (
+                    field_definition.get("index")
+                    if "index" in field_definition
+                    else field_definition.get("position")
+                )
+                if explicit_index is None:
+                    explicit_index = field_definition.get("part")
+                try:
+                    if explicit_index is not None:
+                        token_index = int(explicit_index)
+                except Exception:
+                    token_index = field_index
+            else:
+                field_name_text = str(field_definition).strip()
+
             if not field_name_text:
                 continue
-            if field_index < len(token_values):
-                extracted_attributes[field_name_text] = token_values[field_index]
+
+            if 0 <= token_index < len(token_values):
+                extracted_attributes[field_name_text] = token_values[token_index]
             else:
                 extracted_attributes[field_name_text] = None
+
         return extracted_attributes
 
     def load_file_name_schema(self):
