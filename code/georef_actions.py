@@ -640,6 +640,8 @@ class AppendFieldMappingDialog(tk.Toplevel):
     def _collect_mapping(self):
         mapping = {}
         for target_field_name, mapping_var in self.mapping_vars.items():
+            if target_field_name in self.locked_field_assignments or target_field_name.lower() in self.locked_field_assignments:
+                continue
             selected_attribute_name = mapping_var.get().strip()
             if (
                 selected_attribute_name
