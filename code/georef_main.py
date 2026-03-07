@@ -155,6 +155,8 @@ class GeoRefApp(tk.Tk):
             "include_custom_aoi": True,
             "include_image_extent": True,
             "operation_mode": "new",
+            "replace_target_field": None,
+            "replace_source_field": None,
         }
         self.file_name_schema = None
         self.file_name_schema_path = None

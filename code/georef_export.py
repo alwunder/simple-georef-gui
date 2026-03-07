@@ -276,14 +276,25 @@ def export_features_with_arcpy(
             )[0]
 
         field_names = [field.name for field in arcpy_module.ListFields(target_path)]
-        image_field_name = attribute_field if attribute_field in field_names else "image_name"
+        lowered_field_lookup = {field_name.lower(): field_name for field_name in field_names}
+
+        if attribute_field and attribute_field.lower() in lowered_field_lookup:
+            image_field_name = lowered_field_lookup[attribute_field.lower()]
+        elif "image_name" in lowered_field_lookup:
+            image_field_name = lowered_field_lookup["image_name"]
+        else:
+            image_field_name = "image_name"
+
         if image_field_name not in field_names:
             arcpy_module.management.AddField(target_path, image_field_name, "TEXT", field_length=255)
             field_names.append(image_field_name)
-        aoi_field_name = "aoi_type"
+            lowered_field_lookup[image_field_name.lower()] = image_field_name
+
+        aoi_field_name = lowered_field_lookup.get("aoi_type") or "aoi_type"
         if aoi_field_name not in field_names:
             arcpy_module.management.AddField(target_path, aoi_field_name, "TEXT", field_length=40)
             field_names.append(aoi_field_name)
+            lowered_field_lookup[aoi_field_name.lower()] = aoi_field_name
 
         extra_fields = []
         if attribute_mapping:
@@ -582,10 +593,11 @@ def _resolve_attribute_field(layer, attribute_field: Optional[str]) -> Optional[
         return None
     layer_defn = layer.GetLayerDefn()
     available_fields = [layer_defn.GetFieldDefn(idx).GetName() for idx in range(layer_defn.GetFieldCount())]
-    if "image_name" in available_fields:
-        return "image_name"
-    if attribute_field and attribute_field in available_fields:
-        return attribute_field
+    lowered_lookup = {field_name.lower(): field_name for field_name in available_fields}
+    if "image_name" in lowered_lookup:
+        return lowered_lookup["image_name"]
+    if attribute_field and attribute_field.lower() in lowered_lookup:
+        return lowered_lookup[attribute_field.lower()]
     return None
 
 
@@ -594,9 +606,8 @@ def _resolve_optional_field(layer, field_name: str) -> Optional[str]:
         return None
     layer_defn = layer.GetLayerDefn()
     available_fields = [layer_defn.GetFieldDefn(idx).GetName() for idx in range(layer_defn.GetFieldCount())]
-    if field_name in available_fields:
-        return field_name
-    return None
+    lowered_lookup = {available_field.lower(): available_field for available_field in available_fields}
+    return lowered_lookup.get(field_name.lower())
 
 
 def _normalize_polygon(coords: Iterable[Tuple[float, float]]) -> Optional[List[Tuple[float, float]]]:
