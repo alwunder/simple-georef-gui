@@ -256,9 +256,9 @@ class ExportVectorFeaturesDialog(tk.Toplevel):
         self.format_var = tk.StringVar(value=initial_format)
         self.custom_aoi_var = tk.BooleanVar(value=initial_custom_aoi)
         self.image_extent_var = tk.BooleanVar(value=initial_image_extent)
-        initial_mode = initial_options.get("operation_mode", "new")
+        initial_mode = initial_options.get("operation_mode", "append")
         if initial_mode not in {"new", "append", "replace"}:
-            initial_mode = "new"
+            initial_mode = "append"
         self.operation_mode_var = tk.StringVar(value=initial_mode)
 
         self.format_radio_buttons = {}
@@ -497,7 +497,10 @@ class AppendFieldMappingDialog(tk.Toplevel):
         reference_tree.grid(row=1, column=0, sticky="nsew")
         reference_scrollbar = ttk.Scrollbar(right_container, orient="vertical", command=reference_tree.yview)
         reference_scrollbar.grid(row=1, column=1, sticky="ns")
+        reference_x_scrollbar = ttk.Scrollbar(right_container, orient="horizontal", command=reference_tree.xview)
+        reference_x_scrollbar.grid(row=2, column=0, sticky="ew")
         reference_tree.configure(yscrollcommand=reference_scrollbar.set)
+        reference_tree.configure(xscrollcommand=reference_x_scrollbar.set)
         for attribute_name, attribute_value in self.parsed_attributes.items():
             reference_tree.insert("", "end", values=(f"{attribute_name} = {attribute_value}",))
 
@@ -3301,6 +3304,18 @@ class GeoRefActions:
         if not force_prompt and existing_session and existing_session.get("gis") is not None:
             try:
                 _ = existing_session["gis"].users.me
+
+                updated_query_text = simpledialog.askstring(
+                    "ArcGIS Online",
+                    "Filter layer search (optional):",
+                    parent=controller,
+                    initialvalue=existing_session.get("query_text", ""),
+                )
+                if updated_query_text is None:
+                    return None
+                existing_session["query_text"] = updated_query_text.strip()
+                controller.arcgis_session = existing_session
+
                 return existing_session
             except Exception:
                 controller.arcgis_session = None
@@ -4065,7 +4080,7 @@ class GeoRefActions:
                 "format": EXPORT_FORMATS[0],
                 "include_custom_aoi": True,
                 "include_image_extent": True,
-                "operation_mode": "new",
+                "operation_mode": "append",
                 "replace_target_field": None,
                 "replace_source_field": None,
             }
@@ -4073,7 +4088,7 @@ class GeoRefActions:
         if has_custom_aoi:
             export_options_memory["include_custom_aoi"] = dialog_result["include_custom_aoi"]
         export_options_memory["include_image_extent"] = dialog_result["include_image_extent"]
-        export_options_memory["operation_mode"] = dialog_result.get("operation_mode", "new")
+        export_options_memory["operation_mode"] = dialog_result.get("operation_mode", "append")
         controller.export_options_memory = export_options_memory
 
         image_name = controller.current_image_display_name
