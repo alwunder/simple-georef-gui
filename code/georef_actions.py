@@ -421,7 +421,7 @@ class AppendFieldMappingDialog(tk.Toplevel):
         self.attribute_names = [self.IGNORE_VALUE] + list(self.parsed_attributes.keys())
         self.locked_field_assignments = dict(locked_field_assignments or {})
         self.mapping_vars = {}
-        self.preview_labels = {}
+        self.preview_value_vars = {}
 
         main = ttk.Frame(self, padding=8)
         main.grid(row=0, column=0, sticky="nsew")
@@ -457,7 +457,7 @@ class AppendFieldMappingDialog(tk.Toplevel):
         ttk.Label(header, text="Target Field", width=24, anchor="w").grid(row=0, column=0, sticky="w", padx=4)
         ttk.Label(header, text="Target Type", width=18, anchor="w").grid(row=0, column=1, sticky="w", padx=4)
         ttk.Label(header, text="Parsed Attribute", width=24, anchor="w").grid(row=0, column=2, sticky="w", padx=4)
-        ttk.Label(header, text="Value Preview", width=32, anchor="w").grid(row=0, column=3, sticky="w", padx=4)
+        ttk.Label(header, text="Field Value", width=32, anchor="w").grid(row=0, column=3, sticky="w", padx=4)
 
         rows_container = ttk.Frame(left_container)
         rows_container.grid(row=1, column=0, sticky="nsew")
@@ -551,9 +551,12 @@ class AppendFieldMappingDialog(tk.Toplevel):
         if combobox_state != "disabled":
             combobox.bind("<<ComboboxSelected>>", lambda _event, field_name=target_field_name: self._update_preview(field_name))
 
-        preview_label = ttk.Label(row_frame, text="", width=32, anchor="w")
-        preview_label.grid(row=0, column=3, sticky="w", padx=4)
-        self.preview_labels[target_field_name] = preview_label
+        preview_value_var = tk.StringVar(value="")
+        preview_entry = ttk.Entry(row_frame, textvariable=preview_value_var, width=34)
+        preview_entry.grid(row=0, column=3, sticky="w", padx=4)
+        if combobox_state == "disabled":
+            preview_entry.state(["disabled"])
+        self.preview_value_vars[target_field_name] = preview_value_var
         self._update_preview(target_field_name)
 
     def _center_over_parent(self):
@@ -599,24 +602,25 @@ class AppendFieldMappingDialog(tk.Toplevel):
 
     def _update_preview(self, target_field_name):
         selected_attribute_name = self.mapping_vars[target_field_name].get()
-        preview_label = self.preview_labels.get(target_field_name)
-        if preview_label is None:
+        preview_value_var = self.preview_value_vars.get(target_field_name)
+        if preview_value_var is None:
             return
         if selected_attribute_name == self.IGNORE_VALUE:
-            preview_label.configure(text="")
+            preview_value_var.set("")
             return
         lock_config = self.locked_field_assignments.get(target_field_name) or self.locked_field_assignments.get(
             target_field_name.lower()
         )
         if lock_config and "preview_value" in lock_config:
             preview_value = lock_config.get("preview_value")
-            preview_label.configure(text="" if preview_value is None else str(preview_value))
+            preview_value_var.set("" if preview_value is None else str(preview_value))
             return
         preview_value = self.parsed_attributes.get(selected_attribute_name)
-        preview_label.configure(text="" if preview_value is None else str(preview_value))
+        preview_value_var.set("" if preview_value is None else str(preview_value))
 
     def _collect_mapping(self):
         mapping = {}
+        field_values = {}
         for target_field_name, mapping_var in self.mapping_vars.items():
             if target_field_name in self.locked_field_assignments or target_field_name.lower() in self.locked_field_assignments:
                 continue
@@ -627,18 +631,26 @@ class AppendFieldMappingDialog(tk.Toplevel):
                 and selected_attribute_name in self.parsed_attributes
             ):
                 mapping[target_field_name] = selected_attribute_name
-        return mapping
+
+            preview_value_var = self.preview_value_vars.get(target_field_name)
+            preview_value_text = ""
+            if preview_value_var is not None:
+                preview_value_text = preview_value_var.get().strip()
+            if preview_value_text:
+                field_values[target_field_name] = preview_value_text
+
+        return mapping, field_values
 
     def _on_ok(self):
-        mapping = self._collect_mapping()
-        if not mapping:
+        mapping, field_values = self._collect_mapping()
+        if not mapping and not field_values:
             proceed_without_mapping = messagebox.askyesno(
                 "Append Field Mapping",
-                "No target fields are currently mapped. Continue with system/default attributes only?",
+                "No target fields have mapped or entered values. Continue with system/default attributes only?",
             )
             if not proceed_without_mapping:
                 return
-        self.result = {"mapping": mapping}
+        self.result = {"mapping": mapping, "field_values": field_values}
         self.destroy()
 
     def _on_cancel(self):
@@ -3621,6 +3633,9 @@ class GeoRefActions:
             if mapping_dialog_result is None:
                 return "retry_export_dialog"
             attribute_mapping = mapping_dialog_result.get("mapping", {})
+            manual_field_values = mapping_dialog_result.get("field_values", {})
+        else:
+            manual_field_values = {}
 
         from arcgis.features import Feature
 
@@ -3648,6 +3663,11 @@ class GeoRefActions:
                 if source_value is None and source_field_name in source_feature_attributes:
                     source_value = source_feature_attributes.get(source_field_name)
                 feature_attributes[target_field_name] = source_value
+
+            for target_field_name, target_field_value in manual_field_values.items():
+                if target_field_name not in target_field_names:
+                    continue
+                feature_attributes[target_field_name] = target_field_value
 
             feature = Feature(geometry=geometry, attributes=feature_attributes if feature_attributes else None)
             features.append(feature)
@@ -4309,6 +4329,12 @@ class GeoRefActions:
                     if mapping_result is None:
                         return False
                     attribute_mapping = mapping_result.get("mapping", {})
+                    manual_field_values = mapping_result.get("field_values", {})
+                    if manual_field_values:
+                        for feature_payload in payload.get("features", []):
+                            feature_attributes = feature_payload.setdefault("attributes", {})
+                            for target_field_name, target_field_value in manual_field_values.items():
+                                feature_attributes[target_field_name] = target_field_value
                 target_epsg = get_layer_epsg(output_path, output_format, layer_name_for_fields)
                 if target_epsg and controller.projection_epsg and target_epsg != controller.projection_epsg:
                     payload = transform_payload(payload, controller.projection_epsg, target_epsg)
