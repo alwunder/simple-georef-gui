@@ -308,6 +308,18 @@ class ExportVectorFeaturesDialog(tk.Toplevel):
         self.replace_mode_radio = ttk.Radiobutton(mode_frame, text="Replace", value="replace", variable=self.operation_mode_var)
         self.replace_mode_radio.grid(row=0, column=2, sticky="w", padx=6, pady=2)
 
+        mode_frame = ttk.LabelFrame(main, text="Operation")
+        mode_frame.grid(row=4, column=0, sticky="ew", pady=(8, 0))
+        ttk.Radiobutton(mode_frame, text="New", value="new", variable=self.operation_mode_var).grid(
+            row=0, column=0, sticky="w", padx=6, pady=2
+        )
+        ttk.Radiobutton(mode_frame, text="Append", value="append", variable=self.operation_mode_var).grid(
+            row=0, column=1, sticky="w", padx=6, pady=2
+        )
+        ttk.Radiobutton(mode_frame, text="Replace", value="replace", variable=self.operation_mode_var).grid(
+            row=0, column=2, sticky="w", padx=6, pady=2
+        )
+
         button_frame = ttk.Frame(main)
         button_frame.grid(row=5, column=0, sticky="e", pady=(12, 0))
         ttk.Button(button_frame, text="OK", command=self._on_ok).grid(row=0, column=0, padx=(0, 6))
@@ -431,6 +443,7 @@ class AppendFieldMappingDialog(tk.Toplevel):
         self.attribute_names = [self.IGNORE_VALUE] + list(self.parsed_attributes.keys())
         self.mapping_vars = {}
         self.preview_labels = {}
+        self.source_fields = list(source_fields or [])
 
         main = ttk.Frame(self, padding=8)
         main.grid(row=0, column=0, sticky="nsew")
@@ -4130,6 +4143,16 @@ class GeoRefActions:
                     layer_name_override = selection["layer_path"]
                     output_path = f"{output_path}|{layer_name_override}"
                 else:
+                    overwrite_choice = messagebox.askyesnocancel(
+                        "GeoPackage Exists",
+                        (
+                            "The GeoPackage already exists.\n\n"
+                            "Yes: Overwrite existing GeoPackage\n"
+                            "No: Keep the existing file and return to export settings"
+                        ),
+                    )
+                    if overwrite_choice is None or not overwrite_choice:
+                        return False
                     try:
                         os.remove(output_path)
                     except Exception:
@@ -4164,6 +4187,13 @@ class GeoRefActions:
         layer_name_for_fields = None
         attribute_mapping = None
         if append_mode:
+            source_field_names = sorted(
+                {
+                    attribute_name
+                    for feature_payload in payload.get("features", [])
+                    for attribute_name in feature_payload.get("attributes", {}).keys()
+                }
+            )
             if "|" in output_path:
                 layer_name_for_fields = output_path.split("|", 1)[1]
             elif output_format == "Shapefile":
