@@ -244,6 +244,7 @@ class ExportVectorFeaturesDialog(tk.Toplevel):
         self.resizable(False, False)
         self.protocol("WM_DELETE_WINDOW", self._on_cancel)
         self.result = None
+        self.has_custom_aoi = bool(has_custom_aoi)
 
         initial_options = initial_options or {}
         initial_format = initial_options.get("format", EXPORT_FORMATS[0])
@@ -287,7 +288,7 @@ class ExportVectorFeaturesDialog(tk.Toplevel):
             command=self._sync_operation_constraints,
         )
         self.custom_aoi_check.grid(row=0, column=0, sticky="w", padx=6, pady=2)
-        if not has_custom_aoi:
+        if not self.has_custom_aoi:
             self.custom_aoi_check.state(["disabled"])
             self.custom_aoi_var.set(False)
 
@@ -307,18 +308,6 @@ class ExportVectorFeaturesDialog(tk.Toplevel):
         self.append_mode_radio.grid(row=0, column=1, sticky="w", padx=6, pady=2)
         self.replace_mode_radio = ttk.Radiobutton(mode_frame, text="Replace", value="replace", variable=self.operation_mode_var)
         self.replace_mode_radio.grid(row=0, column=2, sticky="w", padx=6, pady=2)
-
-        mode_frame = ttk.LabelFrame(main, text="Operation")
-        mode_frame.grid(row=4, column=0, sticky="ew", pady=(8, 0))
-        ttk.Radiobutton(mode_frame, text="New", value="new", variable=self.operation_mode_var).grid(
-            row=0, column=0, sticky="w", padx=6, pady=2
-        )
-        ttk.Radiobutton(mode_frame, text="Append", value="append", variable=self.operation_mode_var).grid(
-            row=0, column=1, sticky="w", padx=6, pady=2
-        )
-        ttk.Radiobutton(mode_frame, text="Replace", value="replace", variable=self.operation_mode_var).grid(
-            row=0, column=2, sticky="w", padx=6, pady=2
-        )
 
         button_frame = ttk.Frame(main)
         button_frame.grid(row=5, column=0, sticky="e", pady=(12, 0))
@@ -379,29 +368,18 @@ class ExportVectorFeaturesDialog(tk.Toplevel):
         else:
             self.new_mode_radio.state(["!disabled"])
 
-        if both_aoi_selected:
-            self.replace_mode_radio.state(["disabled"])
-            if selected_mode == "replace":
-                self.operation_mode_var.set("append")
-        else:
-            self.replace_mode_radio.state(["!disabled"])
+        self.replace_mode_radio.state(["!disabled"])
 
-        if self.operation_mode_var.get() == "replace":
-            if not self.custom_aoi_var.get() and not self.image_extent_var.get():
-                if self.custom_aoi_check.instate(["disabled"]):
-                    self.image_extent_var.set(True)
-                else:
-                    self.custom_aoi_var.set(True)
-            if self.custom_aoi_var.get():
-                self.image_extent_check.state(["disabled"])
-                if not self.custom_aoi_check.instate(["disabled"]):
-                    self.custom_aoi_check.state(["!disabled"])
-            elif self.image_extent_var.get():
-                if not self.custom_aoi_check.instate(["disabled"]):
-                    self.custom_aoi_check.state(["disabled"])
-                self.image_extent_check.state(["!disabled"])
+        current_mode = self.operation_mode_var.get()
+        if current_mode == "replace":
+            if both_aoi_selected:
+                self.custom_aoi_var.set(False)
+                self.image_extent_var.set(False)
+            self.image_extent_check.state(["!disabled"])
+            if self.has_custom_aoi:
+                self.custom_aoi_check.state(["!disabled"])
         else:
-            if not self.custom_aoi_check.instate(["disabled"]):
+            if self.has_custom_aoi:
                 self.custom_aoi_check.state(["!disabled"])
             self.image_extent_check.state(["!disabled"])
 
