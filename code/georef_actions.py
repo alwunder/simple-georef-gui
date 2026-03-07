@@ -430,7 +430,7 @@ class AppendFieldMappingDialog(tk.Toplevel):
 
     IGNORE_VALUE = "-- ignore --"
 
-    def __init__(self, parent, target_fields, parsed_attributes):
+    def __init__(self, parent, target_fields, parsed_attributes, locked_field_assignments=None):
         super().__init__(parent)
         self.title("Append Field Mapping")
         self.transient(parent)
@@ -441,6 +441,7 @@ class AppendFieldMappingDialog(tk.Toplevel):
         self.target_fields = list(target_fields or [])
         self.parsed_attributes = dict(parsed_attributes or {})
         self.attribute_names = [self.IGNORE_VALUE] + list(self.parsed_attributes.keys())
+        self.locked_field_assignments = dict(locked_field_assignments or {})
         self.mapping_vars = {}
         self.preview_labels = {}
 
@@ -516,6 +517,9 @@ class AppendFieldMappingDialog(tk.Toplevel):
         reference_tree.heading("value", text="Name = Value")
         reference_tree.column("value", width=290, anchor="w")
         reference_tree.grid(row=1, column=0, sticky="nsew")
+        reference_scrollbar = ttk.Scrollbar(right_container, orient="vertical", command=reference_tree.yview)
+        reference_scrollbar.grid(row=1, column=1, sticky="ns")
+        reference_tree.configure(yscrollcommand=reference_scrollbar.set)
         for attribute_name, attribute_value in self.parsed_attributes.items():
             reference_tree.insert("", "end", values=(f"{attribute_name} = {attribute_value}",))
 
@@ -545,19 +549,34 @@ class AppendFieldMappingDialog(tk.Toplevel):
         mapping_var = tk.StringVar(value=self.IGNORE_VALUE)
         self.mapping_vars[target_field_name] = mapping_var
 
+        lock_config = self.locked_field_assignments.get(target_field_name) or self.locked_field_assignments.get(
+            target_field_name.lower()
+        )
+        combobox_values = self.attribute_names
+        combobox_state = "readonly"
+        if lock_config:
+            display_label = str(lock_config.get("display_label", "")).strip()
+            if not display_label:
+                display_label = self.IGNORE_VALUE
+            combobox_values = [display_label]
+            mapping_var.set(display_label)
+            combobox_state = "disabled"
+
         combobox = ttk.Combobox(
             row_frame,
             textvariable=mapping_var,
-            values=self.attribute_names,
-            state="readonly",
+            values=combobox_values,
+            state=combobox_state,
             width=28,
         )
         combobox.grid(row=0, column=2, sticky="w", padx=4)
-        combobox.bind("<<ComboboxSelected>>", lambda _event, field_name=target_field_name: self._update_preview(field_name))
+        if combobox_state != "disabled":
+            combobox.bind("<<ComboboxSelected>>", lambda _event, field_name=target_field_name: self._update_preview(field_name))
 
         preview_label = ttk.Label(row_frame, text="", width=32, anchor="w")
         preview_label.grid(row=0, column=3, sticky="w", padx=4)
         self.preview_labels[target_field_name] = preview_label
+        self._update_preview(target_field_name)
 
     def _center_over_parent(self):
         parent = self.master
@@ -584,6 +603,9 @@ class AppendFieldMappingDialog(tk.Toplevel):
         }
         for target_field in self.target_fields:
             target_field_name = str(target_field.get("name", "")).strip()
+            if target_field_name in self.locked_field_assignments or target_field_name.lower() in self.locked_field_assignments:
+                self._update_preview(target_field_name)
+                continue
             normalized_target_name = self._normalize_name(target_field_name)
             selected_attribute_name = normalized_lookup.get(normalized_target_name, self.IGNORE_VALUE)
             self.mapping_vars[target_field_name].set(selected_attribute_name)
@@ -591,6 +613,9 @@ class AppendFieldMappingDialog(tk.Toplevel):
 
     def _clear_matches(self):
         for target_field_name, mapping_var in self.mapping_vars.items():
+            if target_field_name in self.locked_field_assignments or target_field_name.lower() in self.locked_field_assignments:
+                self._update_preview(target_field_name)
+                continue
             mapping_var.set(self.IGNORE_VALUE)
             self._update_preview(target_field_name)
 
@@ -602,6 +627,13 @@ class AppendFieldMappingDialog(tk.Toplevel):
         if selected_attribute_name == self.IGNORE_VALUE:
             preview_label.configure(text="")
             return
+        lock_config = self.locked_field_assignments.get(target_field_name) or self.locked_field_assignments.get(
+            target_field_name.lower()
+        )
+        if lock_config and "preview_value" in lock_config:
+            preview_value = lock_config.get("preview_value")
+            preview_label.configure(text="" if preview_value is None else str(preview_value))
+            return
         preview_value = self.parsed_attributes.get(selected_attribute_name)
         preview_label.configure(text="" if preview_value is None else str(preview_value))
 
@@ -609,7 +641,11 @@ class AppendFieldMappingDialog(tk.Toplevel):
         mapping = {}
         for target_field_name, mapping_var in self.mapping_vars.items():
             selected_attribute_name = mapping_var.get().strip()
-            if selected_attribute_name and selected_attribute_name != self.IGNORE_VALUE:
+            if (
+                selected_attribute_name
+                and selected_attribute_name != self.IGNORE_VALUE
+                and selected_attribute_name in self.parsed_attributes
+            ):
                 mapping[target_field_name] = selected_attribute_name
         return mapping
 
@@ -630,8 +666,13 @@ class AppendFieldMappingDialog(tk.Toplevel):
         self.destroy()
 
     @classmethod
-    def prompt(cls, parent, target_fields, parsed_attributes):
-        dialog = cls(parent, target_fields=target_fields, parsed_attributes=parsed_attributes)
+    def prompt(cls, parent, target_fields, parsed_attributes, locked_field_assignments=None):
+        dialog = cls(
+            parent,
+            target_fields=target_fields,
+            parsed_attributes=parsed_attributes,
+            locked_field_assignments=locked_field_assignments,
+        )
         parent.wait_window(dialog)
         return dialog.result
 
@@ -3564,9 +3605,30 @@ class GeoRefActions:
         target_fields = self._get_arcgis_target_fields(target_layer, include_object_id=False)
         target_field_names = {str(field_info.get("name") or "") for field_info in target_fields}
 
-        source_attributes = dict(source_attributes or {})
+        source_attributes = self._normalize_source_attributes(source_attributes)
         if "image_name" not in source_attributes and payload.get("image_name"):
             source_attributes["image_name"] = payload.get("image_name")
+
+        source_aoi_values = {
+            str(feature_payload.get("attributes", {}).get("aoi_type", "")).strip().lower()
+            for feature_payload in payload.get("features", [])
+            if feature_payload.get("attributes", {}).get("aoi_type") is not None
+        }
+        source_aoi_values.discard("")
+
+        locked_field_assignments = {}
+        if "aoi_type" in target_field_names:
+            if len(source_aoi_values) == 1:
+                single_aoi_value = next(iter(source_aoi_values))
+                locked_field_assignments["aoi_type"] = {
+                    "display_label": single_aoi_value,
+                    "preview_value": single_aoi_value,
+                }
+            elif len(source_aoi_values) > 1:
+                locked_field_assignments["aoi_type"] = {
+                    "display_label": "assigned by feature type",
+                    "preview_value": "custom/image per feature",
+                }
 
         attribute_mapping = self._collect_preferred_attribute_mapping(target_fields, source_attributes)
         if operation_mode == "append":
@@ -3574,6 +3636,7 @@ class GeoRefActions:
                 controller,
                 target_fields=target_fields,
                 parsed_attributes=source_attributes,
+                locked_field_assignments=locked_field_assignments,
             )
             if mapping_dialog_result is None:
                 return "retry_export_dialog"
@@ -3654,15 +3717,14 @@ class GeoRefActions:
             messagebox.showerror("ArcGIS Online", "No eligible target fields are available for matching.")
             return "retry_export_dialog"
 
-        source_attributes = dict(source_attributes or {})
-        source_name_key = None
-        for source_field_name in source_attributes.keys():
-            if str(source_field_name).lower() == "name":
-                source_name_key = source_field_name
-                break
-        source_field_names = ["Name"] if source_name_key else []
-        if source_name_key and source_name_key != "Name":
-            source_attributes["Name"] = source_attributes.get(source_name_key)
+        source_attributes = self._normalize_source_attributes(source_attributes)
+        for feature_payload in payload.get("features", []):
+            feature_attributes = self._normalize_source_attributes(feature_payload.get("attributes", {}))
+            for attribute_name, attribute_value in feature_attributes.items():
+                if attribute_name not in source_attributes and attribute_value is not None:
+                    source_attributes[attribute_name] = attribute_value
+
+        source_field_names = sorted(source_attributes.keys())
 
         export_memory = getattr(controller, "export_options_memory", {}) or {}
         initial_target_field = export_memory.get("replace_target_field")
@@ -3828,6 +3890,29 @@ class GeoRefActions:
                 extracted_attributes[field_name_text] = None
 
         return extracted_attributes
+
+    def _normalize_source_attributes(self, source_attributes):
+        normalized_attributes = {}
+        if not isinstance(source_attributes, dict):
+            return normalized_attributes
+
+        for attribute_name, attribute_value in source_attributes.items():
+            if not isinstance(attribute_name, str):
+                continue
+            cleaned_name = attribute_name.strip()
+            if not cleaned_name:
+                continue
+
+            cleaned_value = attribute_value
+            if isinstance(attribute_value, dict):
+                cleaned_value = (
+                    attribute_value.get("value")
+                    if "value" in attribute_value
+                    else attribute_value.get("name", attribute_value)
+                )
+            normalized_attributes[cleaned_name] = cleaned_value
+
+        return normalized_attributes
 
     def load_file_name_schema(self):
         controller = self.controller
