@@ -154,7 +154,7 @@ class GeoRefApp(tk.Tk):
             "format": "GeoJSON",
             "include_custom_aoi": True,
             "include_image_extent": True,
-            "operation_mode": "new",
+            "operation_mode": "append",
             "replace_target_field": None,
             "replace_source_field": None,
         }
