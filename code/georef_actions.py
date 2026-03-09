@@ -446,7 +446,7 @@ class AppendFieldMappingDialog(tk.Toplevel):
 
         ttk.Label(
             top_frame,
-            text="Map parsed filename attributes to target fields",
+            text="Enter attributes into target fields or map via file name schema",
         ).grid(row=0, column=0, sticky="w")
 
         button_strip = ttk.Frame(top_frame)
