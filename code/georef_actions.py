@@ -407,8 +407,16 @@ class AppendFieldMappingDialog(tk.Toplevel):
     """Dialog for mapping source attributes to editable target fields during append."""
 
     IGNORE_VALUE = "-- ignore --"
+    DEFAULT_ATTRIBUTE_NAMES = ("image_name",)
 
-    def __init__(self, parent, target_fields, parsed_attributes, locked_field_assignments=None):
+    def __init__(
+        self,
+        parent,
+        target_fields,
+        parsed_attributes,
+        locked_field_assignments=None,
+        load_schema_callback=None,
+    ):
         super().__init__(parent)
         self.title("Append Field Mapping")
         self.transient(parent)
@@ -417,11 +425,13 @@ class AppendFieldMappingDialog(tk.Toplevel):
         self.result = None
 
         self.target_fields = list(target_fields or [])
-        self.parsed_attributes = dict(parsed_attributes or {})
-        self.attribute_names = [self.IGNORE_VALUE] + list(self.parsed_attributes.keys())
         self.locked_field_assignments = dict(locked_field_assignments or {})
+        self.parsed_attributes = self._merge_with_default_attributes(parsed_attributes)
+        self.attribute_names = [self.IGNORE_VALUE] + list(self.parsed_attributes.keys())
+        self.load_schema_callback = load_schema_callback
         self.mapping_vars = {}
         self.preview_value_vars = {}
+        self.mapping_comboboxes = {}
 
         main = ttk.Frame(self, padding=8)
         main.grid(row=0, column=0, sticky="nsew")
@@ -441,8 +451,13 @@ class AppendFieldMappingDialog(tk.Toplevel):
 
         button_strip = ttk.Frame(top_frame)
         button_strip.grid(row=0, column=1, sticky="e")
-        ttk.Button(button_strip, text="Auto Match", command=self._auto_match).grid(row=0, column=0, padx=(0, 4))
-        ttk.Button(button_strip, text="Clear", command=self._clear_matches).grid(row=0, column=1, padx=(0, 4))
+        ttk.Button(button_strip, text="Load Name Schema", command=self._load_name_schema).grid(
+            row=0,
+            column=0,
+            padx=(0, 4),
+        )
+        ttk.Button(button_strip, text="Auto Match", command=self._auto_match).grid(row=0, column=1, padx=(0, 4))
+        ttk.Button(button_strip, text="Clear", command=self._clear_matches).grid(row=0, column=2, padx=(0, 4))
 
         paned_window = ttk.Panedwindow(main, orient="horizontal")
         paned_window.grid(row=1, column=0, sticky="nsew")
@@ -491,18 +506,17 @@ class AppendFieldMappingDialog(tk.Toplevel):
         right_container.columnconfigure(0, weight=1)
 
         ttk.Label(right_container, text="Parsed Attributes").grid(row=0, column=0, sticky="w", pady=(0, 6))
-        reference_tree = ttk.Treeview(right_container, columns=("value",), show="headings", height=14)
-        reference_tree.heading("value", text="Name = Value")
-        reference_tree.column("value", width=290, anchor="w")
-        reference_tree.grid(row=1, column=0, sticky="nsew")
-        reference_scrollbar = ttk.Scrollbar(right_container, orient="vertical", command=reference_tree.yview)
+        self.reference_tree = ttk.Treeview(right_container, columns=("value",), show="headings", height=14)
+        self.reference_tree.heading("value", text="Name = Value")
+        self.reference_tree.column("value", width=290, anchor="w")
+        self.reference_tree.grid(row=1, column=0, sticky="nsew")
+        reference_scrollbar = ttk.Scrollbar(right_container, orient="vertical", command=self.reference_tree.yview)
         reference_scrollbar.grid(row=1, column=1, sticky="ns")
-        reference_x_scrollbar = ttk.Scrollbar(right_container, orient="horizontal", command=reference_tree.xview)
+        reference_x_scrollbar = ttk.Scrollbar(right_container, orient="horizontal", command=self.reference_tree.xview)
         reference_x_scrollbar.grid(row=2, column=0, sticky="ew")
-        reference_tree.configure(yscrollcommand=reference_scrollbar.set)
-        reference_tree.configure(xscrollcommand=reference_x_scrollbar.set)
-        for attribute_name, attribute_value in self.parsed_attributes.items():
-            reference_tree.insert("", "end", values=(f"{attribute_name} = {attribute_value}",))
+        self.reference_tree.configure(yscrollcommand=reference_scrollbar.set)
+        self.reference_tree.configure(xscrollcommand=reference_x_scrollbar.set)
+        self._refresh_reference_tree()
 
         bottom_frame = ttk.Frame(main)
         bottom_frame.grid(row=2, column=0, sticky="e", pady=(8, 0))
@@ -551,6 +565,7 @@ class AppendFieldMappingDialog(tk.Toplevel):
             width=28,
         )
         combobox.grid(row=0, column=2, sticky="w", padx=4)
+        self.mapping_comboboxes[target_field_name] = combobox
         if combobox_state != "disabled":
             combobox.bind("<<ComboboxSelected>>", lambda _event, field_name=target_field_name: self._update_preview(field_name))
 
@@ -561,6 +576,86 @@ class AppendFieldMappingDialog(tk.Toplevel):
             preview_entry.state(["disabled"])
         self.preview_value_vars[target_field_name] = preview_value_var
         self._update_preview(target_field_name)
+
+    def _resolve_locked_attribute_value(self, attribute_name):
+        lock_config = self.locked_field_assignments.get(attribute_name) or self.locked_field_assignments.get(
+            str(attribute_name).lower()
+        )
+        if not isinstance(lock_config, dict):
+            return None
+        preview_value = lock_config.get("preview_value")
+        if preview_value is not None and str(preview_value).strip() != "":
+            return preview_value
+        display_label = lock_config.get("display_label")
+        if display_label is not None and str(display_label).strip() not in {"", self.IGNORE_VALUE}:
+            return display_label
+        return None
+
+    def _merge_with_default_attributes(self, parsed_attributes):
+        merged_attributes = {}
+        if isinstance(parsed_attributes, dict):
+            merged_attributes.update(parsed_attributes)
+
+        previous_attributes = getattr(self, "parsed_attributes", {})
+        for default_attribute_name in self.DEFAULT_ATTRIBUTE_NAMES:
+            default_value = merged_attributes.get(default_attribute_name)
+            if default_value is None or str(default_value).strip() == "":
+                previous_value = previous_attributes.get(default_attribute_name)
+                if previous_value is not None and str(previous_value).strip() != "":
+                    default_value = previous_value
+            if default_value is None:
+                default_value = ""
+            merged_attributes[default_attribute_name] = default_value
+
+        locked_aoi_value = self._resolve_locked_attribute_value("aoi_type")
+        current_aoi_value = merged_attributes.get("aoi_type")
+        if locked_aoi_value is not None:
+            merged_attributes["aoi_type"] = locked_aoi_value
+        elif current_aoi_value is None or str(current_aoi_value).strip() == "":
+            previous_aoi_value = previous_attributes.get("aoi_type")
+            if previous_aoi_value is not None and str(previous_aoi_value).strip() != "":
+                merged_attributes["aoi_type"] = previous_aoi_value
+            else:
+                merged_attributes.pop("aoi_type", None)
+
+        return merged_attributes
+
+    def _refresh_reference_tree(self):
+        if not hasattr(self, "reference_tree"):
+            return
+        self.reference_tree.delete(*self.reference_tree.get_children())
+        for attribute_name, attribute_value in self.parsed_attributes.items():
+            self.reference_tree.insert("", "end", values=(f"{attribute_name} = {attribute_value}",))
+
+    def _refresh_attribute_names(self):
+        self.parsed_attributes = self._merge_with_default_attributes(self.parsed_attributes)
+        self.attribute_names = [self.IGNORE_VALUE] + list(self.parsed_attributes.keys())
+        for target_field_name, combobox in self.mapping_comboboxes.items():
+            lock_config = self.locked_field_assignments.get(target_field_name) or self.locked_field_assignments.get(
+                target_field_name.lower()
+            )
+            if lock_config:
+                continue
+            mapping_var = self.mapping_vars.get(target_field_name)
+            current_value = mapping_var.get() if mapping_var else self.IGNORE_VALUE
+            updated_values = list(self.attribute_names)
+            if current_value not in updated_values:
+                current_value = self.IGNORE_VALUE
+                mapping_var.set(self.IGNORE_VALUE)
+            combobox.configure(values=updated_values)
+            if current_value != self.IGNORE_VALUE:
+                self._update_preview(target_field_name)
+
+    def _load_name_schema(self):
+        if not callable(self.load_schema_callback):
+            return
+        parsed_attributes = self.load_schema_callback()
+        if not isinstance(parsed_attributes, dict) or not parsed_attributes:
+            return
+        self.parsed_attributes = self._merge_with_default_attributes(parsed_attributes)
+        self._refresh_attribute_names()
+        self._refresh_reference_tree()
+        self._auto_match()
 
     def _center_over_parent(self):
         parent = self.master
@@ -653,7 +748,11 @@ class AppendFieldMappingDialog(tk.Toplevel):
             )
             if not proceed_without_mapping:
                 return
-        self.result = {"mapping": mapping, "field_values": field_values}
+        self.result = {
+            "mapping": mapping,
+            "field_values": field_values,
+            "parsed_attributes": dict(self.parsed_attributes),
+        }
         self.destroy()
 
     def _on_cancel(self):
@@ -661,12 +760,20 @@ class AppendFieldMappingDialog(tk.Toplevel):
         self.destroy()
 
     @classmethod
-    def prompt(cls, parent, target_fields, parsed_attributes, locked_field_assignments=None):
+    def prompt(
+        cls,
+        parent,
+        target_fields,
+        parsed_attributes,
+        locked_field_assignments=None,
+        load_schema_callback=None,
+    ):
         dialog = cls(
             parent,
             target_fields=target_fields,
             parsed_attributes=parsed_attributes,
             locked_field_assignments=locked_field_assignments,
+            load_schema_callback=load_schema_callback,
         )
         parent.wait_window(dialog)
         return dialog.result
@@ -3644,11 +3751,17 @@ class GeoRefActions:
                 target_fields=target_fields,
                 parsed_attributes=source_attributes,
                 locked_field_assignments=locked_field_assignments,
+                load_schema_callback=self._load_schema_and_parse_current_image_name,
             )
             if mapping_dialog_result is None:
                 return "retry_export_dialog"
             attribute_mapping = mapping_dialog_result.get("mapping", {})
             manual_field_values = mapping_dialog_result.get("field_values", {})
+            refreshed_source_attributes = self._normalize_source_attributes(
+                mapping_dialog_result.get("parsed_attributes", {})
+            )
+            if refreshed_source_attributes:
+                source_attributes = refreshed_source_attributes
         else:
             manual_field_values = {}
 
@@ -3929,6 +4042,18 @@ class GeoRefActions:
             normalized_attributes[cleaned_name] = cleaned_value
 
         return normalized_attributes
+
+    def _load_schema_and_parse_current_image_name(self):
+        if not self.load_file_name_schema():
+            return None
+
+        controller = self.controller
+        image_name = controller.current_image_display_name
+        if not image_name and controller.current_image_path:
+            image_name = os.path.basename(controller.current_image_path)
+        if not image_name:
+            return {}
+        return self._parse_image_name_attributes(image_name)
 
     def load_file_name_schema(self):
         controller = self.controller
@@ -4340,11 +4465,21 @@ class GeoRefActions:
                         controller,
                         target_fields=target_fields,
                         parsed_attributes=source_schema_attributes,
+                        load_schema_callback=self._load_schema_and_parse_current_image_name,
                     )
                     if mapping_result is None:
                         return False
                     attribute_mapping = mapping_result.get("mapping", {})
                     manual_field_values = mapping_result.get("field_values", {})
+                    refreshed_source_attributes = self._normalize_source_attributes(
+                        mapping_result.get("parsed_attributes", {})
+                    )
+                    if refreshed_source_attributes:
+                        source_schema_attributes = refreshed_source_attributes
+                        for feature_payload in payload.get("features", []):
+                            feature_attributes = feature_payload.setdefault("attributes", {})
+                            for field_name, field_value in source_schema_attributes.items():
+                                feature_attributes[field_name] = field_value
                     if manual_field_values:
                         for feature_payload in payload.get("features", []):
                             feature_attributes = feature_payload.setdefault("attributes", {})
