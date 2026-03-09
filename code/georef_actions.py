@@ -703,7 +703,11 @@ class AppendFieldMappingDialog(tk.Toplevel):
             )
             if not proceed_without_mapping:
                 return
-        self.result = {"mapping": mapping, "field_values": field_values}
+        self.result = {
+            "mapping": mapping,
+            "field_values": field_values,
+            "parsed_attributes": dict(self.parsed_attributes),
+        }
         self.destroy()
 
     def _on_cancel(self):
@@ -3708,6 +3712,11 @@ class GeoRefActions:
                 return "retry_export_dialog"
             attribute_mapping = mapping_dialog_result.get("mapping", {})
             manual_field_values = mapping_dialog_result.get("field_values", {})
+            refreshed_source_attributes = self._normalize_source_attributes(
+                mapping_dialog_result.get("parsed_attributes", {})
+            )
+            if refreshed_source_attributes:
+                source_attributes = refreshed_source_attributes
         else:
             manual_field_values = {}
 
@@ -4417,6 +4426,15 @@ class GeoRefActions:
                         return False
                     attribute_mapping = mapping_result.get("mapping", {})
                     manual_field_values = mapping_result.get("field_values", {})
+                    refreshed_source_attributes = self._normalize_source_attributes(
+                        mapping_result.get("parsed_attributes", {})
+                    )
+                    if refreshed_source_attributes:
+                        source_schema_attributes = refreshed_source_attributes
+                        for feature_payload in payload.get("features", []):
+                            feature_attributes = feature_payload.setdefault("attributes", {})
+                            for field_name, field_value in source_schema_attributes.items():
+                                feature_attributes[field_name] = field_value
                     if manual_field_values:
                         for feature_payload in payload.get("features", []):
                             feature_attributes = feature_payload.setdefault("attributes", {})
