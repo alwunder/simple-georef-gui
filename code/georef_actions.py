@@ -407,7 +407,7 @@ class AppendFieldMappingDialog(tk.Toplevel):
     """Dialog for mapping source attributes to editable target fields during append."""
 
     IGNORE_VALUE = "-- ignore --"
-    DEFAULT_ATTRIBUTE_NAMES = ("image_name", "aoi_type")
+    DEFAULT_ATTRIBUTE_NAMES = ("image_name",)
 
     def __init__(
         self,
@@ -425,9 +425,9 @@ class AppendFieldMappingDialog(tk.Toplevel):
         self.result = None
 
         self.target_fields = list(target_fields or [])
+        self.locked_field_assignments = dict(locked_field_assignments or {})
         self.parsed_attributes = self._merge_with_default_attributes(parsed_attributes)
         self.attribute_names = [self.IGNORE_VALUE] + list(self.parsed_attributes.keys())
-        self.locked_field_assignments = dict(locked_field_assignments or {})
         self.load_schema_callback = load_schema_callback
         self.mapping_vars = {}
         self.preview_value_vars = {}
@@ -577,13 +577,47 @@ class AppendFieldMappingDialog(tk.Toplevel):
         self.preview_value_vars[target_field_name] = preview_value_var
         self._update_preview(target_field_name)
 
+    def _resolve_locked_attribute_value(self, attribute_name):
+        lock_config = self.locked_field_assignments.get(attribute_name) or self.locked_field_assignments.get(
+            str(attribute_name).lower()
+        )
+        if not isinstance(lock_config, dict):
+            return None
+        preview_value = lock_config.get("preview_value")
+        if preview_value is not None and str(preview_value).strip() != "":
+            return preview_value
+        display_label = lock_config.get("display_label")
+        if display_label is not None and str(display_label).strip() not in {"", self.IGNORE_VALUE}:
+            return display_label
+        return None
+
     def _merge_with_default_attributes(self, parsed_attributes):
         merged_attributes = {}
         if isinstance(parsed_attributes, dict):
             merged_attributes.update(parsed_attributes)
+
+        previous_attributes = getattr(self, "parsed_attributes", {})
         for default_attribute_name in self.DEFAULT_ATTRIBUTE_NAMES:
-            if default_attribute_name not in merged_attributes:
-                merged_attributes[default_attribute_name] = ""
+            default_value = merged_attributes.get(default_attribute_name)
+            if default_value is None or str(default_value).strip() == "":
+                previous_value = previous_attributes.get(default_attribute_name)
+                if previous_value is not None and str(previous_value).strip() != "":
+                    default_value = previous_value
+            if default_value is None:
+                default_value = ""
+            merged_attributes[default_attribute_name] = default_value
+
+        locked_aoi_value = self._resolve_locked_attribute_value("aoi_type")
+        current_aoi_value = merged_attributes.get("aoi_type")
+        if locked_aoi_value is not None:
+            merged_attributes["aoi_type"] = locked_aoi_value
+        elif current_aoi_value is None or str(current_aoi_value).strip() == "":
+            previous_aoi_value = previous_attributes.get("aoi_type")
+            if previous_aoi_value is not None and str(previous_aoi_value).strip() != "":
+                merged_attributes["aoi_type"] = previous_aoi_value
+            else:
+                merged_attributes.pop("aoi_type", None)
+
         return merged_attributes
 
     def _refresh_reference_tree(self):
