@@ -451,7 +451,7 @@ class AppendFieldMappingDialog(tk.Toplevel):
 
         button_strip = ttk.Frame(top_frame)
         button_strip.grid(row=0, column=1, sticky="e")
-        ttk.Button(button_strip, text="Load Name Schema", command=self._load_name_schema).grid(
+        ttk.Button(button_strip, text="Load File Name Schema", command=self._load_name_schema).grid(
             row=0,
             column=0,
             padx=(0, 4),
