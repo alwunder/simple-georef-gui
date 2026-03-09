@@ -407,6 +407,7 @@ class AppendFieldMappingDialog(tk.Toplevel):
     """Dialog for mapping source attributes to editable target fields during append."""
 
     IGNORE_VALUE = "-- ignore --"
+    DEFAULT_ATTRIBUTE_NAMES = ("image_name", "aoi_type")
 
     def __init__(
         self,
@@ -424,7 +425,7 @@ class AppendFieldMappingDialog(tk.Toplevel):
         self.result = None
 
         self.target_fields = list(target_fields or [])
-        self.parsed_attributes = dict(parsed_attributes or {})
+        self.parsed_attributes = self._merge_with_default_attributes(parsed_attributes)
         self.attribute_names = [self.IGNORE_VALUE] + list(self.parsed_attributes.keys())
         self.locked_field_assignments = dict(locked_field_assignments or {})
         self.load_schema_callback = load_schema_callback
@@ -576,6 +577,15 @@ class AppendFieldMappingDialog(tk.Toplevel):
         self.preview_value_vars[target_field_name] = preview_value_var
         self._update_preview(target_field_name)
 
+    def _merge_with_default_attributes(self, parsed_attributes):
+        merged_attributes = {}
+        if isinstance(parsed_attributes, dict):
+            merged_attributes.update(parsed_attributes)
+        for default_attribute_name in self.DEFAULT_ATTRIBUTE_NAMES:
+            if default_attribute_name not in merged_attributes:
+                merged_attributes[default_attribute_name] = ""
+        return merged_attributes
+
     def _refresh_reference_tree(self):
         if not hasattr(self, "reference_tree"):
             return
@@ -584,6 +594,7 @@ class AppendFieldMappingDialog(tk.Toplevel):
             self.reference_tree.insert("", "end", values=(f"{attribute_name} = {attribute_value}",))
 
     def _refresh_attribute_names(self):
+        self.parsed_attributes = self._merge_with_default_attributes(self.parsed_attributes)
         self.attribute_names = [self.IGNORE_VALUE] + list(self.parsed_attributes.keys())
         for target_field_name, combobox in self.mapping_comboboxes.items():
             lock_config = self.locked_field_assignments.get(target_field_name) or self.locked_field_assignments.get(
@@ -607,7 +618,7 @@ class AppendFieldMappingDialog(tk.Toplevel):
         parsed_attributes = self.load_schema_callback()
         if not isinstance(parsed_attributes, dict) or not parsed_attributes:
             return
-        self.parsed_attributes = dict(parsed_attributes)
+        self.parsed_attributes = self._merge_with_default_attributes(parsed_attributes)
         self._refresh_attribute_names()
         self._refresh_reference_tree()
         self._auto_match()
