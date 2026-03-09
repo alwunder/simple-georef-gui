@@ -144,7 +144,7 @@ class TiffOptionsDialog(tk.Toplevel):
                 "Georeferencing is available. Set an EPSG projection to include CRS information in the GeoTIFF "
                 "header."
             )
-        self.georef_status_label = ttk.Label(main, text=georef_help, wraplength=300, justify="left")
+        self.georef_status_label = ttk.Label(main, text=georef_help, wraplength=310, justify="left")
         self.georef_status_label.grid(row=7, column=0, columnspan=10, sticky="w", padx=4, pady=(2, 0))
 
         if not self.has_georeferencing:

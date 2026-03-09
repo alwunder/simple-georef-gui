@@ -419,8 +419,17 @@ class GeoRefApp(tk.Tk):
         )
         self.georef_info_label.grid(row=0, padx=5, pady=(2, 4), sticky="w")
 
+        # Area of Interest info
         self.aoi_info_frame = ttk.LabelFrame(self.thumbnail_frame, text="Area of Interest:")
         self.aoi_info_frame.grid(row=7, padx=5, pady=2, sticky="sew")
+
+        self.aoi_visibility_check = ttk.Checkbutton(
+            self.aoi_info_frame,
+            text="Show AOI",
+            variable=self.aoi_visibility_var,
+            command=self.toggle_area_of_interest_visibility,
+        )
+        self.aoi_visibility_check.grid(row=0, padx=5, pady=(0, 4), sticky="w")
 
         self.aoi_info_label = ttk.Label(
             self.aoi_info_frame,
@@ -431,14 +440,7 @@ class GeoRefApp(tk.Tk):
             wraplength=230,
             font=("Consolas", 8),
         )
-        self.aoi_info_label.grid(row=0, padx=5, pady=(2, 4), sticky="w")
-        self.aoi_visibility_check = ttk.Checkbutton(
-            self.aoi_info_frame,
-            text="Show AOI",
-            variable=self.aoi_visibility_var,
-            command=self.toggle_area_of_interest_visibility,
-        )
-        self.aoi_visibility_check.grid(row=1, padx=5, pady=(0, 4), sticky="w")
+        self.aoi_info_label.grid(row=1, padx=5, pady=(2, 4), sticky="w")
 
 
     def set_active_tool_button(self, button_key=None):
