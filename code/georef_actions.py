@@ -3331,7 +3331,33 @@ class GeoRefActions:
     def _get_arcgis_module(self):
         if importlib.util.find_spec("arcgis") is None:
             return None
-        return importlib.import_module("arcgis")
+        try:
+            return importlib.import_module("arcgis")
+        except Exception as exc:
+            controller = getattr(self, "controller", None)
+            if controller is not None:
+                controller.arcgis_import_error = exc
+            return None
+
+    @staticmethod
+    def _format_arcgis_import_error(import_error):
+        if import_error is None:
+            return "ArcGIS API for Python is not available. Install the 'arcgis' package to use this feature."
+
+        error_text = str(import_error).strip() or repr(import_error)
+        if "Product License has not been initialized" in error_text:
+            return (
+                "ArcGIS API import failed because ArcPy could not initialize an ArcGIS Pro license.\n\n"
+                "To use ArcGIS Online export in this session:\n"
+                "1. Open ArcGIS Pro and sign in with a licensed account.\n"
+                "2. Keep ArcGIS Pro open, then retry the export.\n\n"
+                f"Import error details:\n{error_text}"
+            )
+
+        return (
+            "ArcGIS API for Python is installed, but it could not be imported in this environment.\n\n"
+            f"Import error details:\n{error_text}"
+        )
 
     def _set_arcgis_status(self, status_callback, message):
         print(f"ArcGIS Online: {message}")
@@ -3399,12 +3425,11 @@ class GeoRefActions:
 
     def _connect_arcgis(self, force_prompt=False):
         controller = self.controller
+        controller.arcgis_import_error = None
         arcgis_module = self._get_arcgis_module()
         if arcgis_module is None:
-            messagebox.showerror(
-                "ArcGIS Online",
-                "ArcGIS API for Python is not available. Install the 'arcgis' package to use this feature.",
-            )
+            import_error = getattr(controller, "arcgis_import_error", None)
+            messagebox.showerror("ArcGIS Online", self._format_arcgis_import_error(import_error))
             return None
 
         existing_session = getattr(controller, "arcgis_session", None)

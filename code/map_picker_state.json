@@ -34,39 +34,39 @@
   },
   "_last": {
     "key": "https://tdec.maps.arcgis.com|96eda70c76a74c05be5e666dd6f0d14a",
-    "ts": 1773014457.9148593
+    "ts": 1773113575.2226584
   },
   "https://tdec.maps.arcgis.com|96eda70c76a74c05be5e666dd6f0d14a": {
     "meta": {
       "portalUrl": "https://tdec.maps.arcgis.com",
       "webmap": "96eda70c76a74c05be5e666dd6f0d14a",
-      "ts": 1773014457893,
+      "ts": 1773113575192,
       "wkid": 3857
     },
     "window": {
-      "w": 959,
-      "h": 651,
+      "w": 927,
+      "h": 573,
       "dpr": 1
     },
     "view": {
-      "zoom": 16,
-      "scale": 9027.977411,
+      "zoom": 14,
+      "scale": 36111.909643,
       "center": {
-        "x": -9338767.690882174,
-        "y": 4379519.06500216,
+        "x": -9356478.389201999,
+        "y": 4361988.411714097,
         "wkid": 3857
       },
       "extent": {
-        "xmin": -9339913.051977916,
-        "ymin": 4378741.557105051,
-        "xmax": -9337622.329786433,
-        "ymax": 4380296.572899269,
+        "xmin": -9360906.959528266,
+        "ymin": 4359251.0106386375,
+        "xmax": -9352049.818875732,
+        "ymax": 4364725.812789556,
         "wkid": 3857
       }
     },
     "ui": {
       "snapEnabled": true,
-      "basemapId": "usgs-tnm-topo"
+      "basemapId": "hybrid"
     }
   }
 }
