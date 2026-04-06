@@ -26,6 +26,7 @@ For dependency and installation purposes, the main runtime should be considered 
 - Python 3.10 or newer is recommended
 - `tkinter` support must be available in your Python installation
 - A virtual environment is strongly recommended
+- `cryptography` must be version 43.0.1 (or lower(?); prevents _rust DLL errors)
 
 ## Installation
 
@@ -168,6 +169,7 @@ If a workflow requires `arcpy`, run the application from a Python environment as
 - Pillow
 - numpy
 - pyproj
+- PyMuPDF
 
 ### Optional dependencies
 - pywebview
