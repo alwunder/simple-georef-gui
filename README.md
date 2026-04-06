@@ -56,6 +56,7 @@ Core dependencies:
 - Pillow
 - numpy
 - pyproj
+- PyMuPDF
 
 ### 3. Install optional dependencies as needed
 
