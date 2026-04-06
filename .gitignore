@@ -218,3 +218,4 @@ __marimo__/
 # Microsoft temp files
 ~$*.*
 ~*.tmp
+code/map_picker_state.json
