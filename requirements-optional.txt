@@ -1,0 +1,16 @@
+# SimpleGeorefGUI optional dependencies
+# Install these only if you need the related features.
+
+# Embedded map picker window
+pywebview
+
+# ArcGIS Online integration
+arcgis
+
+# GIS/vector export support (imported from osgeo)
+# Package installation can be platform-sensitive.
+GDAL
+
+# Note: arcpy is intentionally not listed here.
+# It is typically available only inside an ArcGIS Pro Python environment,
+# and is not usually installed from pip.

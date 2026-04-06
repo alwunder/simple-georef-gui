@@ -1,0 +1,26 @@
+# SimpleGeorefGUI - inferred from the main application code only
+# Source scope: simple_georef_gui.py and the code/ package
+# Excludes snippets/, docs/, chat logs, and old/experimental files.
+
+# Core dependencies
+Pillow
+numpy
+pyproj
+
+# Optional dependencies
+# Uncomment these if you use the related features.
+
+# Embedded map picker window
+# pywebview
+
+# ArcGIS Online integration
+# arcgis
+
+# GIS/vector export support (imported as: from osgeo import gdal, ogr, osr)
+# Install package name varies by platform/environment.
+# Typical pip package name:
+# GDAL
+
+# ArcGIS Pro / ArcPy workflows are environment-specific and are not typically
+# installed via pip requirements.txt. Use the ArcGIS Pro Python environment.
+# arcpy

@@ -1,0 +1,6 @@
+# SimpleGeorefGUI core runtime dependencies
+# Derived from imports in the main application code under code/
+
+Pillow
+numpy
+pyproj

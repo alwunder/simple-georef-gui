@@ -1,0 +1,12 @@
+# SimpleGeorefGUI combined requirements
+# Core dependencies plus pip-installable optional extras.
+
+Pillow
+numpy
+pyproj
+pywebview
+arcgis
+GDAL
+
+# Note: arcpy is intentionally excluded.
+# Use the ArcGIS Pro Python environment for ArcPy-backed workflows.
