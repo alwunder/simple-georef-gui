@@ -180,10 +180,10 @@ def create_toolbar(parent, callbacks, button_style="Toolbar.TButton"):
             "Specify the EPSG coordinate reference system",
         ),
         (
-            "Measure Image Scale",
-            callbacks["set_scale"],
-            "code/assets/UnitHoriz_ecc6.png",
-            "Measure a scale bar on the map image (synthetic affine)",
+            "Toggle GCP Table",
+            callbacks["toggle_gcp_table"],
+            "code/assets/AllApps_e71d.png",
+            "Show or hide the ground control point table",
         ),
         (
             "Separator",
@@ -192,10 +192,10 @@ def create_toolbar(parent, callbacks, button_style="Toolbar.TButton"):
             "",
         ),
         (
-            "Toggle GCP Table",
-            callbacks["toggle_gcp_table"],
-            "code/assets/AllApps_e71d.png",
-            "Show or hide the ground control point table",
+            "Measure Image Scale",
+            callbacks["set_scale"],
+            "code/assets/UnitHoriz_ecc6.png",
+            "Measure a scale bar on the map image (synthetic affine)",
         ),
         (
             "Single GCP-Azimuth",
