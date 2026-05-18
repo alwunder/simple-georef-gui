@@ -179,10 +179,66 @@
     const STATE_SAVE_DEBOUNCE_MS = 600;
     let _stateSaveTimer = null;
     let _savedBasemapId = null;
+    let _savedLayerVisibility = null;
+    let _pendingLayerVisibilityRestore = false;
 
     function _getViewWkid() {
       const sr = (view && (view.spatialReference || view.center?.spatialReference)) || null;
       return sr ? (sr.latestWkid || sr.wkid || 102100) : 102100;
+    }
+
+    function _getLayerStateKey(layer, idxPath) {
+      const id = (typeof layer?.id === "string" ? layer.id.trim() : "") || "";
+      if (id) return `id:${id}`;
+      const title = (typeof layer?.title === "string" ? layer.title.trim() : "") || "";
+      const type = (typeof layer?.type === "string" ? layer.type.trim() : "") || "";
+      return `path:${idxPath}|title:${title}|type:${type}`;
+    }
+
+    function _collectLayerVisibilityState() {
+      if (!webmap || !graphics || !webmap.layers || typeof webmap.layers.toArray !== "function") return {};
+      const out = {};
+      const walk = (layer, idxPath) => {
+        out[_getLayerStateKey(layer, idxPath)] = !!layer?.visible;
+        if (layer?.layers && typeof layer.layers.toArray === "function") {
+          const kids = layer.layers.toArray();
+          kids.forEach((child, j) => walk(child, `${idxPath}.${j + 1}`));
+        }
+      };
+      const layers = webmap.layers.toArray().filter(l => l !== graphics);
+      layers.forEach((layer, i) => walk(layer, `${i + 1}`));
+      return out;
+    }
+
+    function _applySavedLayerVisibilityState() {
+      if (!_savedLayerVisibility || typeof _savedLayerVisibility !== "object") return 0;
+      if (!webmap || !graphics || !webmap.layers || typeof webmap.layers.toArray !== "function") return 0;
+
+      let matched = 0;
+      const hasOwn = Object.prototype.hasOwnProperty;
+      const walk = (layer, idxPath) => {
+        const key = _getLayerStateKey(layer, idxPath);
+        if (hasOwn.call(_savedLayerVisibility, key)) {
+          layer.visible = !!_savedLayerVisibility[key];
+          matched += 1;
+        }
+        if (layer?.layers && typeof layer.layers.toArray === "function") {
+          const kids = layer.layers.toArray();
+          kids.forEach((child, j) => walk(child, `${idxPath}.${j + 1}`));
+        }
+      };
+
+      const layers = webmap.layers.toArray().filter(l => l !== graphics);
+      layers.forEach((layer, i) => walk(layer, `${i + 1}`));
+      return matched;
+    }
+
+    function _restoreLayerVisibilityIfPending() {
+      if (!_pendingLayerVisibilityRestore) return;
+      const matched = _applySavedLayerVisibilityState();
+      if (matched > 0) {
+        _pendingLayerVisibilityRestore = false;
+      }
     }
 
     function buildClientState() {
@@ -210,7 +266,8 @@
         },
         ui: {
           snapEnabled: !!snapToggleEl?.checked,
-          basemapId: basemapSelectEl?.value || null
+          basemapId: basemapSelectEl?.value || null,
+          layerVisibility: _collectLayerVisibilityState()
         }
       };
     }
@@ -242,6 +299,10 @@
         }
         if (typeof st.ui?.basemapId === "string" && st.ui.basemapId.trim()) {
           _savedBasemapId = st.ui.basemapId.trim();
+        }
+        if (st.ui?.layerVisibility && typeof st.ui.layerVisibility === "object") {
+          _savedLayerVisibility = st.ui.layerVisibility;
+          _pendingLayerVisibilityRestore = true;
         }
       } catch (_) {}
 
@@ -324,6 +385,7 @@
       snapToggleEl.addEventListener("change", () => {
         SNAP_TO_VERTEX_ENABLED = snapToggleEl.checked;
         log(`Snap to nearest vertex: ${SNAP_TO_VERTEX_ENABLED ? "ON" : "OFF"}`);
+        scheduleSaveClientState();
       });
     }
 
@@ -574,6 +636,7 @@
       cb.addEventListener("change", () => {
         layer.visible = cb.checked;
         log(`Layer visibility: ${layer.title || layer.id || ("Layer " + idx)} = ${layer.visible}`);
+        scheduleSaveClientState();
       });
 
       const text = document.createElement("div");
@@ -621,8 +684,13 @@
       layers.forEach((layer, idx) => makeLayerRow(layer, idx + 1, layersListEl, 0));
     }
 
+    _restoreLayerVisibilityIfPending();
     refreshLayerList();
-    webmap.layers.on("change", refreshLayerList);
+    webmap.layers.on("change", () => {
+      _restoreLayerVisibilityIfPending();
+      refreshLayerList();
+      if (!_pendingLayerVisibilityRestore) scheduleSaveClientState();
+    });
 
     // ---- Helper: set marker at a point ----
     function setMarker(pointGeom) {
