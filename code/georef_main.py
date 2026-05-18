@@ -106,6 +106,8 @@ class ProgressDialog(tk.Toplevel):
 # Main Application
 # ---------------------------
 class GeoRefApp(tk.Tk):
+    """Main Tk application window and shared georeferencing state."""
+
     def __init__(self):
         super().__init__()
         self.base_title = "SimpleGeorefGUI"
@@ -997,6 +999,7 @@ class GeoRefApp(tk.Tk):
 
 
 def main():
+    """Launch the desktop application."""
     mp.freeze_support()
     try:
         mp.set_start_method("spawn", force=True)

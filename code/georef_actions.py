@@ -30,7 +30,6 @@ from .georef_export import (
     list_gdb_layer_tree,
     list_layer_fields,
     list_gpkg_layers,
-    list_polygon_layers,
     transform_payload,
 )
 

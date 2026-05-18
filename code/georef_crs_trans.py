@@ -2,7 +2,6 @@
 
 from pyproj import CRS, Transformer
 import math, os, json
-from dataclasses import dataclass
 import numpy as np
 
 
@@ -41,6 +40,7 @@ def epsg_pyproj(crs_id):
 
 
 def coord_transform(in_id, out_id, map_x, map_y):
+    """Transform map coordinates between two EPSG definitions."""
     try:
         # Transform coordinates from one EPSG to another using pyproj
         # Get CRS definition of user input coordinates (e.g., NAD27)
@@ -127,6 +127,7 @@ Helper functions for one point-scale-azimuth and least-squares affine (similarit
 
 #@dataclass
 class Inputs:
+    """Container for georeferencing inputs consumed by affine solvers."""
     # Replace these constants with references to inputs from the application
     # Image size (read at image load)
     ncols: int = 2000
@@ -162,6 +163,7 @@ class Inputs:
 
 
 def synthetic_affine_from_scale_and_azimuth(inp: Inputs):
+    """Build an affine solution from one control point, scale, and azimuth."""
     try:
         required_values = (
             inp.i1,
@@ -248,6 +250,7 @@ def synthetic_affine_from_scale_and_azimuth(inp: Inputs):
 
 
 def synth_controls(inp: Inputs):
+    """Compute synthetic control points used by the one-point workflow."""
     A, q, ctr, _ = synthetic_affine_from_scale_and_azimuth(inp)
     if A is None or q is None:
         raise ValueError("Synthetic control computation failed.")
@@ -255,6 +258,7 @@ def synth_controls(inp: Inputs):
 
 
 def ls_affine_from_gcps(ij: np.ndarray, XY: np.ndarray):
+    """Solve an affine transform from 3+ control points using least squares."""
     try:
         # Solve min || M*c - X || and || M*d - Y || where M=[1,i,j]
         print(f"Solving least squares affine transform for {len(ij)} control points")
@@ -274,8 +278,13 @@ def ls_affine_from_gcps(ij: np.ndarray, XY: np.ndarray):
 
 
 def read_gcps(array):
-    # Change to read from application GCPs
+    """Read GCP rows from CSV data for legacy/offline affine tooling.
+
+    This helper is not used by the Tk GUI workflow, but is kept for compatibility
+    with older scripts that use this module directly.
+    """
     import csv
+    path = array
     ij, XY = [], []
     with open(path, newline="") as f:
         r = csv.DictReader(f)
@@ -302,6 +311,7 @@ def read_gcps(array):
 
 
 def apply_affine(A, q, pts):
+    """Apply affine matrix ``A`` and translation ``q`` to point array ``pts``."""
     try:
         print(f"Applying affine transform to {len(pts)} point(s)")
         transformed = (A @ pts.T).T + q
@@ -313,6 +323,7 @@ def apply_affine(A, q, pts):
 
 
 def solve_affine_from_inputs(inp: Inputs, allow_synthetic: bool = True):
+    """Solve the affine transform using enabled GCPs or synthetic controls."""
     try:
         gcps = getattr(inp, "gcps", None) or []
         if inp.use_ls and len(gcps) >= 3:
@@ -332,6 +343,7 @@ def solve_affine_from_inputs(inp: Inputs, allow_synthetic: bool = True):
 
 
 def calculate_gcp_pixel_residuals(gcps, A, q):
+    """Calculate per-GCP residuals in pixel and map units for QA display."""
     residuals = {}
     if A is None or q is None:
         return residuals
@@ -385,6 +397,7 @@ def calculate_gcp_pixel_residuals(gcps, A, q):
 
 
 def write_worldfile(A, q, basename="image_path", extension="wld", output_path=None):
+    """Write a six-parameter world file and return its absolute output path."""
     a1, a2 = A[0, 0], A[0, 1]
     b1, b2 = A[1, 0], A[1, 1]
     a0, b0 = q[0], q[1]
@@ -401,6 +414,7 @@ def write_worldfile(A, q, basename="image_path", extension="wld", output_path=No
 
 
 def export_corners_geojson(A, q, ncols, nrows, path):
+    """Export image corners as a GeoJSON polygon using the affine transform."""
     # Pixel corners: (0,0), (ncols-1,0), (ncols-1,nrows-1), (0,nrows-1)
     ij = np.array([[0, 0], [ncols - 1, 0], [ncols - 1, nrows - 1], [0, nrows - 1]], float)
     XY = apply_affine(A, q, ij)
@@ -420,6 +434,7 @@ def export_corners_geojson(A, q, ncols, nrows, path):
 
 
 def export_aoi_geojson(A, q, aoi_coords, path):
+    """Export AOI pixel coordinates to GeoJSON using the affine transform."""
     # area of interest from application list of clicked points
     ij = np.array([aoi_coords], float)
     XY = apply_affine(A, q, ij)
@@ -440,6 +455,7 @@ def export_aoi_geojson(A, q, aoi_coords, path):
 
 
 def choose_transform_method():
+    """Legacy affine demo entry point retained for backward compatibility."""
     inp = Inputs()
     if inp.use_ls and inp.gcps:
         ij, XY = read_gcps(inp.gcps)  # read from application inputs
