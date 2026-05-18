@@ -1,82 +1,51 @@
-# Dependency evidence table
+# Dependency Evidence
 
-Scanned scope: only `.py` files inside the `code/` folder.
+Import evidence was collected from `simple_georef_gui.py` and `code/*.py`.
 
-## Third-party dependencies with evidence
+## Third-Party Packages Found
 
-### GDAL
+- `Pillow` (`PIL`)
+  - `code/georef_actions.py`
+  - `code/georef_canvas.py`
+  - `code/georef_main.py`
+  - `code/georef_menus.py`
 
-- `osgeo` in `georef_export.py:425`
-- `osgeo` in `georef_export.py:440`
+- `numpy`
+  - `code/georef_crs_trans.py`
+  - `code/georef_export.py`
+  - `code/georef_main.py`
 
-### Pillow
+- `pyproj`
+  - `code/georef_crs_trans.py`
+  - lazy imports in `code/georef_actions.py`
+  - lazy import helper in `code/georef_export.py`
 
-- `PIL` in `georef_actions.py:19`
-- `PIL.TiffImagePlugin` in `georef_actions.py:20`
-- `PIL` in `georef_canvas.py:7`
-- `PIL` in `georef_main.py:10`
-- `PIL` in `georef_menus.py:5`
+- `PyMuPDF` (`fitz`)
+  - lazy discovery/import in `code/georef_actions.py` via `importlib.util.find_spec("fitz")`
 
-### arcgis
+- `pywebview` (`webview`)
+  - lazy imports in `code/georef_map_picker.py`
 
-- `arcgis.gis` in `georef_actions.py:3413`
-- `arcgis.features` in `georef_actions.py:3793`
+- `GDAL` (`osgeo`)
+  - lazy imports in `code/georef_export.py`
 
-### numpy
+- `arcgis`
+  - lazy imports in `code/georef_actions.py`
 
-- `numpy` in `georef_crs_trans.py:6`
-- `numpy` in `georef_export.py:9`
-- `numpy` in `georef_main.py:9`
+- `arcpy`
+  - dynamic module load in `code/georef_export.py`
 
-### pyproj
+## Local Package Imports
 
-- `pyproj` in `georef_actions.py:1773`
-- `pyproj` in `georef_actions.py:2816`
-- `pyproj` in `georef_crs_trans.py:3`
-- `pyproj` in `georef_export.py:458`
+- `code.georef_main`
+- `code.georef_actions`
+- `code.georef_canvas`
+- `code.georef_crs_trans`
+- `code.georef_export`
+- `code.georef_gcptable`
+- `code.georef_map_picker`
+- `code.georef_menus`
 
-### pywebview
+## Scope Note
 
-- `webview` in `georef_map_picker.py:146`
-- `webview` in `georef_map_picker.py:168`
-
-## Local module imports
-
-### `.`
-
-- imported in `georef_main.py:12`
-
-### `.georef_canvas`
-
-- imported in `georef_actions.py:22`
-
-### `.georef_crs_trans`
-
-- imported in `georef_actions.py:23`
-- imported in `georef_export.py:11`
-- imported in `georef_main.py:13`
-
-### `.georef_export`
-
-- imported in `georef_actions.py:24`
-
-### `.georef_gcptable`
-
-- imported in `georef_main.py:19`
-
-### `.georef_map_picker`
-
-- imported in `georef_actions.py:1510`
-
-## Standard library modules used
-
-`__future__`, `csv`, `dataclasses`, `http`, `importlib`, `json`, `math`, `multiprocessing`, `os`, `pathlib`, `queue`, `socket`, `tempfile`, `threading`, `time`, `tkinter`, `traceback`, `typing`, `urllib`, `warnings`
-
-## Packaging notes
-
-- `Pillow`, `numpy`, and `pyproj` are true core runtime dependencies used across the main workflow.
-- `pywebview` is only needed for the embedded map picker in `georef_map_picker.py`.
-- `arcgis` is imported lazily in `georef_actions.py`, so ArcGIS Online features are optional but will fail without that package.
-- `GDAL` is imported lazily from `osgeo` in `georef_export.py`, so GIS export features are optional but will fail without GDAL.
-- `arcpy` is detected dynamically with `importlib.util.find_spec("arcpy")` and imported with `importlib.import_module("arcpy")` in `georef_export.py`; it is environment-specific and should not usually be placed in a normal pip requirements file.
-- No evidence of `fitz` or `pymupdf` imports was found in the scanned `code/` folder.
+Legacy scripts under `snippets/` are excluded from runtime dependency requirements.

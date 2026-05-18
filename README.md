@@ -1,184 +1,228 @@
 # SimpleGeorefGUI
 
-A simple GUI for georeferencing scanned maps and creating footprint outputs.
+SimpleGeorefGUI is a Python desktop application for georeferencing scanned map images and exporting geospatial outputs from a point-and-click Tkinter workflow.
 
-## Overview
+## Purpose
 
-SimpleGeorefGUI is a desktop Python application for working with scanned map images in a georeferencing workflow. The main application code lives in the `code/` folder, and the repository entry point is:
+Many scanned maps and legacy map images have no spatial reference metadata. This tool helps you:
+- assign control points
+- solve an affine georeferencing transform
+- inspect residuals
+- define an area of interest (AOI)
+- export geospatial outputs
 
-```bash
-python simple_georef_gui.py
-```
+## Key Features
 
-## Repository Structure
+- Open image or PDF sources for georeferencing.
+- Standard GCP workflow (least-squares affine from 3+ enabled GCPs).
+- Synthetic workflow (single GCP + scale + azimuth).
+- Interactive zoom/pan canvas with coordinate identify mode.
+- AOI drawing and AOI-from-image-extent support.
+- Save/load georeferencing session data (`.json`).
+- TIFF export with compression options and optional world file / GeoTIFF tags.
+- Vector AOI export to GeoJSON, KML/KMZ, Shapefile, GeoPackage, File GDB feature class, or ArcGIS Online hosted feature layer (dependency-dependent).
+
+## Repository Layout
 
 ```text
-simple_georef_gui.py   # application entry point
-code/                  # main application package
-snippets/              # experiments and utility snippets; not required for main app
-docs/                  # development notes and reference materials
+simple_georef_gui.py      # application entry point
+code/                     # main runtime package
+code/assets/              # toolbar and UI icon assets
+docs/                     # documentation and dependency audit notes
+snippets/                 # legacy experiments and reference snippets (not runtime)
 ```
 
-For dependency and installation purposes, the main runtime should be considered the files in the `code/` package plus `simple_georef_gui.py`.
+## Requirements And Dependencies
 
-## Requirements
+- Python 3.10+ recommended
+- Tkinter-enabled Python installation
+- Windows-focused workflow (best-supported environment)
 
-- Python 3.10 or newer is recommended
-- `tkinter` support must be available in your Python installation
-- A virtual environment is strongly recommended
-- `cryptography` must be version 43.0.1 (or lower(?); prevents _rust DLL errors)
+Core dependencies (required):
+- Pillow
+- numpy
+- pyproj
+- PyMuPDF (`fitz`)
+
+Optional dependencies (feature-specific):
+- pywebview for embedded map picker window
+- GDAL (`osgeo`) for most vector export backends
+- arcgis for ArcGIS Online workflows
+- arcpy for ArcGIS Pro / File Geodatabase workflows (environment-specific; not a normal pip dependency)
+
+Install files:
+- `requirements-core.txt`: core dependencies only
+- `requirements-optional.txt`: optional pip-installable extras
+- `requirements-all.txt`: combined core + pip-installable optional dependencies
+
+See `docs/dependency_summary.md` for dependency audit details.
+
+Environment gotcha:
+- Some ArcGIS/Windows Python environments may require a compatible `cryptography` build (for example `43.0.1`) to avoid `_rust` DLL import errors in dependent packages.
+- TIFF export can also fail when system-level LibTIFF tooling is missing or not discoverable on `PATH`; see **TIFF Export Prerequisites** below for details.
 
 ## Installation
 
-### 1. Create and activate a virtual environment
+1. Create and activate a virtual environment.
 
 Windows:
-
 ```bash
 python -m venv .venv
 .venv\Scripts\activate
 ```
 
-macOS / Linux:
-
+macOS/Linux:
 ```bash
 python3 -m venv .venv
 source .venv/bin/activate
 ```
 
-### 2. Install core dependencies
+2. Install dependencies.
 
+Core only:
 ```bash
 pip install -r requirements-core.txt
 ```
 
-Core dependencies:
-
-- Pillow
-- numpy
-- pyproj
-- PyMuPDF
-
-### 3. Install optional dependencies as needed
-
-If you need optional features such as map picker integration, ArcGIS Online support, or GDAL-based export support, install:
-
-```bash
-pip install -r requirements-optional.txt
-```
-
-If you want the combined pip-installable dependency set in one step, use:
-
+Core + optional:
 ```bash
 pip install -r requirements-all.txt
 ```
 
 ## Optional Dependency Notes
 
-### `pywebview`
-Used for the embedded map picker / browser-based map interaction.
-
-### `arcgis`
-Used for ArcGIS Online related functionality.
-
-### `GDAL`
-Used for GIS export and related geospatial data handling.
-
-### `arcpy`
-`arcpy` is environment-specific and is **not** included in the requirements files. In most cases it is only available inside an ArcGIS Pro Python environment and should not be treated like a normal `pip` dependency.
+- `pywebview`: used for embedded map picker/browser workflows.
+- `arcgis`: used for ArcGIS Online sign-in and hosted feature layer workflows.
+- `GDAL` (`osgeo`): used for vector export and dataset/layer inspection helpers.
+- `arcpy`: intentionally excluded from requirements files; typically available only in ArcGIS Pro Python environments.
 
 ## TIFF Export Prerequisites
 
-### Important
-TIFF export may require the **LibTIFF** open-source software distribution to be installed on the system, including the relevant command-line TIFF utilities and/or shared libraries, and those binaries may need to be available through the system `PATH`.
+TIFF export may require external TIFF tooling beyond Python packages.
 
-This requirement is **separate from Python package installation**.
+Important:
+- TIFF/GeoTIFF support can depend on system-level LibTIFF binaries/libraries.
+- Installing Python requirements may not be sufficient by itself in all environments.
 
-Depending on the user’s operating system and Python environment, installing the Python requirements alone may **not** be enough to enable TIFF export.
+Users may need:
+- a working LibTIFF installation
+- TIFF utilities available on `PATH`
+- correct shared-library discovery for the runtime environment
 
-### What users may need
+Recommendation:
+- If you do not need TIFF export immediately, validate core georeferencing workflows first, then enable TIFF export tooling.
 
-Users may need all of the following:
+Common symptom:
+- the app launches normally, but TIFF export fails only at export time.
 
-- A working installation of **LibTIFF**
-- Access to the LibTIFF command-line binaries from the system `PATH`
-- In some environments, the underlying TIFF shared libraries properly installed and discoverable by the OS
+Troubleshooting steps for TIFF export:
+1. Verify LibTIFF is installed.
+2. Verify TIFF tools can run from a terminal in the same environment used to launch the app.
+3. Verify the binary directory is on `PATH`.
+4. Restart terminal/IDE after any `PATH` changes.
+5. If prebuilt binaries are unavailable, build/install LibTIFF for your platform.
 
-### Why this matters
+## Run The Application
 
-When this application was originally developed, LibTIFF binaries were not always easy to obtain as precompiled downloads. In some cases, getting TIFF export working required:
-
-- installing a C/C++ compiler
-- installing `make` or another build tool
-- downloading the LibTIFF source code
-- compiling the binaries manually
-- adding the resulting binary folder to the system `PATH`
-
-Because of this, **TIFF export setup may be significantly more difficult than the Python dependency setup**, especially for users without a development toolchain already installed.
-
-### Recommendation for users
-
-If you do not specifically need TIFF export, start by using the application without that feature first.
-
-If you do need TIFF export:
-
-1. Confirm that LibTIFF is installed on your machine.
-2. Confirm that any required TIFF command-line tools can be run from a terminal or command prompt.
-3. Confirm that the folder containing those tools is included in your system `PATH`.
-4. Restart your terminal, IDE, or Python session after making `PATH` changes.
-
-### Common symptom
-
-A user may be able to launch the application successfully but still encounter failures only when attempting TIFF export. This usually indicates that the Python environment is working, but the required external TIFF tooling is not installed or not visible through the system `PATH`.
-
-### Troubleshooting hints
-
-If TIFF export is not working:
-
-- verify that LibTIFF is actually installed
-- verify that the TIFF binaries can be called directly from the command line
-- verify that the correct binary directory is in `PATH`
-- verify that the application is being launched from the same environment where those tools are available
-- if precompiled binaries are not available for your platform, be prepared to build LibTIFF from source
-
-## Running the Application
-
-From the repository root:
+From repository root:
 
 ```bash
 python simple_georef_gui.py
 ```
 
+## Basic Workflow
+
+1. Open an image (or PDF if PyMuPDF is installed).
+2. Set projection (EPSG) for map coordinates.
+3. Build georeferencing:
+   - Standard: add 3+ GCPs
+   - Synthetic: add single GCP + scale + azimuth
+4. Draw AOI (optional).
+5. Export outputs:
+   - georeferencing info JSON
+   - world file / TIFF
+   - vector AOI features
+
+## Sample Workflows
+
+1. Minimal world-file workflow:
+   - Open image
+   - Set projection
+   - Add 3 GCPs
+   - Export world file
+
+2. Synthetic quick-start workflow:
+   - Open image
+   - Set projection
+   - Measure scale bar
+   - Add single GCP + azimuth
+   - Save georeferencing info JSON
+
+3. AOI export workflow:
+   - Open image and georeference
+   - Draw AOI polygon
+   - Export vector features to GeoJSON
+
+## Input And Output Expectations
+
+Inputs:
+- raster images (for example PNG/JPEG/TIFF)
+- optional PDF input (requires PyMuPDF)
+- user-entered GCP map coordinates
+- optional file-name schema JSON for attribute mapping
+
+Outputs:
+- world file (`.wld`, `.tfw`, etc.)
+- georeferencing session JSON
+- TIFF exports (with optional GeoTIFF metadata)
+- vector AOI exports (format-dependent)
+
+## Configuration And User-Editable Settings
+
+- `code/georef_map_picker_settings.json`: map picker defaults and settings.
+- `code/map_picker_state.json`: local map picker state cache.
+- File-name schema JSON files can be loaded at runtime from the Attributes menu.
+
 ## Troubleshooting
 
-### `tkinter` issues
-`tkinter` is part of the Python standard library, but some Python installs do not include GUI support by default. If the application fails immediately with a `tkinter` import error, install a Python distribution that includes Tk support.
+- Tkinter import errors: install a Python build that includes Tk.
+- Optional feature fails but app launches: install dependencies for that specific feature.
+- GDAL install issues: use an environment with compatible GDAL wheels or a GIS-managed Python distribution.
+- ArcPy workflows: run in an ArcGIS Pro Python environment.
+- TIFF export issues: verify required TIFF tooling/libraries in your environment and `PATH`.
 
-### Optional features fail only when selected
-Some optional GIS and ArcGIS-related dependencies are loaded only when those features are used. This means the application may launch successfully even if an optional dependency is missing, but a specific workflow can still fail when that feature is selected.
+More troubleshooting detail:
+- Optional features are loaded lazily. This means the application can start successfully even when optional dependencies are missing, then fail only when those features are used.
+- If `tkinter` import fails, use a Python distribution with Tk support enabled.
+- If `arcpy` workflows fail, run inside the ArcGIS Pro-managed Python environment.
+- If TIFF export fails but other workflows succeed, treat it as external TIFF tooling/configuration first, not core app startup failure.
 
-### `GDAL` install problems
-`GDAL` can be difficult to install depending on platform. If installation fails, consider using a Python environment manager or GIS-focused environment that already provides compatible GDAL builds.
+## Known Limitations
 
-### `arcpy` availability
-If a workflow requires `arcpy`, run the application from a Python environment associated with ArcGIS Pro.
+- No automated test suite currently ships with this repository.
+- Some export and ArcGIS features are environment-dependent and may not be available in generic Python environments.
+- Georeferencing accuracy depends on input GCP quality and distribution.
 
-## Dependency Summary
+## Manual Verification Checklist
 
-### Core runtime dependencies
-- Pillow
-- numpy
-- pyproj
-- PyMuPDF
+Use [docs/manual_smoke_test.md](docs/manual_smoke_test.md) for release smoke testing.
 
-### Optional dependencies
-- pywebview
-- arcgis
-- GDAL
-- arcpy (environment-specific)
+## Screenshots
 
-## Notes for Contributors and Users
+Repository screenshot placeholders (replace with actual captures for release docs):
+- `docs/screenshots/main-window.png`
+  ![Image showing main application interface with a loaded image, control points and table, and area of interest identified](docs/screenshots/main-window.png "Screenshot of SimpleGeorefGUI main window")
+- `docs/screenshots/gcp-workflow.png`
+  ![Image showing GCP workflow with a loaded image](docs/screenshots/gcp-workflow.png "Screenshot of SimpleGeorefGUI Add GCP dialog")
+- `docs/screenshots/aoi-export.png`
+  ![Image showing AOI export with a loaded image and AOI drawn](docs/screenshots/aoi-export.png "Screenshot of SimpleGeorefGUI Export dialog")
 
-- The `code/` folder should be treated as the main application package.
-- Files in `snippets/` and legacy or experimental materials should not be used to determine the main application dependency set.
-- If sharing this project with other users, provide the requirements files and make sure TIFF/LibTIFF prerequisites are called out clearly.
+## Citation / Credit
+
+If this tool supports published work, cite the repository URL, commit/tag used, and creator attribution:
+- Author: Andrew L. Wunderlich
+- Project: SimpleGeorefGUI
+
+## License
+
+This project is licensed under the MIT License. See [LICENSE](LICENSE).

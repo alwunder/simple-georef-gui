@@ -108,6 +108,7 @@ def transform_payload(
     source_epsg: Optional[str],
     target_epsg: Optional[str],
 ) -> Dict[str, Any]:
+    """Reproject payload geometries from source EPSG to target EPSG."""
     if not source_epsg or not target_epsg or source_epsg == target_epsg:
         return payload
     transformer = _get_pyproj_transformer(source_epsg, target_epsg)
@@ -147,6 +148,7 @@ def export_features_with_gdal(
     attribute_field: Optional[str] = None,
     attribute_mapping: Optional[Dict[str, str]] = None,
 ) -> Dict[str, str]:
+    """Export AOI polygons using GDAL/OGR drivers."""
     ogr, osr = _get_gdal_modules()
     if ogr is None or osr is None:
         return {"success": False, "message": "GDAL (osgeo) is not available for export."}
@@ -250,6 +252,7 @@ def export_features_with_arcpy(
     attribute_field: Optional[str] = None,
     attribute_mapping: Optional[Dict[str, str]] = None,
 ) -> Optional[Dict[str, str]]:
+    """Export AOI polygons with ArcPy when ArcGIS Pro tooling is available."""
     arcpy_module = _get_arcpy_module()
     if arcpy_module is None:
         return None
@@ -324,6 +327,7 @@ def export_features_with_arcpy(
 
 
 def list_polygon_layers(output_path: str, output_format: str) -> List[str]:
+    """List polygon layer names from an existing vector dataset."""
     ogr, _ = _get_gdal_modules()
     if ogr is None:
         return []
@@ -343,6 +347,7 @@ def list_polygon_layers(output_path: str, output_format: str) -> List[str]:
 
 
 def list_gpkg_layers(gpkg_path: str) -> List[str]:
+    """List all layer names in a GeoPackage."""
     ogr, _ = _get_gdal_modules()
     if ogr is None:
         return []
@@ -353,6 +358,7 @@ def list_gpkg_layers(gpkg_path: str) -> List[str]:
 
 
 def list_gdb_layer_tree(gdb_path: str) -> Dict[str, Any]:
+    """Return nested group/layer metadata for a File Geodatabase."""
     gdal_module = _get_gdal_module()
     if gdal_module is None:
         return {"name": os.path.basename(gdb_path), "groups": [], "layers": []}
@@ -376,6 +382,7 @@ def list_gdb_layer_tree(gdb_path: str) -> Dict[str, Any]:
 
 
 def list_layer_fields(output_path: str, output_format: str, layer_name: str) -> List[str]:
+    """List field names for a specific vector layer."""
     ogr, _ = _get_gdal_modules()
     if ogr is None:
         return []
@@ -391,6 +398,7 @@ def list_layer_fields(output_path: str, output_format: str, layer_name: str) -> 
 
 
 def get_layer_epsg(output_path: str, output_format: str, layer_name: str) -> Optional[str]:
+    """Return the layer EPSG code when available."""
     ogr, _ = _get_gdal_modules()
     if ogr is None:
         return None
@@ -418,6 +426,7 @@ def get_layer_epsg(output_path: str, output_format: str, layer_name: str) -> Opt
 
 
 def _get_gdal_modules():
+    """Load ``ogr`` and ``osr`` from ``osgeo`` if GDAL is installed."""
     ogr_spec = importlib.util.find_spec("osgeo")
     if ogr_spec is None:
         return None, None
@@ -433,6 +442,7 @@ def _get_gdal_modules():
 
 
 def _get_gdal_module():
+    """Load ``gdal`` from ``osgeo`` if installed."""
     ogr_spec = importlib.util.find_spec("osgeo")
     if ogr_spec is None:
         return None
@@ -448,12 +458,14 @@ def _get_gdal_module():
 
 
 def _get_arcpy_module():
+    """Load ArcPy only when available in the current Python environment."""
     if importlib.util.find_spec("arcpy") is None:
         return None
     return importlib.import_module("arcpy")
 
 
 def _get_pyproj_transformer(source_epsg: str, target_epsg: str):
+    """Create a pyproj transformer from source to target EPSG."""
     try:
         from pyproj import CRS, Transformer
     except Exception:
@@ -467,6 +479,7 @@ def _get_pyproj_transformer(source_epsg: str, target_epsg: str):
 
 
 def _get_gdal_driver_name(output_format: str) -> Optional[str]:
+    """Map UI export format labels to GDAL driver names."""
     return {
         "GeoJSON": "GeoJSON",
         "KML/KMZ": "KML",
@@ -477,6 +490,7 @@ def _get_gdal_driver_name(output_format: str) -> Optional[str]:
 
 
 def _open_vector_dataset(dataset_path: str, output_format: str):
+    """Open a vector dataset in read mode for the requested output type."""
     if output_format != "File Geodatabase feature class":
         ogr, _ = _get_gdal_modules()
         if ogr is None:
@@ -493,6 +507,7 @@ def _open_vector_dataset(dataset_path: str, output_format: str):
 
 
 def _build_arcpy_layer_path(dataset_path: str, layer_name: str) -> str:
+    """Build ArcPy layer path from geodatabase path and optional layer name."""
     if not layer_name:
         return dataset_path
     parts = [dataset_path] + [segment for segment in layer_name.split("/") if segment]
@@ -500,6 +515,7 @@ def _build_arcpy_layer_path(dataset_path: str, layer_name: str) -> str:
 
 
 def _split_arcpy_output_path(dataset_path: str, layer_name: str) -> Tuple[str, str]:
+    """Split ArcPy output into target workspace path and feature class name."""
     parts = [segment for segment in layer_name.split("/") if segment]
     if len(parts) > 1:
         out_path = os.path.join(dataset_path, *parts[:-1])
@@ -511,6 +527,7 @@ def _split_arcpy_output_path(dataset_path: str, layer_name: str) -> Tuple[str, s
 
 
 def _build_group_tree(group, group_name: str) -> Dict[str, Any]:
+    """Recursively build a serializable tree from GDAL group metadata."""
     tree = {"name": group_name, "groups": [], "layers": []}
     try:
         layer_names = group.GetVectorLayerNames()
@@ -536,6 +553,7 @@ def _split_dataset_and_layer(
     output_format: str,
     fallback_layer_name: Optional[str],
 ) -> Tuple[str, str]:
+    """Split output path into dataset path and layer name."""
     if "|" in output_path:
         dataset_path, layer_name = output_path.split("|", 1)
         return dataset_path.strip(), layer_name.strip()
@@ -556,6 +574,7 @@ def _split_dataset_and_layer(
 
 
 def _build_spatial_reference(osr_module, spatial_reference: Dict[str, Any]):
+    """Construct an OSR spatial reference from ``{'epsg': <code>}`` payload data."""
     epsg_code = spatial_reference.get("epsg")
     if not epsg_code:
         return None
@@ -568,6 +587,7 @@ def _build_spatial_reference(osr_module, spatial_reference: Dict[str, Any]):
 
 
 def _get_existing_layer(dataset, layer_name: str):
+    """Get an existing layer by name, or the only layer when unambiguous."""
     layer = dataset.GetLayerByName(layer_name)
     if layer is not None:
         return layer
@@ -577,6 +597,7 @@ def _get_existing_layer(dataset, layer_name: str):
 
 
 def _build_polygon_geometry(ogr_module, coords: Iterable[Tuple[float, float]]):
+    """Build an OGR polygon geometry from ring coordinates."""
     ring = ogr_module.Geometry(ogr_module.wkbLinearRing)
     coord_list = list(coords)
     if len(coord_list) < 4:
@@ -589,6 +610,7 @@ def _build_polygon_geometry(ogr_module, coords: Iterable[Tuple[float, float]]):
 
 
 def _resolve_attribute_field(layer, attribute_field: Optional[str]) -> Optional[str]:
+    """Resolve the image name field from a target layer schema."""
     if layer is None:
         return None
     layer_defn = layer.GetLayerDefn()
@@ -602,6 +624,7 @@ def _resolve_attribute_field(layer, attribute_field: Optional[str]) -> Optional[
 
 
 def _resolve_optional_field(layer, field_name: str) -> Optional[str]:
+    """Resolve an optional field using case-insensitive field matching."""
     if layer is None:
         return None
     layer_defn = layer.GetLayerDefn()
@@ -611,6 +634,7 @@ def _resolve_optional_field(layer, field_name: str) -> Optional[str]:
 
 
 def _normalize_polygon(coords: Iterable[Tuple[float, float]]) -> Optional[List[Tuple[float, float]]]:
+    """Normalize polygon coordinates and ensure closed ring ordering."""
     if not coords:
         return None
     cleaned = []

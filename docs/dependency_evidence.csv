@@ -1,74 +1,16 @@
-file,line,import_type,module,classified_as
-georef_actions.py,3,import,importlib,stdlib
-georef_actions.py,4,import,json,stdlib
-georef_actions.py,5,import,math,stdlib
-georef_actions.py,6,import,multiprocessing,stdlib
-georef_actions.py,7,import,os,stdlib
-georef_actions.py,8,import,queue,stdlib
-georef_actions.py,9,import,tempfile,stdlib
-georef_actions.py,10,import,threading,stdlib
-georef_actions.py,11,import,time,stdlib
-georef_actions.py,12,import,tkinter,stdlib
-georef_actions.py,13,from,urllib.error,stdlib
-georef_actions.py,14,from,urllib.parse,stdlib
-georef_actions.py,15,from,urllib.request,stdlib
-georef_actions.py,16,import,tkinter.font,stdlib
-georef_actions.py,17,from,tkinter,stdlib
-georef_actions.py,19,from,PIL,Pillow
-georef_actions.py,20,from,PIL.TiffImagePlugin,Pillow
-georef_actions.py,22,from,.georef_canvas,local
-georef_actions.py,23,from,.georef_crs_trans,local
-georef_actions.py,24,from,.georef_export,local
-georef_actions.py,1510,from,.georef_map_picker,local
-georef_actions.py,1773,from,pyproj,pyproj
-georef_actions.py,2816,from,pyproj,pyproj
-georef_actions.py,3793,from,arcgis.features,arcgis
-georef_actions.py,3413,from,arcgis.gis,arcgis
-georef_canvas.py,3,import,math,stdlib
-georef_canvas.py,4,import,warnings,stdlib
-georef_canvas.py,5,import,tkinter,stdlib
-georef_canvas.py,6,from,tkinter,stdlib
-georef_canvas.py,7,from,PIL,Pillow
-georef_crs_trans.py,3,from,pyproj,pyproj
-georef_crs_trans.py,4,import,math,stdlib
-georef_crs_trans.py,4,import,os,stdlib
-georef_crs_trans.py,4,import,json,stdlib
-georef_crs_trans.py,5,from,dataclasses,stdlib
-georef_crs_trans.py,6,import,numpy,numpy
-georef_crs_trans.py,278,import,csv,stdlib
-georef_export.py,3,from,__future__,stdlib
-georef_export.py,5,import,importlib,stdlib
-georef_export.py,6,import,os,stdlib
-georef_export.py,7,from,typing,stdlib
-georef_export.py,9,import,numpy,numpy
-georef_export.py,11,from,.georef_crs_trans,local
-georef_export.py,425,from,osgeo,GDAL
-georef_export.py,440,from,osgeo,GDAL
-georef_export.py,458,from,pyproj,pyproj
-georef_gcptable.py,3,import,tkinter,stdlib
-georef_gcptable.py,4,from,tkinter,stdlib
-georef_gcptable.py,5,from,typing,stdlib
-georef_main.py,3,import,math,stdlib
-georef_main.py,4,import,multiprocessing,stdlib
-georef_main.py,5,import,os,stdlib
-georef_main.py,6,import,tkinter,stdlib
-georef_main.py,7,from,tkinter,stdlib
-georef_main.py,9,import,numpy,numpy
-georef_main.py,10,from,PIL,Pillow
-georef_main.py,12,from,.,local
-georef_main.py,13,from,.georef_crs_trans,local
-georef_main.py,19,from,.georef_gcptable,local
-georef_map_picker.py,1,import,os,stdlib
-georef_map_picker.py,2,import,time,stdlib
-georef_map_picker.py,3,import,threading,stdlib
-georef_map_picker.py,4,import,traceback,stdlib
-georef_map_picker.py,5,import,socket,stdlib
-georef_map_picker.py,6,import,json,stdlib
-georef_map_picker.py,7,from,pathlib,stdlib
-georef_map_picker.py,8,from,http.server,stdlib
-georef_map_picker.py,9,from,urllib.parse,stdlib
-georef_map_picker.py,146,import,webview,pywebview
-georef_map_picker.py,168,import,webview,pywebview
-georef_menus.py,3,import,tkinter,stdlib
-georef_menus.py,4,from,tkinter,stdlib
-georef_menus.py,5,from,PIL,Pillow
+file,module,category,usage
+code/georef_actions.py,PIL,third_party,image loading and TIFF handling
+code/georef_canvas.py,PIL,third_party,Tk image rendering
+code/georef_main.py,PIL,third_party,thumbnail and marker rendering
+code/georef_menus.py,PIL,third_party,toolbar icon loading
+code/georef_crs_trans.py,numpy,third_party,affine math
+code/georef_export.py,numpy,third_party,geometry transformation
+code/georef_main.py,numpy,third_party,georeferencing state updates
+code/georef_crs_trans.py,pyproj,third_party,CRS and coordinate transforms
+code/georef_actions.py,pyproj,third_party,lazy CRS conversion workflows
+code/georef_export.py,pyproj,third_party,lazy payload reprojection
+code/georef_actions.py,fitz,third_party_optional,lazy PDF import support
+code/georef_map_picker.py,webview,third_party_optional,lazy embedded map picker
+code/georef_export.py,osgeo,third_party_optional,lazy GDAL/OGR export
+code/georef_actions.py,arcgis,third_party_optional,lazy ArcGIS Online workflows
+code/georef_export.py,arcpy,environment_optional,dynamic ArcGIS Pro workflows
