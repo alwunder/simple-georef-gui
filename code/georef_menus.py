@@ -62,6 +62,8 @@ def create_menubar(root, callbacks):
     file_menu.add_command(label="Export World File...", command=callbacks["export_world_file"])
     file_menu.add_command(label="Export Vector Features...", command=callbacks["export_vector_features"])
     file_menu.add_separator()
+    file_menu.add_command(label="ArcGIS Online Sign Out", command=callbacks["sign_out_arcgis"])
+    file_menu.add_separator()
     file_menu.add_command(label="Exit", command=callbacks["exit"], accelerator="Alt+F4")
     menubar.add_cascade(label="File", menu=file_menu)
 
@@ -240,6 +242,12 @@ def create_toolbar(parent, callbacks, button_style="Toolbar.TButton"):
             "Save georeferencing information to JSON",
         ),
         (
+            "Separator",
+            "",
+            "",
+            "",
+        ),
+        (
             "Export World File",
             callbacks["export_world_file"],
             "code/assets/WorldWrite_e909.png",
@@ -257,6 +265,15 @@ def create_toolbar(parent, callbacks, button_style="Toolbar.TButton"):
         if text == "Separator":
             btn = ttk.Separator(toolbar, orient="vertical")
             btn.grid(row=0, column=idx, padx=2, sticky="ns")
+            continue
+        if text == "Open Image":
+            button_image = Image.open(image).resize((32, 32))
+            button_photo = ImageTk.PhotoImage(button_image)
+            btn = ttk.Button(toolbar, text="", command=command, image=button_photo, padding=0, style=button_style)
+            btn.image = button_photo
+            btn.grid(row=0, column=idx, padx=(4,0), pady=0)
+            buttons[text] = btn
+            ToolTip(btn, tooltip_text)
             continue
         button_image = Image.open(image).resize((32, 32))
         button_photo = ImageTk.PhotoImage(button_image)

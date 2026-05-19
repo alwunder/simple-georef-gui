@@ -214,6 +214,7 @@ __marimo__/
 /snippets/html_map_view/
 /chatgpt_logs/
 /code/map_picker_state.json
+/code/arcgis_oauth_session.json
 
 # Microsoft temp files
 ~$*.*
