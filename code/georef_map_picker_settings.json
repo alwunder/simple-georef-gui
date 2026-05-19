@@ -2,5 +2,9 @@
   "portal_url": "https://tdec.maps.arcgis.com",
   "username": "andrew.wunderlich_tdec",
   "webmap_id": "96eda70c76a74c05be5e666dd6f0d14a",
+  "oauth_client_id": "ny8iR10bqOId9OFZ",
+  "oauth_client_secret": "e1c877d56b264d7695731051f924ea20",
+  "oauth_redirect_uri": "urn:ietf:wg:oauth:2.0:oob",
+  "oauth_expiration_minutes": 20160,
   "_alt_id": "19f77856107a40c3a15064361f14d280"
 }

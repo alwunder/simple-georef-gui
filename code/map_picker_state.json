@@ -3,48 +3,51 @@
     "meta": {
       "portalUrl": "https://tdec.maps.arcgis.com",
       "webmap": "19f77856107a40c3a15064361f14d280",
-      "ts": 1772723283496,
+      "ts": 1779132190400,
       "wkid": 3857
     },
     "window": {
-      "w": 840,
+      "w": 824,
       "h": 461,
       "dpr": 1
     },
     "view": {
-      "zoom": 15,
-      "scale": 18055.954822,
+      "zoom": 13,
+      "scale": 72223.819286,
       "center": {
-        "x": -9365128.617691424,
-        "y": 4363047.769780143,
+        "x": -9364182.709466405,
+        "y": 4363432.343578699,
         "wkid": 3857
       },
       "extent": {
-        "xmin": -9367135.089683963,
-        "ymin": 4361946.598841381,
-        "xmax": -9363122.145698885,
-        "ymax": 4364148.940718905,
+        "xmin": -9372055.723379768,
+        "ymin": 4359027.659823772,
+        "xmax": -9356309.695553042,
+        "ymax": 4367837.0273336265,
         "wkid": 3857
       }
     },
     "ui": {
       "snapEnabled": true,
-      "basemapId": "usa-topo-maps"
+      "basemapId": "usa-topo-maps",
+      "layerVisibility": {
+        "id:199db739861-layer-2": true
+      }
     }
   },
   "_last": {
     "key": "https://tdec.maps.arcgis.com|96eda70c76a74c05be5e666dd6f0d14a",
-    "ts": 1779117225.3076522
+    "ts": 1779161070.1249132
   },
   "https://tdec.maps.arcgis.com|96eda70c76a74c05be5e666dd6f0d14a": {
     "meta": {
       "portalUrl": "https://tdec.maps.arcgis.com",
       "webmap": "96eda70c76a74c05be5e666dd6f0d14a",
-      "ts": 1779117225303,
+      "ts": 1779161070120,
       "wkid": 3857
     },
     "window": {
-      "w": 851,
+      "w": 675,
       "h": 461,
       "dpr": 1
     },
@@ -52,21 +55,28 @@
       "zoom": 15,
       "scale": 18055.954822,
       "center": {
-        "x": -9337272.52077655,
-        "y": 4377224.424445017,
+        "x": -9383411.897508437,
+        "y": 4253223.689977062,
         "wkid": 3857
       },
       "extent": {
-        "xmin": -9339305.267997561,
-        "ymin": 4376123.253506255,
-        "xmax": -9335239.773555538,
-        "ymax": 4378325.595383779,
+        "xmin": -9385024.24107387,
+        "ymin": 4252122.5190383,
+        "xmax": -9381799.553943004,
+        "ymax": 4254324.860915824,
         "wkid": 3857
       }
     },
     "ui": {
       "snapEnabled": true,
-      "basemapId": "usa-topo-maps"
+      "basemapId": "usa-topo-maps",
+      "layerVisibility": {
+        "id:9b89f8b84c8441e8b28b2c81ef4c2130": false,
+        "id:19cc461fd94-layer-5": true,
+        "id:19cc461fdba-layer-6": true,
+        "id:c2b1f86630b44185809de4e0bc93faef": true,
+        "id:19cb98f1566-layer-5": true
+      }
     }
   }
 }

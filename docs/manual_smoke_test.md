@@ -59,6 +59,10 @@ Run only when dependencies are installed:
 - PDF open (PyMuPDF)
 - Embedded map picker (pywebview)
 - ArcGIS Online login/export (arcgis)
+- ArcGIS Online browser SSO login (configure `oauth_client_id` in `code/georef_map_picker_settings.json`)
+- ArcGIS Online browser SSO cache restore (`code/arcgis_oauth_session.json` restores sign-in on restart)
+- ArcGIS Online direct sign-in token restore on restart (when token is still valid)
+- ArcGIS Online sign-out clears active session and local token cache
 - File Geodatabase and ArcPy workflows (arcpy in ArcGIS Pro environment)
 
 ## Pass Criteria

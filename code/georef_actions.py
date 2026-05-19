@@ -10,9 +10,10 @@ import tempfile
 import threading
 import time
 import tkinter as tk
+import webbrowser
 from urllib.error import URLError
-from urllib.parse import urlencode
-from urllib.request import urlopen
+from urllib.parse import parse_qs, urlencode, urlparse
+from urllib.request import Request, urlopen
 import tkinter.font as tkfont
 from tkinter import filedialog, messagebox, simpledialog, ttk
 
@@ -1041,7 +1042,18 @@ class LayerSelectionDialog(tk.Toplevel):
 class ArcGISLoginDialog(tk.Toplevel):
     """Dialog to collect ArcGIS Online portal credentials."""
 
-    def __init__(self, parent, portal_url="", username="", query_text="", authenticate_callback=None, show_query_input=True):
+    def __init__(
+        self,
+        parent,
+        portal_url="",
+        username="",
+        query_text="",
+        authenticate_callback=None,
+        sso_authenticate_callback=None,
+        sign_out_callback=None,
+        show_query_input=True,
+        oauth_client_id="",
+    ):
         super().__init__(parent)
         self.title("ArcGIS Online Sign In")
         self.transient(parent)
@@ -1049,6 +1061,9 @@ class ArcGISLoginDialog(tk.Toplevel):
         self.protocol("WM_DELETE_WINDOW", self._on_cancel)
         self.result = None
         self.authenticate_callback = authenticate_callback
+        self.sso_authenticate_callback = sso_authenticate_callback
+        self.sign_out_callback = sign_out_callback
+        self.oauth_client_id = str(oauth_client_id or "").strip()
         self._minimum_dialog_width = 0
         self._minimum_dialog_height = 0
         self._size_buffer_pixels = 10
@@ -1058,7 +1073,11 @@ class ArcGISLoginDialog(tk.Toplevel):
         self.username_var = tk.StringVar(value=username)
         self.password_var = tk.StringVar()
         self.query_text_var = tk.StringVar(value=query_text)
-        self.status_var = tk.StringVar(value="Enter credentials and select Sign In.")
+        if self.sso_authenticate_callback is None:
+            initial_status = "Enter credentials and select Sign In."
+        else:
+            initial_status = "Enter credentials for Sign In, or use Browser Sign In (SSO)."
+        self.status_var = tk.StringVar(value=initial_status)
 
         main = ttk.Frame(self, padding=8)
         main.grid(row=0, column=0, sticky="nsew")
@@ -1096,7 +1115,18 @@ class ArcGISLoginDialog(tk.Toplevel):
         button_frame.grid(row=next_row_index + 1, column=0, columnspan=2, sticky="e", pady=(12, 0))
         self.sign_in_button = ttk.Button(button_frame, text="Sign In", command=self._on_ok)
         self.sign_in_button.grid(row=0, column=0, padx=(0, 6))
-        ttk.Button(button_frame, text="Cancel", command=self._on_cancel).grid(row=0, column=1)
+        self.sso_sign_in_button = None
+        self.sign_out_button = None
+        cancel_column = 1
+        if self.sso_authenticate_callback is not None:
+            self.sso_sign_in_button = ttk.Button(button_frame, text="Browser Sign In (SSO)", command=self._on_sso_sign_in)
+            self.sso_sign_in_button.grid(row=0, column=1, padx=(0, 6))
+            cancel_column = 2
+        if self.sign_out_callback is not None:
+            self.sign_out_button = ttk.Button(button_frame, text="Sign Out", command=self._on_sign_out)
+            self.sign_out_button.grid(row=0, column=cancel_column, padx=(0, 6))
+            cancel_column += 1
+        ttk.Button(button_frame, text="Cancel", command=self._on_cancel).grid(row=0, column=cancel_column)
 
         self.bind("<Return>", lambda _event: self._on_ok())
         self.bind("<Escape>", lambda _event: self._on_cancel())
@@ -1149,20 +1179,76 @@ class ArcGISLoginDialog(tk.Toplevel):
             self.destroy()
             return
 
-        self.sign_in_button.configure(state="disabled")
+        self._set_auth_buttons_enabled(False)
         self._set_status(f"Signing in to {portal_url} as {username}...")
         self.update_idletasks()
-        login_result = self.authenticate_callback(portal_url, username, password, query_text, self._set_status)
+        try:
+            login_result = self.authenticate_callback(
+                portal_url,
+                username,
+                password,
+                query_text,
+                self._set_status,
+                oauth_client_id=self.oauth_client_id,
+            )
+        except TypeError:
+            login_result = self.authenticate_callback(portal_url, username, password, query_text, self._set_status)
         if login_result:
             self.result = login_result
             self.destroy()
             return
 
-        self.sign_in_button.configure(state="normal")
+        self._set_auth_buttons_enabled(True)
+
+    def _on_sso_sign_in(self):
+        if self.sso_authenticate_callback is None:
+            return
+        portal_url = self.portal_var.get().strip()
+        query_text = self.query_text_var.get().strip() if self.show_query_input else ""
+        if not portal_url:
+            messagebox.showerror("Sign In", "Portal URL is required.")
+            return
+
+        self._set_auth_buttons_enabled(False)
+        self._set_status(f"Starting browser sign-in for {portal_url}...")
+        self.update_idletasks()
+        try:
+            login_result = self.sso_authenticate_callback(
+                portal_url,
+                query_text=query_text,
+                status_callback=self._set_status,
+                oauth_client_id=self.oauth_client_id,
+            )
+        except TypeError:
+            login_result = self.sso_authenticate_callback(
+                portal_url,
+                query_text,
+                self._set_status,
+                self.oauth_client_id,
+            )
+        if login_result:
+            self.result = login_result
+            self.destroy()
+            return
+
+        self._set_auth_buttons_enabled(True)
 
     def _on_cancel(self):
         self.result = None
         self.destroy()
+
+    def _on_sign_out(self):
+        if self.sign_out_callback is None:
+            return
+        self._set_auth_buttons_enabled(False)
+        try:
+            try:
+                self.sign_out_callback(silent=True)
+            except TypeError:
+                self.sign_out_callback()
+            self._set_status("Signed out. Local ArcGIS token cache cleared.")
+        finally:
+            self._set_auth_buttons_enabled(True)
 
     def _set_status(self, message):
         self.status_var.set(message)
@@ -1177,16 +1263,135 @@ class ArcGISLoginDialog(tk.Toplevel):
         if required_width > current_width or required_height > current_height:
             self.geometry(f"{required_width}x{required_height}")
 
+    def _set_auth_buttons_enabled(self, enabled):
+        state = "normal" if enabled else "disabled"
+        self.sign_in_button.configure(state=state)
+        if self.sso_sign_in_button is not None:
+            self.sso_sign_in_button.configure(state=state)
+        if self.sign_out_button is not None:
+            self.sign_out_button.configure(state=state)
+
     @classmethod
-    def prompt(cls, parent, portal_url="", username="", query_text="", authenticate_callback=None, show_query_input=True):
+    def prompt(
+        cls,
+        parent,
+        portal_url="",
+        username="",
+        query_text="",
+        authenticate_callback=None,
+        sso_authenticate_callback=None,
+        sign_out_callback=None,
+        show_query_input=True,
+        oauth_client_id="",
+    ):
         dialog = cls(
             parent,
             portal_url=portal_url,
             username=username,
             query_text=query_text,
             authenticate_callback=authenticate_callback,
+            sso_authenticate_callback=sso_authenticate_callback,
+            sign_out_callback=sign_out_callback,
             show_query_input=show_query_input,
+            oauth_client_id=oauth_client_id,
         )
+        parent.wait_window(dialog)
+        return dialog.result
+
+
+class ArcGISOAuthCodeDialog(tk.Toplevel):
+    """Modal dialog for entering ArcGIS OAuth authorization code."""
+
+    def __init__(self, parent, prompt_text, authorize_url):
+        super().__init__(parent)
+        self.title("ArcGIS Online SSO")
+        self.transient(parent)
+        self.resizable(False, False)
+        self.protocol("WM_DELETE_WINDOW", self._on_cancel)
+        self.result = None
+        self._authorize_url = str(authorize_url or "").strip()
+
+        self.code_var = tk.StringVar()
+        self.status_var = tk.StringVar(
+            value="Paste authorization code. Use 'Copy Sign-In URL' if browser did not launch."
+        )
+
+        main = ttk.Frame(self, padding=10)
+        main.grid(row=0, column=0, sticky="nsew")
+        main.columnconfigure(0, weight=1)
+
+        ttk.Label(
+            main,
+            text=str(prompt_text or ""),
+            wraplength=520,
+            justify="left",
+        ).grid(row=0, column=0, sticky="w", pady=(0, 8))
+
+        entry = ttk.Entry(main, textvariable=self.code_var, width=72)
+        entry.grid(row=1, column=0, sticky="ew")
+
+        self.status_label = ttk.Label(
+            main,
+            textvariable=self.status_var,
+            foreground="#1f4f82",
+            wraplength=520,
+            justify="left",
+        )
+        self.status_label.grid(row=2, column=0, sticky="w", pady=(8, 0))
+
+        button_frame = ttk.Frame(main)
+        button_frame.grid(row=3, column=0, sticky="e", pady=(10, 0))
+        ttk.Button(button_frame, text="Copy Sign-In URL", command=self._copy_url).grid(row=0, column=0, padx=(0, 8))
+        ttk.Button(button_frame, text="OK", command=self._on_ok).grid(row=0, column=1, padx=(0, 8))
+        ttk.Button(button_frame, text="Cancel", command=self._on_cancel).grid(row=0, column=2)
+
+        self.bind("<Return>", lambda _event: self._on_ok())
+        self.bind("<Escape>", lambda _event: self._on_cancel())
+        self.after(10, self._center_over_parent)
+        self.grab_set()
+        entry.focus_set()
+
+    def _center_over_parent(self):
+        parent = self.master
+        if not parent:
+            return
+        self.update_idletasks()
+        parent_x = parent.winfo_rootx()
+        parent_y = parent.winfo_rooty()
+        parent_w = parent.winfo_width()
+        parent_h = parent.winfo_height()
+        width = self.winfo_reqwidth()
+        height = self.winfo_reqheight()
+        x = parent_x + max(0, (parent_w - width) // 2)
+        y = parent_y + max(0, (parent_h - height) // 2)
+        self.geometry(f"{width}x{height}+{x}+{y}")
+
+    def _copy_url(self):
+        if not self._authorize_url:
+            self.status_var.set("No sign-in URL is available to copy.")
+            return
+        try:
+            self.clipboard_clear()
+            self.clipboard_append(self._authorize_url)
+            self.status_var.set("Sign-in URL copied to clipboard.")
+        except Exception:
+            self.status_var.set("Unable to copy sign-in URL to clipboard.")
+
+    def _on_ok(self):
+        code_text = self.code_var.get().strip()
+        if not code_text:
+            self.status_var.set("Enter a code or paste the full callback URL.")
+            return
+        self.result = code_text
+        self.destroy()
+
+    def _on_cancel(self):
+        self.result = None
+        self.destroy()
+
+    @classmethod
+    def prompt(cls, parent, prompt_text, authorize_url):
+        dialog = cls(parent, prompt_text=prompt_text, authorize_url=authorize_url)
         parent.wait_window(dialog)
         return dialog.result
 
@@ -1397,6 +1602,10 @@ class ReferencePointDialog(simpledialog.Dialog):
             "portal_url": "https://tdec.maps.arcgis.com",
             "username": "andrew.wunderlich_tdec",
             "webmap_id": "19f77856107a40c3a15064361f14d280",
+            "oauth_client_id": "",
+            "oauth_client_secret": "",
+            "oauth_redirect_uri": "urn:ietf:wg:oauth:2.0:oob",
+            "oauth_expiration_minutes": 20160,
         }
         try:
             if os.path.exists(settings_path):
@@ -1447,9 +1656,17 @@ class ReferencePointDialog(simpledialog.Dialog):
     def _prompt_for_map_picker_sign_in(self, portal_url, username):
         actions = getattr(self.parent_app, "actions", None)
         authenticate_callback = getattr(actions, "_authenticate_arcgis_login", None)
+        sso_authenticate_callback = getattr(actions, "_authenticate_arcgis_sso_login", None)
+        sign_out_callback = getattr(actions, "sign_out_arcgis", None)
         if authenticate_callback is None:
             messagebox.showerror("Map Picker", "ArcGIS Online sign-in is not available in this session.")
             return None
+        settings = self._load_map_picker_settings()
+        oauth_client_id = str(settings.get("oauth_client_id", "") or "").strip()
+        if not oauth_client_id:
+            current_session = getattr(self.parent_app, "arcgis_session", None)
+            if isinstance(current_session, dict):
+                oauth_client_id = str(current_session.get("oauth_client_id", "") or "").strip()
 
         login_result = ArcGISLoginDialog.prompt(
             self.parent_app,
@@ -1457,7 +1674,10 @@ class ReferencePointDialog(simpledialog.Dialog):
             username=username,
             query_text="",
             authenticate_callback=authenticate_callback,
+            sso_authenticate_callback=sso_authenticate_callback,
+            sign_out_callback=sign_out_callback,
             show_query_input=False,
+            oauth_client_id=oauth_client_id,
         )
         if not login_result:
             return None
@@ -1897,6 +2117,7 @@ class GeoRefActions:
             "save_as_tiff": self.save_as_tiff,
             "export_world_file": self.export_world_file,
             "export_vector_features": self.export_vector_features,
+            "sign_out_arcgis": self.sign_out_arcgis,
             "zoom_full_extent": self.zoom_full_extent,
             "zoom_1_1": self.zoom_1_1,
             "zoom_in": self.zoom_in,
@@ -3406,7 +3627,360 @@ class GeoRefActions:
             raise result_holder["error"]
         return result_holder["value"]
 
-    def _authenticate_arcgis_login(self, portal_url, username, password, query_text="", status_callback=None):
+    def sign_out_arcgis(self, silent=False):
+        controller = self.controller
+        had_session = bool(getattr(controller, "arcgis_session", None))
+        controller.arcgis_session = None
+        controller.arcgis_layer_cache = None
+        controller.update_arcgis_status_label()
+        self._clear_arcgis_oauth_cache()
+        if not silent:
+            if had_session:
+                messagebox.showinfo("ArcGIS Online", "Signed out and cleared local ArcGIS token cache.")
+            else:
+                messagebox.showinfo("ArcGIS Online", "No active ArcGIS session was found. Local ArcGIS token cache was cleared.")
+
+    def _prompt_for_arcgis_sso_code(self, prompt_text, authorize_url=""):
+        return ArcGISOAuthCodeDialog.prompt(
+            self.controller,
+            prompt_text=prompt_text,
+            authorize_url=authorize_url,
+        )
+
+    def _read_arcgis_signin_settings(self):
+        defaults = {
+            "portal_url": "https://tdec.maps.arcgis.com",
+            "oauth_client_id": "",
+            "oauth_client_secret": "",
+            "oauth_redirect_uri": "urn:ietf:wg:oauth:2.0:oob",
+            "oauth_expiration_minutes": 20160,
+        }
+        settings_path = os.path.join(os.path.dirname(__file__), "georef_map_picker_settings.json")
+        try:
+            if os.path.exists(settings_path):
+                with open(settings_path, "r", encoding="utf-8") as settings_file:
+                    loaded_settings = json.load(settings_file)
+                if isinstance(loaded_settings, dict):
+                    defaults.update({k: v for k, v in loaded_settings.items() if v is not None})
+        except Exception:
+            pass
+        return defaults
+
+    def _read_arcgis_oauth_client_id(self, existing_session=None):
+        if isinstance(existing_session, dict):
+            existing_client_id = str(existing_session.get("oauth_client_id", "") or "").strip()
+            if existing_client_id:
+                return existing_client_id
+        settings = self._read_arcgis_signin_settings()
+        return str(settings.get("oauth_client_id", "") or "").strip()
+
+    def _read_arcgis_oauth_client_secret(self):
+        settings = self._read_arcgis_signin_settings()
+        return str(settings.get("oauth_client_secret", "") or "").strip()
+
+    def _read_arcgis_oauth_redirect_uri(self):
+        settings = self._read_arcgis_signin_settings()
+        redirect_uri = str(settings.get("oauth_redirect_uri", "") or "").strip()
+        if redirect_uri:
+            return redirect_uri
+        return "urn:ietf:wg:oauth:2.0:oob"
+
+    def _read_arcgis_oauth_expiration_minutes(self):
+        settings = self._read_arcgis_signin_settings()
+        raw_value = settings.get("oauth_expiration_minutes", 20160)
+        try:
+            expiration_value = int(raw_value)
+        except Exception:
+            expiration_value = 20160
+        return max(1, min(20160, expiration_value))
+
+    def _arcgis_oauth_cache_path(self):
+        return os.path.join(os.path.dirname(__file__), "arcgis_oauth_session.json")
+
+    def _load_arcgis_oauth_cache(self):
+        cache_path = self._arcgis_oauth_cache_path()
+        try:
+            if not os.path.exists(cache_path):
+                return {"sso": {}, "direct": {}}
+            with open(cache_path, "r", encoding="utf-8") as cache_file:
+                payload = json.load(cache_file)
+            if isinstance(payload, dict):
+                if "sso" in payload or "direct" in payload:
+                    sso_cache = payload.get("sso", {})
+                    direct_cache = payload.get("direct", {})
+                    if not isinstance(sso_cache, dict):
+                        sso_cache = {}
+                    if not isinstance(direct_cache, dict):
+                        direct_cache = {}
+                    return {"sso": sso_cache, "direct": direct_cache}
+                # Backward compatibility: legacy cache was a flat SSO payload.
+                return {"sso": payload, "direct": {}}
+        except Exception:
+            pass
+        return {"sso": {}, "direct": {}}
+
+    def _save_arcgis_oauth_cache(self, cache_payload):
+        if not isinstance(cache_payload, dict):
+            cache_payload = {}
+        normalized_cache = self._load_arcgis_oauth_cache()
+        sso_cache = cache_payload.get("sso", normalized_cache.get("sso", {}))
+        direct_cache = cache_payload.get("direct", normalized_cache.get("direct", {}))
+        if not isinstance(sso_cache, dict):
+            sso_cache = {}
+        if not isinstance(direct_cache, dict):
+            direct_cache = {}
+        final_payload = {"sso": sso_cache, "direct": direct_cache}
+        cache_path = self._arcgis_oauth_cache_path()
+        try:
+            with open(cache_path, "w", encoding="utf-8") as cache_file:
+                json.dump(final_payload, cache_file, indent=2)
+        except Exception:
+            pass
+
+    def _clear_arcgis_oauth_cache(self):
+        cache_path = self._arcgis_oauth_cache_path()
+        try:
+            if os.path.exists(cache_path):
+                os.remove(cache_path)
+        except Exception:
+            pass
+
+    def _is_arcgis_sso_cache_compatible(self, sso_cache, portal_url, oauth_client_id):
+        if not isinstance(sso_cache, dict):
+            return False
+        if str(sso_cache.get("portal_url", "") or "").strip() != portal_url:
+            return False
+        if str(sso_cache.get("oauth_client_id", "") or "").strip() != oauth_client_id:
+            return False
+        return True
+
+    def _build_arcgis_token_endpoint(self, portal_url):
+        return f"{str(portal_url or '').rstrip('/')}/sharing/rest/oauth2/token"
+
+    def _build_arcgis_authorize_endpoint(self, portal_url):
+        return f"{str(portal_url or '').rstrip('/')}/sharing/rest/oauth2/authorize"
+
+    def _request_arcgis_oauth_token(self, portal_url, token_params):
+        token_endpoint = self._build_arcgis_token_endpoint(portal_url)
+        post_params = dict(token_params)
+        post_params["f"] = "json"
+        post_body = urlencode(post_params).encode("utf-8")
+        request = Request(
+            token_endpoint,
+            data=post_body,
+            headers={"Content-Type": "application/x-www-form-urlencoded"},
+            method="POST",
+        )
+        with urlopen(request, timeout=20) as response:
+            payload = json.loads(response.read().decode("utf-8"))
+        if not isinstance(payload, dict):
+            raise RuntimeError("ArcGIS OAuth response was not valid JSON.")
+        error_payload = payload.get("error")
+        if isinstance(error_payload, dict):
+            message = error_payload.get("message") or error_payload.get("error_description") or str(error_payload)
+            raise RuntimeError(str(message))
+        if payload.get("access_token"):
+            return payload
+        raise RuntimeError("ArcGIS OAuth response did not include an access token.")
+
+    def _build_gis_from_token(self, portal_url, access_token):
+        from arcgis.gis import GIS
+
+        gis = GIS(portal_url, token=access_token)
+        _ = gis.users.me
+        return gis
+
+    def _get_arcgis_token_expiration_epoch(self, gis):
+        connection = getattr(gis, "_con", None)
+        if connection is None:
+            return 0.0
+
+        candidate_values = [
+            getattr(connection, "_token_expires", None),
+            getattr(connection, "token_expires", None),
+            getattr(connection, "_expires", None),
+            getattr(connection, "expires", None),
+        ]
+        for candidate in candidate_values:
+            if candidate is None:
+                continue
+            parsed_value = None
+            try:
+                if hasattr(candidate, "timestamp"):
+                    parsed_value = float(candidate.timestamp())
+                elif isinstance(candidate, (int, float)):
+                    parsed_value = float(candidate)
+                else:
+                    candidate_text = str(candidate).strip()
+                    if candidate_text:
+                        parsed_value = float(candidate_text)
+            except Exception:
+                parsed_value = None
+            if parsed_value is None:
+                continue
+            # Handle millisecond epoch values.
+            if parsed_value > 100000000000:
+                parsed_value = parsed_value / 1000.0
+            if parsed_value > 1000000000:
+                return parsed_value
+        return 0.0
+
+    def _cache_arcgis_direct_session(self, gis, portal_url, username, oauth_client_id):
+        connection = getattr(gis, "_con", None)
+        access_token = ""
+        if connection is not None:
+            try:
+                access_token = str(getattr(connection, "token", "") or "").strip()
+            except Exception:
+                access_token = ""
+        if not access_token:
+            return
+
+        expires_at = self._get_arcgis_token_expiration_epoch(gis)
+        if expires_at <= time.time():
+            expires_at = time.time() + (50 * 60)
+
+        cache_root = self._load_arcgis_oauth_cache()
+        cache_root["direct"] = {
+            "portal_url": str(portal_url or "").strip(),
+            "oauth_client_id": str(oauth_client_id or "").strip(),
+            "username": str(username or "").strip(),
+            "access_token": access_token,
+            "access_token_expires_at": float(expires_at),
+            "saved_at": time.time(),
+        }
+        self._save_arcgis_oauth_cache(cache_root)
+
+    def _restore_arcgis_direct_session(self, portal_url, oauth_client_id, query_text="", status_callback=None):
+        cache_root = self._load_arcgis_oauth_cache()
+        direct_cache = cache_root.get("direct", {})
+        if not isinstance(direct_cache, dict):
+            return None
+
+        cached_portal_url = str(direct_cache.get("portal_url", "") or "").strip()
+        if cached_portal_url != str(portal_url or "").strip():
+            return None
+
+        access_token = str(direct_cache.get("access_token", "") or "").strip()
+        access_token_expires_at = float(direct_cache.get("access_token_expires_at", 0) or 0)
+        if not access_token:
+            return None
+        if access_token_expires_at and time.time() >= access_token_expires_at:
+            return None
+
+        try:
+            self._set_arcgis_status(status_callback, "Restoring ArcGIS Online session from cached token...")
+            gis = self._build_gis_from_token(portal_url, access_token)
+            resolved_username = getattr(gis.users.me, "username", "") or str(direct_cache.get("username", "") or "")
+            self._set_arcgis_status(status_callback, f"Restored sign-in as {resolved_username}.")
+            return self._create_arcgis_session(
+                gis,
+                portal_url,
+                resolved_username,
+                query_text,
+                oauth_client_id,
+                auth_mode="direct",
+            )
+        except Exception:
+            return None
+
+    def _create_arcgis_session(self, gis, portal_url, username, query_text, oauth_client_id, auth_mode=""):
+        return {
+            "gis": gis,
+            "portal_url": portal_url,
+            "username": username,
+            "query_text": query_text,
+            "oauth_client_id": oauth_client_id,
+            "auth_mode": str(auth_mode or "").strip(),
+        }
+
+    def _restore_arcgis_sso_session(self, portal_url, oauth_client_id, query_text="", status_callback=None):
+        oauth_client_id = str(oauth_client_id or "").strip()
+        portal_url = str(portal_url or "").strip()
+        if not oauth_client_id or not portal_url:
+            return None
+
+        cache_root = self._load_arcgis_oauth_cache()
+        sso_cache = cache_root.get("sso", {})
+        if not self._is_arcgis_sso_cache_compatible(sso_cache, portal_url, oauth_client_id):
+            return None
+
+        refresh_token = str(sso_cache.get("refresh_token", "") or "").strip()
+        if not refresh_token:
+            return None
+
+        refresh_expires_at = float(sso_cache.get("refresh_token_expires_at", 0) or 0)
+        now_time = time.time()
+        if refresh_expires_at and now_time >= refresh_expires_at:
+            self._clear_arcgis_oauth_cache()
+            return None
+
+        try:
+            self._set_arcgis_status(status_callback, "Restoring ArcGIS Online session from local sign-in cache...")
+            token_payload = self._request_arcgis_oauth_token(
+                portal_url,
+                {
+                    "client_id": oauth_client_id,
+                    "grant_type": "refresh_token",
+                    "refresh_token": refresh_token,
+                },
+            )
+            access_token = str(token_payload.get("access_token", "") or "").strip()
+            if not access_token:
+                return None
+            access_expires_in = int(token_payload.get("expires_in") or 0)
+            access_expires_at = now_time + max(0, access_expires_in)
+            gis = self._build_gis_from_token(portal_url, access_token)
+            resolved_username = getattr(gis.users.me, "username", "") or str(sso_cache.get("username", "") or "")
+
+            sso_cache["portal_url"] = portal_url
+            sso_cache["oauth_client_id"] = oauth_client_id
+            sso_cache["username"] = resolved_username
+            sso_cache["access_token"] = access_token
+            sso_cache["access_token_expires_at"] = access_expires_at
+            cache_root["sso"] = sso_cache
+            self._save_arcgis_oauth_cache(cache_root)
+            self._set_arcgis_status(status_callback, f"Restored sign-in as {resolved_username}.")
+            return self._create_arcgis_session(
+                gis,
+                portal_url,
+                resolved_username,
+                query_text,
+                oauth_client_id,
+                auth_mode="sso",
+            )
+        except Exception:
+            return None
+
+    def _extract_arcgis_oauth_code(self, pasted_text):
+        code_text = str(pasted_text or "").strip()
+        if not code_text:
+            return ""
+        if "://" not in code_text and "code=" not in code_text:
+            return code_text
+        try:
+            parsed = urlparse(code_text)
+            query_values = parse_qs(parsed.query)
+            query_code = query_values.get("code")
+            if query_code:
+                return str(query_code[0]).strip()
+            fragment_values = parse_qs(parsed.fragment)
+            fragment_code = fragment_values.get("code")
+            if fragment_code:
+                return str(fragment_code[0]).strip()
+        except Exception:
+            return code_text
+        return code_text
+
+    def _authenticate_arcgis_login(
+        self,
+        portal_url,
+        username,
+        password,
+        query_text="",
+        status_callback=None,
+        oauth_client_id="",
+    ):
         self._set_arcgis_status(status_callback, f"Signing in to {portal_url} as {username}...")
         try:
             from arcgis.gis import GIS
@@ -3420,7 +3994,153 @@ class GeoRefActions:
 
         resolved_username = getattr(gis.users.me, "username", username)
         self._set_arcgis_status(status_callback, f"Signed in as {resolved_username}.")
-        return {"gis": gis, "portal_url": portal_url, "username": resolved_username, "query_text": query_text}
+        self._cache_arcgis_direct_session(
+            gis,
+            portal_url=portal_url,
+            username=resolved_username,
+            oauth_client_id=str(oauth_client_id or "").strip(),
+        )
+        return self._create_arcgis_session(
+            gis,
+            portal_url,
+            resolved_username,
+            query_text,
+            str(oauth_client_id or "").strip(),
+            auth_mode="direct",
+        )
+
+    def _authenticate_arcgis_sso_login(self, portal_url, query_text="", status_callback=None, oauth_client_id=""):
+        portal_url = str(portal_url or "").strip()
+        oauth_client_id = str(oauth_client_id or "").strip()
+        oauth_client_secret = self._read_arcgis_oauth_client_secret()
+        oauth_redirect_uri = self._read_arcgis_oauth_redirect_uri()
+        oauth_expiration_minutes = self._read_arcgis_oauth_expiration_minutes()
+
+        if not portal_url:
+            messagebox.showerror("ArcGIS Online", "Portal URL is required for browser sign-in.")
+            return None
+        if not oauth_client_id:
+            messagebox.showerror(
+                "ArcGIS Online",
+                "Browser sign-in requires an OAuth client ID.\n\n"
+                "Set 'oauth_client_id' in code/georef_map_picker_settings.json and try again.",
+            )
+            self._set_arcgis_status(status_callback, "Browser sign-in unavailable: OAuth client ID not configured.")
+            return None
+
+        restored_session = self._restore_arcgis_sso_session(
+            portal_url,
+            oauth_client_id,
+            query_text=query_text,
+            status_callback=status_callback,
+        )
+        if restored_session:
+            return restored_session
+
+        try:
+            authorize_state = f"simple-georef-{int(time.time())}"
+            authorize_url = f"{self._build_arcgis_authorize_endpoint(portal_url)}?{urlencode({'client_id': oauth_client_id, 'response_type': 'code', 'redirect_uri': oauth_redirect_uri, 'state': authorize_state, 'expiration': oauth_expiration_minutes})}"
+            self._set_arcgis_status(status_callback, "Opening browser for ArcGIS Online sign-in...")
+            webbrowser.open(authorize_url, new=2)
+
+            code_prompt = (
+                "Browser sign-in opened.\n\n"
+                "1) Complete sign-in in your browser.\n"
+                "2) Copy the authorization code (or paste the full callback URL).\n"
+                "3) Paste it below.\n\n"
+                "If using redirect URI urn:ietf:wg:oauth:2.0:oob, copy the value after 'SUCCESS code='.\n\n"
+                "If your browser did not launch automatically, use 'Copy Sign-In URL' and open it manually."
+            )
+            entered_text = self._prompt_for_arcgis_sso_code(code_prompt, authorize_url=authorize_url)
+            if entered_text is None:
+                self._set_arcgis_status(status_callback, "Browser sign-in canceled.")
+                return None
+
+            authorization_code = self._extract_arcgis_oauth_code(entered_text)
+            if not authorization_code:
+                messagebox.showerror("ArcGIS Online", "No authorization code was entered.")
+                self._set_arcgis_status(status_callback, "Browser sign-in canceled: no authorization code entered.")
+                return None
+
+            parsed_entry = urlparse(str(entered_text or "").strip())
+            state_from_entry = parse_qs(parsed_entry.query).get("state")
+            if state_from_entry and str(state_from_entry[0]) != authorize_state:
+                messagebox.showerror(
+                    "ArcGIS Online",
+                    "Authorization response state did not match the request state.\n"
+                    "Restart browser sign-in and try again.",
+                )
+                self._set_arcgis_status(status_callback, "Browser sign-in failed: state mismatch.")
+                return None
+
+            token_params = {
+                "client_id": oauth_client_id,
+                "grant_type": "authorization_code",
+                "code": authorization_code,
+                "redirect_uri": oauth_redirect_uri,
+            }
+            if oauth_client_secret:
+                token_params["client_secret"] = oauth_client_secret
+            self._set_arcgis_status(status_callback, "Exchanging authorization code for ArcGIS token...")
+            token_payload = self._request_arcgis_oauth_token(portal_url, token_params)
+
+            access_token = str(token_payload.get("access_token", "") or "").strip()
+            refresh_token = str(token_payload.get("refresh_token", "") or "").strip()
+            if not access_token:
+                raise RuntimeError("ArcGIS token response did not return an access token.")
+            if not refresh_token:
+                raise RuntimeError("ArcGIS token response did not return a refresh token.")
+
+            now_time = time.time()
+            access_expires_in = int(token_payload.get("expires_in") or 0)
+            refresh_expires_in = int(token_payload.get("refresh_token_expires_in") or 0)
+            access_expires_at = now_time + max(0, access_expires_in)
+            if refresh_expires_in > 0:
+                refresh_expires_at = now_time + refresh_expires_in
+            else:
+                refresh_expires_at = now_time + 14 * 24 * 60 * 60
+
+            gis = self._build_gis_from_token(portal_url, access_token)
+            resolved_username = getattr(gis.users.me, "username", "")
+            cache_root = self._load_arcgis_oauth_cache()
+            cache_root["sso"] = {
+                "portal_url": portal_url,
+                "oauth_client_id": oauth_client_id,
+                "oauth_redirect_uri": oauth_redirect_uri,
+                "username": resolved_username,
+                "refresh_token": refresh_token,
+                "refresh_token_expires_at": refresh_expires_at,
+                "access_token": access_token,
+                "access_token_expires_at": access_expires_at,
+                "saved_at": now_time,
+            }
+            self._save_arcgis_oauth_cache(cache_root)
+            self._set_arcgis_status(status_callback, f"Signed in as {resolved_username}.")
+            return self._create_arcgis_session(
+                gis,
+                portal_url,
+                resolved_username,
+                query_text,
+                oauth_client_id,
+                auth_mode="sso",
+            )
+        except Exception as exc:
+            self._set_arcgis_status(status_callback, f"Browser sign-in failed: {exc}")
+            messagebox.showerror("ArcGIS Online", f"Unable to complete browser sign-in: {exc}")
+            return None
+
+    def _prompt_for_arcgis_layer_query(self, existing_session):
+        updated_query_text = simpledialog.askstring(
+            "ArcGIS Online",
+            "Filter layer search (optional):",
+            parent=self.controller,
+            initialvalue=existing_session.get("query_text", ""),
+        )
+        if updated_query_text is None:
+            return None
+        existing_session["query_text"] = updated_query_text.strip()
+        self.controller.arcgis_session = existing_session
+        return existing_session
 
     def _connect_arcgis(self, force_prompt=False):
         controller = self.controller
@@ -3435,23 +4155,12 @@ class GeoRefActions:
         if not force_prompt and existing_session and existing_session.get("gis") is not None:
             try:
                 _ = existing_session["gis"].users.me
-
-                updated_query_text = simpledialog.askstring(
-                    "ArcGIS Online",
-                    "Filter layer search (optional):",
-                    parent=controller,
-                    initialvalue=existing_session.get("query_text", ""),
-                )
-                if updated_query_text is None:
-                    return None
-                existing_session["query_text"] = updated_query_text.strip()
-                controller.arcgis_session = existing_session
-
-                return existing_session
+                return self._prompt_for_arcgis_layer_query(existing_session)
             except Exception:
                 controller.arcgis_session = None
                 controller.update_arcgis_status_label()
 
+        signin_settings = self._read_arcgis_signin_settings()
         portal_url = ""
         username = ""
         query_text = ""
@@ -3459,7 +4168,32 @@ class GeoRefActions:
             portal_url = existing_session.get("portal_url", "")
             username = existing_session.get("username", "")
             query_text = existing_session.get("query_text", "")
-        portal_url = portal_url or "https://tdec.maps.arcgis.com"
+        if not username:
+            username = str(signin_settings.get("username", "") or "").strip()
+        portal_url = str(portal_url or signin_settings.get("portal_url") or "https://tdec.maps.arcgis.com").strip()
+        oauth_client_id = self._read_arcgis_oauth_client_id(existing_session=existing_session or {})
+
+        if not force_prompt and oauth_client_id:
+            restored_session = self._restore_arcgis_sso_session(
+                portal_url,
+                oauth_client_id,
+                query_text=query_text,
+            )
+            if restored_session is not None:
+                controller.arcgis_session = restored_session
+                controller.update_arcgis_status_label()
+                return self._prompt_for_arcgis_layer_query(restored_session)
+
+        if not force_prompt:
+            restored_direct_session = self._restore_arcgis_direct_session(
+                portal_url,
+                oauth_client_id,
+                query_text=query_text,
+            )
+            if restored_direct_session is not None:
+                controller.arcgis_session = restored_direct_session
+                controller.update_arcgis_status_label()
+                return self._prompt_for_arcgis_layer_query(restored_direct_session)
 
         login_result = ArcGISLoginDialog.prompt(
             controller,
@@ -3467,6 +4201,9 @@ class GeoRefActions:
             username=username,
             query_text=query_text,
             authenticate_callback=self._authenticate_arcgis_login,
+            sso_authenticate_callback=self._authenticate_arcgis_sso_login,
+            sign_out_callback=self.sign_out_arcgis,
+            oauth_client_id=oauth_client_id,
         )
         if not login_result:
             return None
@@ -3500,14 +4237,123 @@ class GeoRefActions:
     def _get_arcgis_editable_layers(self, gis, query_text="", status_callback=None):
         editable_layers = []
         user = gis.users.me
-        query_string = f"owner:{user.username} type:\"Feature*\""
-        if query_text:
-            query_string = f"{query_string} {query_text}"
+        normalized_query = str(query_text or "").strip().lower()
+        unique_items = {}
+
+        # 1) Owned items (owner always has edit rights on their own content)
         try:
-            items = gis.content.search(query=query_string, max_items=-1)
+            owned_items = list(user.items(max_items=-1) or [])
         except Exception:
-            items = []
-        self._set_arcgis_status(status_callback, f"Search query '{query_string}' returned {len(items)} items.")
+            try:
+                owned_items = list(user.items() or [])
+            except Exception:
+                owned_items = []
+        for item in owned_items:
+            item_id = str(getattr(item, "id", "") or "").strip()
+            if item_id:
+                unique_items[item_id] = item
+
+        # 2) Group items (hydrate groups first; group refs may not include full metadata)
+        # We keep the scope to the user's groups, then apply edit-capability filtering.
+        group_count = 0
+        try:
+            group_refs = list(user.groups or [])
+        except Exception:
+            group_refs = []
+        for group_ref in group_refs:
+            group_count += 1
+            try:
+                group_id = str(getattr(group_ref, "id", "") or "").strip()
+            except Exception:
+                group_id = ""
+            group = group_ref
+            if group_id:
+                try:
+                    hydrated_group = gis.groups.get(group_id)
+                    if hydrated_group is not None:
+                        group = hydrated_group
+                except Exception:
+                    pass
+            try:
+                group_items = list(group.content(max_items=-1) or [])
+            except Exception:
+                try:
+                    group_items = list(group.content() or [])
+                except Exception:
+                    group_items = []
+            for item in group_items:
+                item_id = str(getattr(item, "id", "") or "").strip()
+                if item_id:
+                    unique_items[item_id] = item
+
+        items = list(unique_items.values())
+
+        # 3) Keep feature-service style items that advertise edit capabilities.
+        editable_items = []
+        for item in items:
+            item_type = str(getattr(item, "type", "") or "").strip().lower()
+            if "feature service" not in item_type and "feature layer collection" not in item_type:
+                continue
+
+            capability_text = ""
+            try:
+                item_data = item.get_data()
+            except Exception:
+                item_data = {}
+            if isinstance(item_data, dict):
+                capability_text = str(item_data.get("capabilities", "") or "")
+                if not capability_text:
+                    try:
+                        service_data = item_data.get("serviceData", {})
+                        if isinstance(service_data, dict):
+                            capability_text = str(service_data.get("capabilities", "") or "")
+                    except Exception:
+                        pass
+
+            if not capability_text:
+                try:
+                    service_capabilities = []
+                    for layer in list(item.layers or []):
+                        try:
+                            layer_caps = str(getattr(layer.properties, "capabilities", "") or "")
+                        except Exception:
+                            layer_caps = ""
+                        if layer_caps:
+                            service_capabilities.append(layer_caps)
+                    capability_text = ",".join(service_capabilities)
+                except Exception:
+                    capability_text = ""
+
+            normalized_caps = capability_text.lower()
+            if any(token in normalized_caps for token in ("create", "delete", "update", "editing")):
+                editable_items.append(item)
+
+        items = editable_items
+
+        # 4) Optional free-text filter against common searchable fields.
+        if normalized_query:
+            filtered_items = []
+            for item in items:
+                searchable_text = " ".join(
+                    [
+                        str(getattr(item, "title", "") or ""),
+                        str(getattr(item, "id", "") or ""),
+                        str(getattr(item, "type", "") or ""),
+                    ]
+                ).lower()
+                if normalized_query in searchable_text:
+                    filtered_items.append(item)
+            items = filtered_items
+
+        self._set_arcgis_status(
+            status_callback,
+            (
+                f"Collected {len(unique_items)} unique items "
+                f"(owned + groups: {group_count} groups). "
+                f"Using {len(items)} editable feature-service items after capability/query filters."
+            ),
+        )
+
         for item in items:
             try:
                 layers = list(item.layers or [])

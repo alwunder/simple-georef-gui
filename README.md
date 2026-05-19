@@ -38,28 +38,24 @@ snippets/                 # legacy experiments and reference snippets (not runti
 - Tkinter-enabled Python installation
 - Windows-focused workflow (best-supported environment)
 
-Core dependencies (required):
+### Core dependencies (required):
 - Pillow
 - numpy
 - pyproj
 - PyMuPDF (`fitz`)
 
-Optional dependencies (feature-specific):
+### Optional dependencies (feature-specific):
 - pywebview for embedded map picker window
 - GDAL (`osgeo`) for most vector export backends
 - arcgis for ArcGIS Online workflows
 - arcpy for ArcGIS Pro / File Geodatabase workflows (environment-specific; not a normal pip dependency)
 
-Install files:
+### Install files:
 - `requirements-core.txt`: core dependencies only
 - `requirements-optional.txt`: optional pip-installable extras
 - `requirements-all.txt`: combined core + pip-installable optional dependencies
 
 See `docs/dependency_summary.md` for dependency audit details.
-
-Environment gotcha:
-- Some ArcGIS/Windows Python environments may require a compatible `cryptography` build (for example `43.0.1`) to avoid `_rust` DLL import errors in dependent packages.
-- TIFF export can also fail when system-level LibTIFF tooling is missing or not discoverable on `PATH`; see **TIFF Export Prerequisites** below for details.
 
 ## Installation
 
@@ -100,22 +96,22 @@ pip install -r requirements-all.txt
 
 TIFF export may require external TIFF tooling beyond Python packages.
 
-Important:
+### Important:
 - TIFF/GeoTIFF support can depend on system-level LibTIFF binaries/libraries.
 - Installing Python requirements may not be sufficient by itself in all environments.
 
-Users may need:
+### Users may need:
 - a working LibTIFF installation
 - TIFF utilities available on `PATH`
 - correct shared-library discovery for the runtime environment
 
-Recommendation:
+### Recommendation:
 - If you do not need TIFF export immediately, validate core georeferencing workflows first, then enable TIFF export tooling.
 
-Common symptom:
+### Common symptom:
 - the app launches normally, but TIFF export fails only at export time.
 
-Troubleshooting steps for TIFF export:
+### Troubleshooting steps for TIFF export:
 1. Verify LibTIFF is installed.
 2. Verify TIFF tools can run from a terminal in the same environment used to launch the app.
 3. Verify the binary directory is on `PATH`.
@@ -165,13 +161,13 @@ python simple_georef_gui.py
 
 ## Input And Output Expectations
 
-Inputs:
+### Inputs:
 - raster images (for example PNG/JPEG/TIFF)
 - optional PDF input (requires PyMuPDF)
 - user-entered GCP map coordinates
 - optional file-name schema JSON for attribute mapping
 
-Outputs:
+### Outputs:
 - world file (`.wld`, `.tfw`, etc.)
 - georeferencing session JSON
 - TIFF exports (with optional GeoTIFF metadata)
@@ -179,23 +175,72 @@ Outputs:
 
 ## Configuration And User-Editable Settings
 
-- `code/georef_map_picker_settings.json`: map picker defaults and settings.
-- `code/map_picker_state.json`: local map picker state cache.
-- File-name schema JSON files can be loaded at runtime from the Attributes menu.
+- `code/georef_map_picker_settings.json`: map picker defaults and settings. See **AGOL Support** below for more details.
+- `code/map_picker_state.json`: local map picker state cache. Stores the parameters used to launch the map picker and "remember" the previous state, including the base map, location, extent, and layer visiblity.
+- File-name schema JSON files can be loaded at runtime from the Attributes menu. These allow parsing of the input file name into key: value pairs that can be used to populate feature attributes on export. 
+
+## AGOL Support
+If using a custom, non-public AGOL map for the map picker dialog or if the AGOL hosted feature layer option is used in the export dialog, signing in to ArcGIS Online is required.
+
+The application handles both in-app direct credential (single-user) sign-in as well as organizational accounts that utilize an SSO OAuth/browser-based authentication through your org’s SSO controls.
+
+### Map Picker Settings
+The map picker dialog (via `code/georef_map_picker_settings.json`) uses the following variables to support using an AGOL web map for picking map reference points:
+- `portal_url` (can be an organizational or public portal URL)
+- `username` (stored here for repeated single-user AGOL sign-in; not required for public AGOL or HTTPS REST endpoint maps)
+- `webmap_id` (required for AGOL maps) 
+- `_alt_id` (optional fallback for AGOL if webmap_id is not available; point this to a known public webmap ID)
+- `oauth_client_id` (required for browser/SSO sign-in to AGOL, see **SSO method** section below)
+
+If you are using a private or organizational AGOL webmap to drive the map picker dialog, you will need to have AGOL credentials to obtain an authorization to use the service. Once authenticated, the same token can be used for both the map picker and the export dialog. Tokens issued via a single-user and SSO sign-in are stored in the `arcgis_oauth_session.json` file and may be valid for up to two weeks.
+
+### Explanation of supported sign-in methods
+The AGOL sign-in dialog provides two paths:
+- `Sign In` for username/password accounts
+- `Browser Sign In (SSO)` for SSO/OAuth accounts
+
+To use SSO, the `oauth_client_id` variable must be populated with a valid ArcGIS Online OAuth app client ID.
+
+#### Username/password method:
+- The app directly asks for portal_url, username, and password.
+- It calls ArcGIS API as GIS(portal_url, username, password).
+- Authentication is handled as a direct credential login from the app itself.
+- Works for local/single-user/non-SSO AGOL accounts.
+
+#### SSO method (browser/OAuth):
+- The app asks for portal_url and uses an oauth_client_id (an app registration ID in AGOL).
+- It opens a browser, and sign-in happens through your organization’s identity provider (SSO/MFA/conditional access).
+- If the browser does not launch, the dialog includes a `Copy Sign-In URL` button so the URL can be opened manually.
+- After sign-in, OAuth returns an authorization code, and the app exchanges that for a GIS session/token.
+- No password is typed into this app; identity policy is enforced by your org’s SSO system.
+
+#### Authentication handling and persistence:
+- After either method succeeds, the app stores an authenticated GIS token.
+- The token is used by the map picker (if targeting a non-public AGOL webmap ID) and ArcGIS Online export workflows.
+- On later launches, the app attempts to restore sign-in from that local cache until refresh expiration.
+- For direct username/password sign-in, the current access token is also cached and reused on restart while still valid.
+- The AGOL export layer selection search targets all editable feature content (e.g., content shared via group membership) and is not restricted only to layers owned by the signed-in user.
+- Use `File -> ArcGIS Online Sign Out` to clear the current ArcGIS session and local token cache for account switching.
+
+#### SSO configuration:
+- `oauth_client_secret` is optional and only needed if your OAuth app requires it.
+- `oauth_redirect_uri` defaults to `urn:ietf:wg:oauth:2.0:oob`.
+- `oauth_expiration_minutes` defaults to `20160` (two weeks).
+- For SSO sign-in, OAuth refresh-token session data is stored in `code/arcgis_oauth_session.json`.
 
 ## Troubleshooting
 
+### Common issues:
 - Tkinter import errors: install a Python build that includes Tk.
-- Optional feature fails but app launches: install dependencies for that specific feature.
+- An optional feature fails, but the app launches: Optional features are loaded lazily. This means the application can start successfully even when optional dependencies are missing, then fail only when those features are used.
 - GDAL install issues: use an environment with compatible GDAL wheels or a GIS-managed Python distribution.
-- ArcPy workflows: run in an ArcGIS Pro Python environment.
+- ArcPy workflows: ArcPy workflows require a licensed installation of ArcGIS.
 - TIFF export issues: verify required TIFF tooling/libraries in your environment and `PATH`.
+- Export to ArcGIS Online hosted features requires a valid ArcGIS Online account. In addition to login credentials, a valid OAuth app client ID and secret supplied by the user's organization need to be added to the `arcgis_oauth_session.json` file.
 
-More troubleshooting detail:
-- Optional features are loaded lazily. This means the application can start successfully even when optional dependencies are missing, then fail only when those features are used.
-- If `tkinter` import fails, use a Python distribution with Tk support enabled.
-- If `arcpy` workflows fail, run inside the ArcGIS Pro-managed Python environment.
-- If TIFF export fails but other workflows succeed, treat it as external TIFF tooling/configuration first, not core app startup failure.
+### Environment issues:
+- Some ArcGIS/Windows Python environments may require a compatible `cryptography` build (for example `43.0.1`) to avoid `_rust` DLL import errors in dependent packages.
+- TIFF export can also fail when system-level LibTIFF tooling is missing or not discoverable on `PATH`; see **TIFF Export Prerequisites** section for details.
 
 ## Known Limitations
 
@@ -211,11 +256,14 @@ Use [docs/manual_smoke_test.md](docs/manual_smoke_test.md) for release smoke tes
 
 Repository screenshot placeholders (replace with actual captures for release docs):
 - `docs/screenshots/main-window.png`
-  ![Image showing main application interface with a loaded image, control points and table, and area of interest identified](docs/screenshots/main-window.png "Screenshot of SimpleGeorefGUI main window")
+
+![Image showing main application interface with a loaded image, control points and table, and area of interest identified](docs/screenshots/main-window.png "Screenshot of SimpleGeorefGUI main window")
 - `docs/screenshots/gcp-workflow.png`
-  ![Image showing GCP workflow with a loaded image](docs/screenshots/gcp-workflow.png "Screenshot of SimpleGeorefGUI Add GCP dialog")
+
+![Image showing GCP workflow with a loaded image](docs/screenshots/gcp-workflow.png "Screenshot of SimpleGeorefGUI Add GCP dialog")
 - `docs/screenshots/aoi-export.png`
-  ![Image showing AOI export with a loaded image and AOI drawn](docs/screenshots/aoi-export.png "Screenshot of SimpleGeorefGUI Export dialog")
+
+![Image showing AOI export with a loaded image and AOI drawn](docs/screenshots/aoi-export.png "Screenshot of SimpleGeorefGUI Export dialog")
 
 ## Citation / Credit
 
