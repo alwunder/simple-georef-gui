@@ -175,8 +175,9 @@ python simple_georef_gui.py
 
 ## Configuration And User-Editable Settings
 
-- `code/georef_map_picker_settings.json`: map picker defaults and settings. See **AGOL Support** below for more details.
-- `code/map_picker_state.json`: local map picker state cache. Stores the parameters used to launch the map picker and "remember" the previous state, including the base map, location, extent, and layer visiblity.
+- `code/georef_portal_settings.json`: ArcGIS/portal defaults and map picker settings. See **AGOL Support** below for more details.
+- `code/georef_map_picker_state.json`: local map picker state cache. Stores the parameters used to launch the map picker and "remember" the previous state, including the base map, location, extent, and layer visibility.
+- `code/georef_arcgis_oauth_session.json`: local ArcGIS OAuth token cache for browser/direct sign-in session restore.
 - File-name schema JSON files can be loaded at runtime from the Attributes menu. These allow parsing of the input file name into key: value pairs that can be used to populate feature attributes on export. 
 
 ## AGOL Support
@@ -185,14 +186,14 @@ If using a custom, non-public AGOL map for the map picker dialog or if the AGOL 
 The application handles both in-app direct credential (single-user) sign-in as well as organizational accounts that utilize an SSO OAuth/browser-based authentication through your org’s SSO controls.
 
 ### Map Picker Settings
-The map picker dialog (via `code/georef_map_picker_settings.json`) uses the following variables to support using an AGOL web map for picking map reference points:
+The map picker dialog (via `code/georef_portal_settings.json`) uses the following variables to support using an AGOL web map for picking map reference points:
 - `portal_url` (can be an organizational or public portal URL)
 - `username` (stored here for repeated single-user AGOL sign-in; not required for public AGOL or HTTPS REST endpoint maps)
 - `webmap_id` (required for AGOL maps) 
 - `_alt_id` (optional fallback for AGOL if webmap_id is not available; point this to a known public webmap ID)
 - `oauth_client_id` (required for browser/SSO sign-in to AGOL, see **SSO method** section below)
 
-If you are using a private or organizational AGOL webmap to drive the map picker dialog, you will need to have AGOL credentials to obtain an authorization to use the service. Once authenticated, the same token can be used for both the map picker and the export dialog. Tokens issued via a single-user and SSO sign-in are stored in the `arcgis_oauth_session.json` file and may be valid for up to two weeks.
+If you are using a private or organizational AGOL webmap to drive the map picker dialog, you will need AGOL credentials to obtain authorization to use the service. Once authenticated, the same token can be used for both the map picker and the export dialog. Tokens issued via a single-user and SSO sign-in are stored in `code/georef_arcgis_oauth_session.json` and may be valid for up to two weeks.
 
 ### Explanation of supported sign-in methods
 The AGOL sign-in dialog provides two paths:
@@ -208,25 +209,28 @@ To use SSO, the `oauth_client_id` variable must be populated with a valid ArcGIS
 - Works for local/single-user/non-SSO AGOL accounts.
 
 #### SSO method (browser/OAuth):
+- If `oauth_redirect_uri` is a registered loopback callback URL (for example `http://127.0.0.1:8765/oauth/callback`), the app captures the authorization response automatically.
 - The app asks for portal_url and uses an oauth_client_id (an app registration ID in AGOL).
 - It opens a browser, and sign-in happens through your organization’s identity provider (SSO/MFA/conditional access).
 - If the browser does not launch, the dialog includes a `Copy Sign-In URL` button so the URL can be opened manually.
-- After sign-in, OAuth returns an authorization code, and the app exchanges that for a GIS session/token.
+- If callback capture is unavailable (for example `urn:ietf:wg:oauth:2.0:oob`), the app falls back to manual code entry.
+- After sign-in, OAuth returns an authorization code, and the app exchanges that for a GIS session/token using PKCE.
 - No password is typed into this app; identity policy is enforced by your org’s SSO system.
 
 #### Authentication handling and persistence:
 - After either method succeeds, the app stores an authenticated GIS token.
 - The token is used by the map picker (if targeting a non-public AGOL webmap ID) and ArcGIS Online export workflows.
+- Access tokens are short-lived (often ~30 minutes); the app uses refresh tokens and refresh-token exchange when available to keep browser sign-in sessions active.
 - On later launches, the app attempts to restore sign-in from that local cache until refresh expiration.
 - For direct username/password sign-in, the current access token is also cached and reused on restart while still valid.
 - The AGOL export layer selection search targets all editable feature content (e.g., content shared via group membership) and is not restricted only to layers owned by the signed-in user.
 - Use `File -> ArcGIS Online Sign Out` to clear the current ArcGIS session and local token cache for account switching.
 
 #### SSO configuration:
-- `oauth_client_secret` is optional and only needed if your OAuth app requires it.
-- `oauth_redirect_uri` defaults to `urn:ietf:wg:oauth:2.0:oob`.
+- `oauth_client_secret` is optional. For desktop/native-style sign-in using authorization code + PKCE, a client secret is typically not required.
+- `oauth_redirect_uri` defaults to `urn:ietf:wg:oauth:2.0:oob`. For automatic callback capture, set this to a registered loopback redirect URL.
 - `oauth_expiration_minutes` defaults to `20160` (two weeks).
-- For SSO sign-in, OAuth refresh-token session data is stored in `code/arcgis_oauth_session.json`.
+- For SSO sign-in, OAuth refresh-token session data is stored in `code/georef_arcgis_oauth_session.json`.
 
 ## Troubleshooting
 
@@ -236,7 +240,7 @@ To use SSO, the `oauth_client_id` variable must be populated with a valid ArcGIS
 - GDAL install issues: use an environment with compatible GDAL wheels or a GIS-managed Python distribution.
 - ArcPy workflows: ArcPy workflows require a licensed installation of ArcGIS.
 - TIFF export issues: verify required TIFF tooling/libraries in your environment and `PATH`.
-- Export to ArcGIS Online hosted features requires a valid ArcGIS Online account. In addition to login credentials, a valid OAuth app client ID and secret supplied by the user's organization need to be added to the `arcgis_oauth_session.json` file.
+- Export to ArcGIS Online hosted features requires a valid ArcGIS Online account and OAuth client ID in `code/georef_portal_settings.json`. A client secret is optional for PKCE-based user sign-in.
 
 ### Environment issues:
 - Some ArcGIS/Windows Python environments may require a compatible `cryptography` build (for example `43.0.1`) to avoid `_rust` DLL import errors in dependent packages.
