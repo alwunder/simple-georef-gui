@@ -36,12 +36,15 @@ def _start_local_server(serve_dir: str):
     return httpd, port
 
 # ---- Simple persistence for window/map state (stored next to this script) ----
-_STATE_PATH = Path(__file__).with_name("map_picker_state.json")
+_STATE_PATH = Path(__file__).with_name("georef_map_picker_state.json")
+_LEGACY_STATE_PATH = Path(__file__).with_name("map_picker_state.json")
 
 def _load_state() -> dict:
     try:
         if _STATE_PATH.exists():
             return json.loads(_STATE_PATH.read_text(encoding="utf-8"))
+        if _LEGACY_STATE_PATH.exists():
+            return json.loads(_LEGACY_STATE_PATH.read_text(encoding="utf-8"))
     except Exception:
         pass
     return {}
