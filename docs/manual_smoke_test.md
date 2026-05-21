@@ -17,6 +17,7 @@ Use this checklist when validating changes for release builds when no automated 
 2. Toolbar icons render.
 3. Menus open and actions are clickable.
 4. Status text appears at bottom of the window.
+5. AOI panel point list is scrollable when many AOI vertices are present.
 
 ## Image Load And Navigation
 
@@ -43,6 +44,8 @@ Use this checklist when validating changes for release builds when no automated 
 1. Draw AOI with 3+ points.
 2. Confirm AOI polygon displays.
 3. Toggle AOI visibility and verify canvas state changes.
+4. Use the rectangular AOI tool and confirm two clicks create a valid rectangular AOI.
+5. Use the orthogonal AOI tool and confirm each new segment snaps perpendicular to the previous segment; hold Ctrl to place a free-angle segment.
 
 ## Export Workflow
 
@@ -51,6 +54,7 @@ Use this checklist when validating changes for release builds when no automated 
 3. Export world file (`File -> Export World File...`) and confirm output file exists.
 4. Export vector features (`File -> Export Vector Features...`) to GeoJSON when GDAL is available.
 5. Save TIFF (`File -> Save As TIFF Image...`) and verify output file creation.
+6. If a file-name schema is loaded, verify `Attributes -> Set Output File Name Templates...` allows inserting schema tags and updates initial file names in georeferencing JSON, world file, and vector export dialogs.
 
 ## Optional Feature Checks
 
@@ -63,6 +67,7 @@ Run only when dependencies are installed:
 - ArcGIS Online browser SSO callback capture using a loopback `oauth_redirect_uri` (when redirect URI is registered in AGOL)
 - ArcGIS Online browser SSO cache restore (`code/georef_arcgis_oauth_session.json` restores sign-in on restart)
 - ArcGIS Online direct sign-in token restore on restart (when token is still valid)
+- ArcGIS Online export and map picker token pre-refresh from SSO cache when refresh token is still valid
 - ArcGIS Online sign-out clears active session and local token cache
 - File Geodatabase and ArcPy workflows (arcpy in ArcGIS Pro environment)
 

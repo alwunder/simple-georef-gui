@@ -84,7 +84,15 @@ def create_menubar(root, callbacks):
     )
     georef_menu.add_command(label="Add Ground Control Point", command=callbacks["define_ground_control_point"])
     georef_menu.add_separator()
-    georef_menu.add_command(label="Draw Area of Interest", command=callbacks["draw_area_of_interest"])
+    georef_menu.add_command(label="Draw Irregular Area of Interest", command=callbacks["draw_area_of_interest"])
+    georef_menu.add_command(
+        label="Draw Rectangular Area of Interest",
+        command=callbacks["draw_area_of_interest_rectangular"],
+    )
+    georef_menu.add_command(
+        label="Draw Orthogonal Area of Interest",
+        command=callbacks["draw_area_of_interest_orthogonal"],
+    )
     georef_menu.add_command(
         label="Area of Interest from Image Extent",
         command=callbacks["draw_area_of_interest_from_extent"],
@@ -102,6 +110,11 @@ def create_menubar(root, callbacks):
     attributes_menu.add_command(
         label="Clear File Name Schema",
         command=callbacks["clear_file_name_schema"],
+        state="disabled",
+    )
+    attributes_menu.add_command(
+        label="Set Output File Name Templates...",
+        command=callbacks["configure_output_file_names"],
         state="disabled",
     )
     menubar.add_cascade(label="Attributes", menu=attributes_menu)
@@ -218,10 +231,22 @@ def create_toolbar(parent, callbacks, button_style="Toolbar.TButton"):
             "",
         ),
         (
-            "Draw Area of Interest",
+            "Draw AOI - Irregular",
             callbacks["draw_area_of_interest"],
-            "code/assets/AreaOfInterest_ebd2.png",
-            "Define an area of interest from multiple points (requires 3 GCPs)",
+            "code/assets/DrawAOIRegular.png",
+            "Define an area of interest with multiple points (requires 3 GCPs)",
+        ),
+        (
+            "Draw AOI - Rectangle",
+            callbacks["draw_area_of_interest_rectangular"],
+            "code/assets/DrawAOIRectangular.png",
+            "Define an area of interest with a rectangle using two corner clicks",
+        ),
+        (
+            "Draw AOI - Orthogonal",
+            callbacks["draw_area_of_interest_orthogonal"],
+            "code/assets/DrawAOIOrthogonal.png",
+            "Define an area of interest with orthogonal segments; hold Ctrl to draw a free-angle segment",
         ),
         (
             "Separator",
