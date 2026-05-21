@@ -8,6 +8,7 @@ import math
 import multiprocessing as mp
 import os
 import queue
+import re
 import secrets
 import tempfile
 import threading
@@ -1086,7 +1087,7 @@ class ArcGISLoginDialog(tk.Toplevel):
         if self.sso_authenticate_callback is None:
             initial_status = "Enter credentials and select Sign In."
         else:
-            initial_status = "Enter credentials for Sign In, or use Browser Sign In (SSO)."
+            initial_status = "Enter credentials for Sign In, or use Single Sign-On (via Browser)."
         self.status_var = tk.StringVar(value=initial_status)
 
         main = ttk.Frame(self, padding=8)
@@ -1129,7 +1130,7 @@ class ArcGISLoginDialog(tk.Toplevel):
         self.sign_out_button = None
         cancel_column = 1
         if self.sso_authenticate_callback is not None:
-            self.sso_sign_in_button = ttk.Button(button_frame, text="Browser Sign In (SSO)", command=self._on_sso_sign_in)
+            self.sso_sign_in_button = ttk.Button(button_frame, text="Single Sign-On (via Browser)", command=self._on_sso_sign_in)
             self.sso_sign_in_button.grid(row=0, column=1, padx=(0, 6))
             cancel_column = 2
         if self.sign_out_callback is not None:
@@ -1705,6 +1706,18 @@ class ReferencePointDialog(simpledialog.Dialog):
         return login_result
 
     def _resolve_map_picker_auth(self, portal_url, webmap_item_id, username):
+        actions = getattr(self.parent_app, "actions", None)
+        refresh_callback = getattr(actions, "_refresh_arcgis_access_token_if_possible", None)
+        if callable(refresh_callback):
+            refreshed_session = refresh_callback(
+                existing_session=getattr(self.parent_app, "arcgis_session", None),
+                portal_url=portal_url,
+                query_text="",
+            )
+            if isinstance(refreshed_session, dict):
+                self.parent_app.arcgis_session = refreshed_session
+                self.parent_app.update_arcgis_status_label()
+
         current_token = self._get_arcgis_token()
         if self._can_access_webmap_item(portal_url, webmap_item_id, token=current_token):
             return portal_url, current_token
@@ -1931,15 +1944,23 @@ class AzimuthOrientationDialog(simpledialog.Dialog):
 class ProjectionDialog(simpledialog.Dialog):
     """Dialog to set or clear the map projection using EPSG or CRS files."""
 
-    def __init__(self, parent, epsg_options, initial_epsg_code=None):
+    def __init__(
+        self,
+        parent,
+        epsg_options,
+        initial_epsg_code=None,
+        initial_projection_name=None,
+        initial_projection_units=None,
+    ):
         self.epsg_options = epsg_options
         self.display_options = [f"{code} - {label}" for code, label in epsg_options]
         self.display_to_epsg = {display: code for (code, _), display in zip(epsg_options, self.display_options)}
         self.epsg_var = tk.StringVar()
-        self.loaded_projection_var = tk.StringVar(value="")
-        self.loaded_projection_name = None
-        self.loaded_projection_units = None
-        self.loaded_projection_epsg = None
+        self.current_projection_var = tk.StringVar(value="")
+        self.current_projection_name = None
+        self.current_projection_units = None
+        self.current_projection_epsg = str(initial_epsg_code).strip() if initial_epsg_code is not None else None
+        self._projection_loaded_from_file = False
         self.clear_requested = False
 
         if initial_epsg_code is not None:
@@ -1951,12 +1972,18 @@ class ProjectionDialog(simpledialog.Dialog):
             if not self.epsg_var.get():
                 self.epsg_var.set(initial_epsg_code)
 
+        if initial_projection_name or initial_projection_units:
+            self.current_projection_name = str(initial_projection_name or "").strip() or None
+            self.current_projection_units = str(initial_projection_units or "").strip() or None
+        elif self.current_projection_epsg:
+            self._set_current_projection_metadata(self.current_projection_epsg)
+
         super().__init__(parent, title="Set Projection")
 
     def body(self, master):
         instruction = (
             "Select a projection from the list, enter a EPSG/WKID value, or load an Esri PRJ or PROJJSON definition. "
-            "Use Clear Projection to remove projection information."
+            "Use Clear Projection to remove the current projection."
         )
         ttk.Label(master, text=instruction, wraplength=485, justify="left").grid(
             row=0, column=0, columnspan=3, sticky="w", pady=(0, 10)
@@ -1977,14 +2004,15 @@ class ProjectionDialog(simpledialog.Dialog):
             row=1, column=2, sticky="w", padx=(8, 0)
         )
 
-        ttk.Label(master, text="Loaded definition:").grid(row=2, column=0, sticky="ne", padx=(0, 6), pady=(8, 0))
-        self.loaded_projection_label = ttk.Label(
+        ttk.Label(master, text="Current definition:").grid(row=2, column=0, sticky="ne", padx=(0, 6), pady=(8, 0))
+        self.current_projection_label = ttk.Label(
             master,
-            textvariable=self.loaded_projection_var,
+            textvariable=self.current_projection_var,
             wraplength=350,
             justify="left",
         )
-        self.loaded_projection_label.grid(row=2, column=1, columnspan=2, sticky="w", pady=(8, 0))
+        self.current_projection_label.grid(row=2, column=1, columnspan=2, sticky="w", pady=(8, 0))
+        self._refresh_current_projection_display()
 
         return self.epsg_combo
 
@@ -1993,7 +2021,7 @@ class ProjectionDialog(simpledialog.Dialog):
         box.pack(side=tk.BOTTOM, fill=tk.X, pady=(14, 6))
 
         ttk.Button(box, text="OK", command=self.ok).pack(side=tk.LEFT, padx=(4, 6))
-        ttk.Button(box, text="Clear Pojection", command=self._on_clear).pack(side=tk.LEFT, padx=(0, 6))
+        ttk.Button(box, text="Clear Projection", command=self._on_clear).pack(side=tk.LEFT, padx=(0, 6))
         ttk.Button(box, text="Cancel", command=self.cancel).pack(side=tk.LEFT)
 
         self.bind("<Return>", self.ok)
@@ -2001,10 +2029,42 @@ class ProjectionDialog(simpledialog.Dialog):
 
     def _on_epsg_selected(self, _event=None):
         if self.epsg_var.get() in self.display_to_epsg:
-            self.loaded_projection_var.set("")
-            self.loaded_projection_name = None
-            self.loaded_projection_units = None
-            self.loaded_projection_epsg = None
+            selected_epsg = str(self.display_to_epsg[self.epsg_var.get()])
+            self._projection_loaded_from_file = False
+            self._set_current_projection_metadata(selected_epsg)
+            self._refresh_current_projection_display()
+
+    def _set_current_projection_metadata(self, epsg_code):
+        epsg_text = str(epsg_code or "").strip()
+        if not epsg_text:
+            self.current_projection_name = None
+            self.current_projection_units = None
+            self.current_projection_epsg = None
+            return
+
+        self.current_projection_epsg = epsg_text
+        resolved_name = None
+        resolved_unit = None
+        try:
+            projection_info = epsg_pyproj(epsg_text)
+            if isinstance(projection_info, tuple) and len(projection_info) == 2:
+                resolved_name, resolved_unit = projection_info
+        except Exception:
+            resolved_name = None
+            resolved_unit = None
+
+        self.current_projection_name = resolved_name
+        self.current_projection_units = resolved_unit
+
+    def _refresh_current_projection_display(self):
+        if not self.current_projection_epsg:
+            self.current_projection_var.set("No projection selected.")
+            return
+        self.current_projection_var.set(
+            f"Name: {self.current_projection_name or 'Unknown'}\n"
+            f"EPSG/WKID: {self.current_projection_epsg}\n"
+            f"Units: {self.current_projection_units or 'Unknown'}"
+        )
 
     def _on_load_projection_file(self):
         from pyproj import CRS
@@ -2038,18 +2098,19 @@ class ProjectionDialog(simpledialog.Dialog):
                     axis_units.append(str(unit_value))
             unique_units = list(dict.fromkeys(axis_units))
 
-            self.loaded_projection_name = loaded_crs.name
-            self.loaded_projection_units = unique_units[0] if unique_units else "unknown"
+            self.current_projection_name = loaded_crs.name
+            self.current_projection_units = unique_units[0] if unique_units else "unknown"
             authority_epsg = loaded_crs.to_epsg(min_confidence=25)
-            self.loaded_projection_epsg = str(authority_epsg) if authority_epsg else None
+            self.current_projection_epsg = str(authority_epsg) if authority_epsg else None
+            self._projection_loaded_from_file = True
 
-            if self.loaded_projection_epsg:
-                self.epsg_var.set(self.loaded_projection_epsg)
-            self.loaded_projection_var.set(
+            if self.current_projection_epsg:
+                self.epsg_var.set(self.current_projection_epsg)
+            self.current_projection_var.set(
                 f"{os.path.basename(file_path)}\n"
-                f"Name: {self.loaded_projection_name}\n"
-                f"Detected EPSG: {self.loaded_projection_epsg or 'None (custom CRS)'}\n"
-                f"Units: {self.loaded_projection_units}"
+                f"Name: {self.current_projection_name}\n"
+                f"Detected EPSG: {self.current_projection_epsg or 'None (custom CRS)'}\n"
+                f"Units: {self.current_projection_units}"
             )
         except Exception as exc:
             messagebox.showerror("Projection file error", f"Unable to load projection file:\n{exc}", parent=self)
@@ -2069,7 +2130,7 @@ class ProjectionDialog(simpledialog.Dialog):
         elif " - " in epsg_text:
             epsg_text = epsg_text.split(" - ", 1)[0].strip()
 
-        if self.loaded_projection_var.get() and not epsg_text:
+        if self._projection_loaded_from_file and not epsg_text:
             messagebox.showerror(
                 "EPSG required",
                 "Loaded projection definitions need a datum/projection EPSG for coordinate conversion.\n"
@@ -2086,6 +2147,11 @@ class ProjectionDialog(simpledialog.Dialog):
             messagebox.showerror("Invalid projection", "EPSG/WKID must be numeric.", parent=self)
             return False
 
+        if str(self.current_projection_epsg or "") != epsg_text:
+            self._projection_loaded_from_file = False
+            self._set_current_projection_metadata(epsg_text)
+            self._refresh_current_projection_display()
+
         self._validated_epsg = epsg_text
         return True
 
@@ -2096,12 +2162,12 @@ class ProjectionDialog(simpledialog.Dialog):
 
         epsg_code = getattr(self, "_validated_epsg", self.epsg_var.get().strip())
         use_loaded_metadata = (
-            bool(self.loaded_projection_var.get())
-            and self.loaded_projection_epsg is not None
-            and str(epsg_code) == str(self.loaded_projection_epsg)
+            bool(self.current_projection_var.get())
+            and self.current_projection_epsg is not None
+            and str(epsg_code) == str(self.current_projection_epsg)
         )
-        projection_name = self.loaded_projection_name if use_loaded_metadata else None
-        projection_units = self.loaded_projection_units if use_loaded_metadata else None
+        projection_name = self.current_projection_name if use_loaded_metadata else None
+        projection_units = self.current_projection_units if use_loaded_metadata else None
         self.result = {
             "clear": False,
             "epsg": epsg_code,
@@ -2110,9 +2176,195 @@ class ProjectionDialog(simpledialog.Dialog):
         }
 
     @classmethod
-    def prompt(cls, parent, epsg_options, initial_epsg_code=None):
-        dialog = cls(parent, epsg_options, initial_epsg_code=initial_epsg_code)
+    def prompt(
+        cls,
+        parent,
+        epsg_options,
+        initial_epsg_code=None,
+        initial_projection_name=None,
+        initial_projection_units=None,
+    ):
+        dialog = cls(
+            parent,
+            epsg_options,
+            initial_epsg_code=initial_epsg_code,
+            initial_projection_name=initial_projection_name,
+            initial_projection_units=initial_projection_units,
+        )
         return dialog.result
+
+
+class OutputFileNameDefaultsDialog(simpledialog.Dialog):
+    """Prompt for per-output filename templates with schema-tag insertion."""
+
+    TAG_PATTERN = re.compile(r"<\s*([^<>]+?)\s*>")
+
+    def __init__(self, parent, initial_values=None, available_fields=None, parsed_attributes=None):
+        initial_values = initial_values or {}
+        self.available_fields = [str(field).strip() for field in (available_fields or []) if str(field).strip()]
+        self.parsed_attributes = dict(parsed_attributes or {})
+        self.georef_json_var = tk.StringVar(value=str(initial_values.get("georef_json", "") or ""))
+        self.feature_export_var = tk.StringVar(value=str(initial_values.get("feature_export", "") or ""))
+        self.world_file_var = tk.StringVar(value=str(initial_values.get("world_file", "") or ""))
+        self.preview_vars = {
+            "georef_json": tk.StringVar(value=""),
+            "feature_export": tk.StringVar(value=""),
+            "world_file": tk.StringVar(value=""),
+        }
+        self.template_vars = {
+            "georef_json": self.georef_json_var,
+            "feature_export": self.feature_export_var,
+            "world_file": self.world_file_var,
+        }
+        self.template_labels = {
+            "georef_json": "Georeferencing JSON",
+            "feature_export": "Feature exports",
+            "world_file": "World files",
+        }
+        self._entry_widgets = {}
+        self._active_template_key = "georef_json"
+        super().__init__(parent, title="Output File Name Templates")
+
+    def body(self, master):
+        master.columnconfigure(0, weight=1)
+        master.columnconfigure(1, weight=0)
+        fields_frame = ttk.Frame(master)
+        fields_frame.grid(row=0, column=0, sticky="nsew")
+        fields_frame.columnconfigure(1, weight=1)
+
+        ttk.Label(
+            fields_frame,
+            text=(
+                "Create optional filename templates. Use tags from the right list with angle brackets.\n"
+                "Example: <attr1>_<attr5>_AOI_<attr2>\n"
+                "Leave a template blank to use the current input image base name."
+            ),
+            wraplength=460,
+            justify="left",
+        ).grid(row=0, column=0, columnspan=2, sticky="w", pady=(0, 10))
+
+        row_index = 1
+        for key in ("georef_json", "feature_export", "world_file"):
+            ttk.Label(fields_frame, text=f"{self.template_labels[key]}:").grid(
+                row=row_index, column=0, sticky="e", padx=(0, 6), pady=(3, 0)
+            )
+            entry_widget = ttk.Entry(fields_frame, width=46, textvariable=self.template_vars[key])
+            entry_widget.grid(row=row_index, column=1, sticky="ew", pady=(3, 0))
+            entry_widget.bind("<FocusIn>", lambda _event, target_key=key: self._set_active_template(target_key))
+            entry_widget.bind("<Button-1>", lambda _event, target_key=key: self._set_active_template(target_key), add="+")
+            self._entry_widgets[key] = entry_widget
+            row_index += 1
+
+            ttk.Label(
+                fields_frame,
+                textvariable=self.preview_vars[key],
+                justify="left",
+                foreground="#555555",
+            ).grid(row=row_index, column=1, sticky="w", pady=(1, 5))
+            row_index += 1
+
+        tags_frame = ttk.LabelFrame(master, text="Schema Tags")
+        tags_frame.grid(row=0, column=1, sticky="ns", padx=(12, 0))
+        tags_frame.rowconfigure(1, weight=1)
+        tags_frame.columnconfigure(0, weight=1)
+
+        ttk.Label(tags_frame, text="Double-click or insert selected tag").grid(
+            row=0, column=0, sticky="w", padx=6, pady=(4, 4)
+        )
+        self.tags_listbox = tk.Listbox(tags_frame, height=10, exportselection=False)
+        self.tags_listbox.grid(row=1, column=0, sticky="nsew", padx=6)
+        for field_name in self.available_fields:
+            self.tags_listbox.insert(tk.END, f"<{field_name}>")
+        self.tags_listbox.bind("<Double-1>", self._insert_selected_tag)
+        ttk.Button(tags_frame, text="Insert Tag", command=self._insert_selected_tag).grid(
+            row=2, column=0, sticky="ew", padx=6, pady=(6, 6)
+        )
+
+        for template_var in self.template_vars.values():
+            template_var.trace_add("write", self._on_template_changed)
+        self._update_preview_labels()
+        return self._entry_widgets["georef_json"]
+
+    def _set_active_template(self, template_key):
+        if template_key in self._entry_widgets:
+            self._active_template_key = template_key
+
+    def _insert_selected_tag(self, _event=None):
+        selection = self.tags_listbox.curselection() if getattr(self, "tags_listbox", None) else ()
+        if not selection:
+            return
+        tag_text = str(self.tags_listbox.get(selection[0]))
+        target_entry = self._entry_widgets.get(self._active_template_key)
+        if target_entry is None:
+            return
+        insert_index = target_entry.index(tk.INSERT)
+        current_text = self.template_vars[self._active_template_key].get()
+        updated_text = f"{current_text[:insert_index]}{tag_text}{current_text[insert_index:]}"
+        self.template_vars[self._active_template_key].set(updated_text)
+        target_entry.focus_set()
+        target_entry.icursor(insert_index + len(tag_text))
+
+    def _on_template_changed(self, *_args):
+        self._update_preview_labels()
+
+    @classmethod
+    def _render_template(cls, template_text, parsed_attributes):
+        missing_fields = set()
+
+        def _replace(match_obj):
+            raw_field_name = str(match_obj.group(1) or "").strip()
+            if not raw_field_name:
+                return ""
+            value = parsed_attributes.get(raw_field_name)
+            if value is None:
+                missing_fields.add(raw_field_name)
+                return ""
+            text_value = str(value).strip()
+            if text_value == "":
+                missing_fields.add(raw_field_name)
+            return text_value
+
+        rendered_text = cls.TAG_PATTERN.sub(_replace, str(template_text or ""))
+        return rendered_text.strip(), sorted(missing_fields)
+
+    def _update_preview_labels(self):
+        for key, template_var in self.template_vars.items():
+            template_text = str(template_var.get() or "").strip()
+            if not template_text:
+                self.preview_vars[key].set("Preview: (uses input image base name)")
+                continue
+            rendered_text, missing_fields = self._render_template(template_text, self.parsed_attributes)
+            if missing_fields:
+                self.preview_vars[key].set(
+                    f"Preview: {rendered_text or '(empty)'}   Missing: {', '.join(missing_fields)}"
+                )
+            else:
+                self.preview_vars[key].set(f"Preview: {rendered_text or '(empty)'}")
+
+    def validate(self):
+        invalid_pattern = re.compile(r"[<>:\"/\\|?*]")
+        for label_text, value in (
+            ("Georeferencing JSON", self.georef_json_var.get()),
+            ("Feature exports", self.feature_export_var.get()),
+            ("World files", self.world_file_var.get()),
+        ):
+            cleaned = str(value or "").strip()
+            cleaned_without_tags = self.TAG_PATTERN.sub("", cleaned)
+            if cleaned_without_tags and invalid_pattern.search(cleaned_without_tags):
+                messagebox.showerror(
+                    "Invalid name",
+                    f"{label_text} base name cannot contain path or wildcard characters.",
+                    parent=self,
+                )
+                return False
+        return True
+
+    def apply(self):
+        self.result = {
+            "georef_json": self.georef_json_var.get().strip(),
+            "feature_export": self.feature_export_var.get().strip(),
+            "world_file": self.world_file_var.get().strip(),
+        }
 
 
 class GeoRefActions:
@@ -2126,6 +2378,7 @@ class GeoRefActions:
         self.controller = controller
         self._open_file_active = False
         self._aoi_f2_binding_set = False
+        self._aoi_rect_anchor_point = None
 
     @property
     def callbacks(self):
@@ -2143,6 +2396,8 @@ class GeoRefActions:
             "define_ground_control_point": self.define_ground_control_point,
             "select_identify_tool": self.select_identify_tool,
             "draw_area_of_interest": self.draw_area_of_interest,
+            "draw_area_of_interest_rectangular": self.draw_area_of_interest_rectangular,
+            "draw_area_of_interest_orthogonal": self.draw_area_of_interest_orthogonal,
             "draw_area_of_interest_from_extent": self.draw_area_of_interest_from_extent,
             "set_scale": self.set_scale,
             "set_projection": self.set_projection,
@@ -2151,6 +2406,7 @@ class GeoRefActions:
             "toggle_center_crosshair": self.toggle_center_crosshair,
             "load_file_name_schema": self.load_file_name_schema,
             "clear_file_name_schema": self.clear_file_name_schema,
+            "configure_output_file_names": self.configure_output_file_names,
             "exit": controller.quit,
             "define_ground_control_azimuth": self.define_ground_control_azimuth,
             "toggle_gcp_table": controller.toggle_gcp_table,
@@ -2160,9 +2416,13 @@ class GeoRefActions:
         cleaned = coord_text.strip()
         if not cleaned:
             raise ValueError("Coordinate value is required.")
-        dms_delimiters = (" ", "-", "°", "'", "\"", ":")
-        has_dms_delimiter = any(delimiter in cleaned for delimiter in dms_delimiters)
-        if has_dms_delimiter:
+        direction_tokens = ("N", "S", "E", "W")
+        has_direction_token = any(token in cleaned.upper() for token in direction_tokens)
+        has_dms_symbol = any(symbol in cleaned for symbol in ("°", "'", "\"", ":"))
+        numeric_chunks = cleaned.replace("°", " ").replace("'", " ").replace("\"", " ").replace(":", " ").split()
+        dms_numeric_parts = [part for part in numeric_chunks if part.upper() not in direction_tokens]
+        looks_like_space_delimited_dms = (" " in cleaned) and len(dms_numeric_parts) >= 3
+        if has_direction_token or has_dms_symbol or looks_like_space_delimited_dms:
             default_direction = None
             if axis_label.lower().startswith("y"):
                 default_direction = "N"
@@ -2445,6 +2705,10 @@ class GeoRefActions:
             self._update_area_of_interest_shape()
             if getattr(controller, "_click_mode", None) == "area_of_interest":
                 self._update_area_of_interest_preview()
+            elif getattr(controller, "_click_mode", None) == "area_of_interest_rectangular":
+                self._update_area_of_interest_rectangular_preview()
+            elif getattr(controller, "_click_mode", None) == "area_of_interest_orthogonal":
+                self._update_area_of_interest_orthogonal_preview()
         azimuth_points = getattr(controller, "azimuth_line_points", [])
         if len(azimuth_points) >= 2:
             start_canvas = zoom_widget.image_to_canvas_coords(*azimuth_points[0])
@@ -2575,6 +2839,8 @@ class GeoRefActions:
             controller,
             INPUT_EPSG_OPTIONS,
             initial_epsg_code=getattr(controller, "projection_epsg", None),
+            initial_projection_name=getattr(controller, "projection_value", None),
+            initial_projection_units=getattr(controller, "projection_units", None),
         )
         if dialog_result is None:
             return
@@ -2621,6 +2887,8 @@ class GeoRefActions:
 
     def select_identify_tool(self):
         controller = self.controller
+        self._unbind_area_of_interest_finish_controls()
+        self._aoi_rect_anchor_point = None
         controller._click_mode = "identify"
         controller.set_canvas_cursor("arrow")
         controller.set_active_tool_button("Identify")
@@ -2639,6 +2907,10 @@ class GeoRefActions:
             self.add_ground_control_point(event)
         elif mode == "area_of_interest":
             self.add_area_of_interest_point(event)
+        elif mode == "area_of_interest_rectangular":
+            self.add_area_of_interest_rectangular_point(event)
+        elif mode == "area_of_interest_orthogonal":
+            self.add_area_of_interest_orthogonal_point(event)
         elif mode == "ground_control_azimuth":
             self.start_ground_control_azimuth(event)
         elif mode == "azimuth_draw_reference_origin":
@@ -3117,6 +3389,7 @@ class GeoRefActions:
         controller = self.controller
         self._clear_area_of_interest_preview()
         self._clear_area_of_interest_shape()
+        self._aoi_rect_anchor_point = None
         controller.area_of_interest_points = []
         controller.area_of_interest_map_coords = []
         controller.update_area_of_interest_map_coords()
@@ -3174,16 +3447,204 @@ class GeoRefActions:
         self._reset_area_of_interest_state()
         controller._click_mode = "area_of_interest"
         controller.set_canvas_cursor('crosshair')
-        controller.set_active_tool_button("Draw Area of Interest")
+        controller.set_active_tool_button("Draw AOI - Irregular")
         controller.set_instruction_text(
             "Click to add area of interest points; double-click or press F2 to finish."
         )
         controller.set_message_text(
             "Area of interest tool active. Click to add points; double-click or press F2 to finish."
         )
-        self._bind_area_of_interest_finish_controls()
+        self._bind_area_of_interest_finish_controls(
+            motion_handler=self._on_area_of_interest_motion,
+            double_click_handler=self.finish_area_of_interest,
+            finish_handler=self.finish_area_of_interest,
+        )
         controller.update_area_of_interest_map_coords()
         self._update_area_of_interest_preview()
+
+    def draw_area_of_interest_rectangular(self):
+        controller = self.controller
+        if not self._validate_area_of_interest_requirements():
+            return
+        if not self._prompt_export_existing_aoi():
+            return
+        self._unbind_area_of_interest_finish_controls()
+        self._reset_area_of_interest_state()
+        controller._click_mode = "area_of_interest_rectangular"
+        controller.set_canvas_cursor("crosshair")
+        controller.set_active_tool_button("Draw AOI - Rectangle")
+        controller.set_instruction_text("Click first corner, then click opposite corner to finish a rectangular AOI.")
+        controller.set_message_text(
+            "Rectangular AOI tool active. Click first corner, move cursor, then click opposite corner."
+        )
+        if controller.zoom_widget:
+            controller.zoom_widget.set_motion_handler(self._on_area_of_interest_rectangular_motion)
+            controller.zoom_widget.set_double_click_handler(None)
+
+    def _build_rectangle_points(self, anchor_point, corner_point):
+        x0, y0 = float(anchor_point[0]), float(anchor_point[1])
+        x1, y1 = float(corner_point[0]), float(corner_point[1])
+        return [
+            (x0, y0),
+            (x1, y0),
+            (x1, y1),
+            (x0, y1),
+        ]
+
+    def add_area_of_interest_rectangular_point(self, event):
+        controller = self.controller
+        zoom_widget = getattr(controller, "zoom_widget", None)
+        if not zoom_widget:
+            return
+        pixel_x, pixel_y = zoom_widget.canvas_to_image_coords(event.x, event.y)
+        current_point = (float(pixel_x), float(pixel_y))
+        if self._aoi_rect_anchor_point is None:
+            self._aoi_rect_anchor_point = current_point
+            controller.area_of_interest_points = [current_point]
+            controller.set_message_text("First corner set. Click opposite corner to finish rectangle.")
+            self._update_area_of_interest_rectangular_preview(event)
+            return
+
+        rectangle_points = self._build_rectangle_points(self._aoi_rect_anchor_point, current_point)
+        if abs(rectangle_points[0][0] - rectangle_points[1][0]) < 1e-9 or abs(rectangle_points[0][1] - rectangle_points[3][1]) < 1e-9:
+            messagebox.showerror("Area of Interest", "Rectangle corners must define a non-zero width and height.")
+            return
+        controller.area_of_interest_points = rectangle_points
+        controller.update_area_of_interest_map_coords()
+        self._aoi_rect_anchor_point = None
+        self._clear_area_of_interest_preview()
+        if controller.zoom_widget:
+            controller.zoom_widget.set_motion_handler(None)
+            controller.zoom_widget.set_double_click_handler(None)
+        controller._click_mode = "identify"
+        controller.set_canvas_cursor("arrow")
+        controller.update_info_label()
+        controller.set_active_tool_button("Identify")
+        controller.set_instruction_text("Click the image to report pixel coordinates.")
+        self._update_area_of_interest_shape()
+        controller.set_message_text("Rectangular area of interest created. Identify tool active.")
+
+    def _on_area_of_interest_rectangular_motion(self, event):
+        self._update_area_of_interest_rectangular_preview(event)
+
+    def _update_area_of_interest_rectangular_preview(self, event=None):
+        controller = self.controller
+        zoom_widget = getattr(controller, "zoom_widget", None)
+        if not zoom_widget or getattr(controller, "_click_mode", None) != "area_of_interest_rectangular":
+            self._clear_area_of_interest_preview()
+            return
+        anchor_point = self._aoi_rect_anchor_point
+        if anchor_point is None:
+            self._clear_area_of_interest_preview()
+            return
+        if event is None:
+            return
+        cursor_point = zoom_widget.canvas_to_image_coords(event.x, event.y)
+        preview_points = self._build_rectangle_points(anchor_point, cursor_point)
+        self._draw_area_of_interest_preview_from_points(preview_points)
+
+    def draw_area_of_interest_orthogonal(self):
+        controller = self.controller
+        if not self._validate_area_of_interest_requirements():
+            return
+        if not self._prompt_export_existing_aoi():
+            return
+        self._reset_area_of_interest_state()
+        controller._click_mode = "area_of_interest_orthogonal"
+        controller.set_canvas_cursor("crosshair")
+        controller.set_active_tool_button("Draw AOI - Orthogonal")
+        controller.set_instruction_text(
+            "Click to add AOI points. After the first segment, each new segment is orthogonal to the previous segment. "
+            "Hold Ctrl to place a free-angle segment."
+        )
+        controller.set_message_text(
+            "Orthogonal AOI tool active. Click points; double-click or press F2 to finish. "
+            "Hold Ctrl to bypass orthogonal snapping."
+        )
+        self._bind_area_of_interest_finish_controls(
+            motion_handler=self._on_area_of_interest_orthogonal_motion,
+            double_click_handler=self.finish_area_of_interest,
+            finish_handler=self.finish_area_of_interest,
+        )
+        controller.update_area_of_interest_map_coords()
+        self._update_area_of_interest_orthogonal_preview()
+
+    @staticmethod
+    def _is_orthogonal_override_active(event):
+        state = int(getattr(event, "state", 0) or 0)
+        return bool(state & 0x0004)
+
+    def _snap_point_perpendicular_to_previous_segment(self, origin_point, candidate_point):
+        points = getattr(self.controller, "area_of_interest_points", [])
+        if len(points) < 2:
+            return candidate_point
+        base_start = points[-2]
+        base_end = points[-1]
+        base_dx = float(base_end[0]) - float(base_start[0])
+        base_dy = float(base_end[1]) - float(base_start[1])
+        base_length = math.hypot(base_dx, base_dy)
+        if base_length <= 1e-9:
+            return candidate_point
+        perp_unit_x = -base_dy / base_length
+        perp_unit_y = base_dx / base_length
+        delta_x = float(candidate_point[0]) - float(origin_point[0])
+        delta_y = float(candidate_point[1]) - float(origin_point[1])
+        projection = (delta_x * perp_unit_x) + (delta_y * perp_unit_y)
+        snapped_x = float(origin_point[0]) + (projection * perp_unit_x)
+        snapped_y = float(origin_point[1]) + (projection * perp_unit_y)
+        return (snapped_x, snapped_y)
+
+    def _resolve_orthogonal_candidate_point(self, event):
+        controller = self.controller
+        zoom_widget = getattr(controller, "zoom_widget", None)
+        if not zoom_widget:
+            return None
+        pixel_x, pixel_y = zoom_widget.canvas_to_image_coords(event.x, event.y)
+        candidate_point = (float(pixel_x), float(pixel_y))
+        points = getattr(controller, "area_of_interest_points", [])
+        if len(points) < 2:
+            return candidate_point
+        if self._is_orthogonal_override_active(event):
+            return candidate_point
+        return self._snap_point_perpendicular_to_previous_segment(points[-1], candidate_point)
+
+    def add_area_of_interest_orthogonal_point(self, event):
+        controller = self.controller
+        if getattr(event, "detail", 1) > 1:
+            self.finish_area_of_interest(event)
+            return
+        candidate_point = self._resolve_orthogonal_candidate_point(event)
+        if candidate_point is None:
+            return
+        controller.area_of_interest_points.append(candidate_point)
+        controller.update_area_of_interest_map_coords()
+        count = len(controller.area_of_interest_points)
+        controller.set_message_text(
+            f"Orthogonal AOI point {count} added at ({candidate_point[0]:.1f}, {candidate_point[1]:.1f}). "
+            "Double-click or press F2 to finish."
+        )
+        controller.update_info_label()
+        self._update_area_of_interest_orthogonal_preview(event)
+
+    def _on_area_of_interest_orthogonal_motion(self, event):
+        self._update_area_of_interest_orthogonal_preview(event)
+
+    def _update_area_of_interest_orthogonal_preview(self, event=None):
+        controller = self.controller
+        zoom_widget = getattr(controller, "zoom_widget", None)
+        if not zoom_widget or getattr(controller, "_click_mode", None) != "area_of_interest_orthogonal":
+            self._clear_area_of_interest_preview()
+            return
+        points = getattr(controller, "area_of_interest_points", [])
+        if not points:
+            self._clear_area_of_interest_preview()
+            return
+        preview_points = list(points)
+        if event is not None:
+            candidate_point = self._resolve_orthogonal_candidate_point(event)
+            if candidate_point is not None:
+                preview_points.append(candidate_point)
+        self._draw_area_of_interest_preview_from_points(preview_points)
 
     def draw_area_of_interest_from_extent(self):
         controller = self.controller
@@ -3236,7 +3697,8 @@ class GeoRefActions:
 
     def finish_area_of_interest(self, _event=None):
         controller = self.controller
-        if getattr(controller, "_click_mode", None) != "area_of_interest":
+        current_mode = getattr(controller, "_click_mode", None)
+        if current_mode not in {"area_of_interest", "area_of_interest_orthogonal"}:
             return
         if len(controller.area_of_interest_points) < 3:
             messagebox.showerror("Area of Interest", "At least 3 area of interest points are required.")
@@ -3260,27 +3722,14 @@ class GeoRefActions:
     def _on_area_of_interest_motion(self, event):
         self._update_area_of_interest_preview(event)
 
-    def _update_area_of_interest_preview(self, event=None):
+    def _draw_area_of_interest_preview_from_points(self, image_points):
         controller = self.controller
         zoom_widget = getattr(controller, "zoom_widget", None)
-        if not zoom_widget or getattr(controller, "_click_mode", None) != "area_of_interest":
+        if not zoom_widget or len(image_points) < 2:
             self._clear_area_of_interest_preview()
             return
-        points = getattr(controller, "area_of_interest_points", [])
-        if not points:
-            self._clear_area_of_interest_preview()
-            return
-        canvas_points = [zoom_widget.image_to_canvas_coords(px, py) for px, py in points]
+        canvas_points = [zoom_widget.image_to_canvas_coords(px, py) for px, py in image_points]
         path_points = list(canvas_points)
-        if event is not None:
-            cursor_point = (
-                zoom_widget.canvas.canvasx(event.x),
-                zoom_widget.canvas.canvasy(event.y),
-            )
-            path_points.append(cursor_point)
-        if len(path_points) <= 1:
-            self._clear_area_of_interest_preview()
-            return
         path_points.append(path_points[0])
         coords = []
         for pt in path_points:
@@ -3288,7 +3737,7 @@ class GeoRefActions:
         canvas = zoom_widget.canvas
         preview_item = getattr(controller, "area_of_interest_preview_item", None)
         try:
-            if preview_item and canvas.type(preview_item) == 'line':
+            if preview_item and canvas.type(preview_item) == "line":
                 canvas.coords(preview_item, *coords)
                 canvas.itemconfigure(
                     preview_item,
@@ -3303,11 +3752,27 @@ class GeoRefActions:
                     fill=self.AOI_OUTLINE_COLOR,
                     dash=(4, 3),
                     width=2,
-                    tags=('aoi-preview',),
+                    tags=("aoi-preview",),
                 )
             canvas.tag_raise(controller.area_of_interest_preview_item)
         except Exception:
             self._clear_area_of_interest_preview()
+
+    def _update_area_of_interest_preview(self, event=None):
+        controller = self.controller
+        zoom_widget = getattr(controller, "zoom_widget", None)
+        if not zoom_widget or getattr(controller, "_click_mode", None) != "area_of_interest":
+            self._clear_area_of_interest_preview()
+            return
+        points = getattr(controller, "area_of_interest_points", [])
+        if not points:
+            self._clear_area_of_interest_preview()
+            return
+        preview_image_points = list(points)
+        if event is not None:
+            pixel_x, pixel_y = zoom_widget.canvas_to_image_coords(event.x, event.y)
+            preview_image_points.append((float(pixel_x), float(pixel_y)))
+        self._draw_area_of_interest_preview_from_points(preview_image_points)
 
     def _on_azimuth_motion(self, event):
         controller = self.controller
@@ -3506,15 +3971,23 @@ class GeoRefActions:
                 pass
         controller.area_of_interest_preview_item = None
 
-    def _bind_area_of_interest_finish_controls(self):
+    def _bind_area_of_interest_finish_controls(
+        self,
+        motion_handler=None,
+        double_click_handler=None,
+        finish_handler=None,
+    ):
         controller = self.controller
         self._unbind_area_of_interest_finish_controls()
+        finish_callback = finish_handler or self.finish_area_of_interest
+        motion_callback = motion_handler or self._on_area_of_interest_motion
+        double_click_callback = double_click_handler or finish_callback
         if controller:
-            controller.bind("<F2>", self.finish_area_of_interest)
+            controller.bind("<F2>", finish_callback)
             self._aoi_f2_binding_set = True
         if controller.zoom_widget:
-            controller.zoom_widget.set_motion_handler(self._on_area_of_interest_motion)
-            controller.zoom_widget.set_double_click_handler(self.finish_area_of_interest)
+            controller.zoom_widget.set_motion_handler(motion_callback)
+            controller.zoom_widget.set_double_click_handler(double_click_callback)
 
     def _unbind_area_of_interest_finish_controls(self):
         controller = self.controller
@@ -4365,6 +4838,36 @@ class GeoRefActions:
         self.controller.arcgis_session = existing_session
         return existing_session
 
+    def _refresh_arcgis_access_token_if_possible(self, existing_session=None, portal_url=None, query_text="", status_callback=None):
+        session = existing_session if isinstance(existing_session, dict) else getattr(self.controller, "arcgis_session", None)
+        if not isinstance(session, dict):
+            return None
+
+        resolved_portal_url = str(portal_url or session.get("portal_url", "") or "").strip()
+        oauth_client_id = self._read_arcgis_oauth_client_id(existing_session=session)
+        if not resolved_portal_url or not oauth_client_id:
+            return session
+
+        sso_cache = self._load_arcgis_oauth_cache().get("sso", {})
+        if not self._is_arcgis_sso_cache_compatible(sso_cache, resolved_portal_url, oauth_client_id):
+            return session
+
+        refresh_expires_at = float(sso_cache.get("refresh_token_expires_at", 0) or 0)
+        if refresh_expires_at and time.time() >= refresh_expires_at:
+            return session
+
+        refreshed_session = self._restore_arcgis_sso_session(
+            resolved_portal_url,
+            oauth_client_id,
+            query_text=query_text or session.get("query_text", ""),
+            status_callback=status_callback,
+        )
+        if refreshed_session is not None:
+            self.controller.arcgis_session = refreshed_session
+            self.controller.update_arcgis_status_label()
+            return refreshed_session
+        return session
+
     def _connect_arcgis(self, force_prompt=False):
         controller = self.controller
         controller.arcgis_import_error = None
@@ -4375,6 +4878,7 @@ class GeoRefActions:
             return None
 
         existing_session = getattr(controller, "arcgis_session", None)
+        existing_session = self._refresh_arcgis_access_token_if_possible(existing_session=existing_session)
         if not force_prompt and existing_session and existing_session.get("gis") is not None:
             try:
                 _ = existing_session["gis"].users.me
@@ -5056,6 +5560,79 @@ class GeoRefActions:
             attributes_menu.entryconfigure("Clear File Name Schema", state=menu_state)
         except Exception:
             pass
+        try:
+            attributes_menu.entryconfigure("Set Output File Name Templates...", state=menu_state)
+        except Exception:
+            pass
+
+    def _resolve_output_dialog_basename(self, output_key, image_name):
+        default_base = os.path.splitext(os.path.basename(str(image_name or "")))[0]
+        if not default_base:
+            default_base = "georef_image"
+        if not getattr(self.controller, "file_name_schema", None):
+            return default_base
+        overrides = getattr(self.controller, "output_name_overrides", {}) or {}
+        template_text = str(overrides.get(output_key, "") or "").strip()
+        if not template_text:
+            return default_base
+        parsed_attributes = self._parse_image_name_attributes(image_name)
+        rendered_text, _missing_fields = OutputFileNameDefaultsDialog._render_template(
+            template_text,
+            parsed_attributes,
+        )
+        if not rendered_text:
+            return default_base
+        return rendered_text
+
+    def _extract_file_name_schema_field_names(self):
+        schema = getattr(self.controller, "file_name_schema", None)
+        if not isinstance(schema, dict):
+            return []
+        schema_fields = schema.get("fields")
+        if not isinstance(schema_fields, list):
+            return []
+        field_names = []
+        for field_definition in schema_fields:
+            if isinstance(field_definition, dict):
+                field_name = str(
+                    field_definition.get("name")
+                    or field_definition.get("field")
+                    or field_definition.get("attribute")
+                    or field_definition.get("key")
+                    or ""
+                ).strip()
+            else:
+                field_name = str(field_definition or "").strip()
+            if field_name:
+                field_names.append(field_name)
+        return field_names
+
+    def configure_output_file_names(self):
+        controller = self.controller
+        if not getattr(controller, "file_name_schema", None):
+            messagebox.showinfo(
+                "Output File Name Templates",
+                "Load a file name schema before configuring output file name templates.",
+            )
+            return False
+        current_values = getattr(controller, "output_name_overrides", {}) or {}
+        image_name = controller.current_image_display_name or controller.current_image_path or ""
+        parsed_attributes = self._parse_image_name_attributes(image_name) if image_name else {}
+        schema_field_names = self._extract_file_name_schema_field_names()
+        result = OutputFileNameDefaultsDialog(
+            controller,
+            initial_values=current_values,
+            available_fields=schema_field_names,
+            parsed_attributes=parsed_attributes,
+        ).result
+        if result is None:
+            return False
+        controller.output_name_overrides = {
+            "georef_json": str(result.get("georef_json", "") or "").strip(),
+            "feature_export": str(result.get("feature_export", "") or "").strip(),
+            "world_file": str(result.get("world_file", "") or "").strip(),
+        }
+        return True
 
     def _parse_image_name_attributes(self, image_name):
         controller = self.controller
@@ -5205,6 +5782,11 @@ class GeoRefActions:
         loaded_schema["delimiter"] = str(loaded_schema.get("delimiter", "_"))
         controller.file_name_schema = loaded_schema
         controller.file_name_schema_path = schema_path
+        controller.output_name_overrides = {
+            "georef_json": "",
+            "feature_export": "",
+            "world_file": "",
+        }
         self._set_file_name_schema_menu_state()
         messagebox.showinfo(
             "Load File Name Schema",
@@ -5218,6 +5800,11 @@ class GeoRefActions:
             return False
         controller.file_name_schema = None
         controller.file_name_schema_path = None
+        controller.output_name_overrides = {
+            "georef_json": "",
+            "feature_export": "",
+            "world_file": "",
+        }
         self._set_file_name_schema_menu_state()
         messagebox.showinfo("File Name Schema", "Loaded file name schema cleared.")
         return True
@@ -5233,6 +5820,9 @@ class GeoRefActions:
             controller.current_image_path,
             worldfile_extension,
         )
+        default_worldfile_base = self._resolve_output_dialog_basename("world_file", display_name)
+        if default_worldfile_base:
+            initial_name = f"{default_worldfile_base}.{worldfile_extension}"
         output_path = filedialog.asksaveasfilename(
             title="Export World File",
             defaultextension=f".{worldfile_extension}",
@@ -5349,6 +5939,7 @@ class GeoRefActions:
 
         output_format = dialog_result["format"]
         operation_mode = dialog_result.get("operation_mode", "append")
+        default_export_base = self._resolve_output_dialog_basename("feature_export", image_name)
         if output_format == "ArcGIS Online Hosted Feature Layer" and operation_mode == "new":
             messagebox.showerror(
                 "Export Vector Features",
@@ -5388,7 +5979,7 @@ class GeoRefActions:
                 title="Export GeoPackage",
                 defaultextension=default_extensions.get(output_format, ""),
                 filetypes=filetypes.get(output_format, [("All Files", "*.*")]),
-                initialfile=os.path.splitext(image_name)[0],
+                initialfile=default_export_base,
                 confirmoverwrite=False,
             )
             if not output_path:
@@ -5398,7 +5989,7 @@ class GeoRefActions:
                 title="Export Vector Features",
                 defaultextension=default_extensions.get(output_format, ""),
                 filetypes=filetypes.get(output_format, [("All Files", "*.*")]),
-                initialfile=os.path.splitext(image_name)[0],
+                initialfile=default_export_base,
                 confirmoverwrite=False,
             )
             if not output_path:
@@ -5632,12 +6223,10 @@ class GeoRefActions:
                 return None
             return [float(vector[0]), float(vector[1])]
 
-        initial_name = None
-        if controller.current_image_display_name:
-            initial_name = os.path.splitext(controller.current_image_display_name)[0]
-        elif controller.current_image_path:
-            image_filename = os.path.basename(controller.current_image_path)
-            initial_name = os.path.splitext(image_filename)[0]
+        initial_name = self._resolve_output_dialog_basename(
+            "georef_json",
+            controller.current_image_display_name or controller.current_image_path,
+        )
 
         filename = filedialog.asksaveasfilename(
             title="Save Georeferencing Info",

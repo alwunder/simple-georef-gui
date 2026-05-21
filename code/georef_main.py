@@ -4,7 +4,7 @@ import math
 import multiprocessing as mp
 import os
 import tkinter as tk
-from tkinter import ttk
+from tkinter import scrolledtext, ttk
 
 import numpy as np
 from PIL import Image, ImageTk
@@ -114,7 +114,7 @@ class GeoRefApp(tk.Tk):
         self.current_image_display_name = None
         self.update_window_title()
         self.iconbitmap(default="code/assets/Globe2_f49a.ico")
-        self.geometry("1024x768")
+        self.geometry("1280x896")
         self.option_add('*tearOff', False)
 
         # App state
@@ -162,6 +162,11 @@ class GeoRefApp(tk.Tk):
         }
         self.file_name_schema = None
         self.file_name_schema_path = None
+        self.output_name_overrides = {
+            "georef_json": "",
+            "feature_export": "",
+            "world_file": "",
+        }
         self._temp_pdf_image = None
         self.arcgis_session = None
         self.arcgis_layer_cache = None
@@ -187,7 +192,6 @@ class GeoRefApp(tk.Tk):
         #self.ref_count_text = tk.StringVar(value="Ref Points: 0")
         #self.aoi_count_text = tk.StringVar(value="AOI Points: 0")
         self.georef_info_text = tk.StringVar(value="Open an image to begin georeferencing.")
-        self.aoi_info_text = tk.StringVar(value="No area of interest points.")
         self.aoi_visibility_var = tk.BooleanVar(value=True)
         # Crosshair leg length in display pixels; adjust to taste when experimenting.
         self.center_crosshair_leg_length = 80
@@ -423,7 +427,7 @@ class GeoRefApp(tk.Tk):
 
         # Area of Interest info
         self.aoi_info_frame = ttk.LabelFrame(self.thumbnail_frame, text="Area of Interest:")
-        self.aoi_info_frame.grid(row=7, padx=5, pady=2, sticky="sew")
+        self.aoi_info_frame.grid(row=7, padx=5, pady=2, sticky="nsew")
 
         self.aoi_visibility_check = ttk.Checkbutton(
             self.aoi_info_frame,
@@ -433,16 +437,18 @@ class GeoRefApp(tk.Tk):
         )
         self.aoi_visibility_check.grid(row=0, padx=5, pady=(0, 4), sticky="w")
 
-        self.aoi_info_label = ttk.Label(
+        self.aoi_info_textbox = scrolledtext.ScrolledText(
             self.aoi_info_frame,
-            textvariable=self.aoi_info_text,
-            anchor="w",
-            justify="left",
             width=32,
-            wraplength=230,
+            wrap=tk.WORD,
             font=("Consolas", 8),
+            state=tk.DISABLED,
+            relief="flat",
+            background="systemMenu",
         )
-        self.aoi_info_label.grid(row=1, padx=5, pady=(2, 4), sticky="w")
+        self.aoi_info_textbox.grid(row=1, padx=5, pady=(2, 4), sticky="nsew")
+        self.aoi_info_frame.rowconfigure(1, weight=1)
+        self.aoi_info_frame.columnconfigure(0, weight=1)
 
 
     def set_active_tool_button(self, button_key=None):
@@ -888,7 +894,12 @@ class GeoRefApp(tk.Tk):
             if map_coords is not None:
                 map_text = f"({map_coords[0]:.3f}, {map_coords[1]:.3f})"
             lines.append(f"{idx:>3}: {pixel_text}  map={map_text}")
-        self.aoi_info_text.set("\n".join(lines) if lines else "No area of interest points.")
+        info_text = "\n".join(lines) if lines else "No area of interest points."
+        if getattr(self, "aoi_info_textbox", None):
+            self.aoi_info_textbox.config(state=tk.NORMAL)
+            self.aoi_info_textbox.delete("1.0", tk.END)
+            self.aoi_info_textbox.insert("1.0", info_text)
+            self.aoi_info_textbox.config(state=tk.DISABLED)
 
     def _update_area_of_interest_visibility_control(self):
         if not getattr(self, "aoi_visibility_check", None):

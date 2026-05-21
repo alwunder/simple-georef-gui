@@ -93,8 +93,8 @@ class ZoomPanCanvas(ttk.Frame):
         self.canvas.bind('<Button-5>', self.__wheel)     # Linux down
         self.canvas.bind('<space>', self._spacebar_down)
         self.canvas.bind('<KeyRelease-space>', self._spacebar_up)
-        self.canvas.bind_all('<Control-0>', self._fit_to_window)
-        self.canvas.bind_all('<Control-1>', self._reset_zoom)
+        self.canvas.bind_all('<Control-Key-0>', self._fit_to_window)
+        self.canvas.bind_all('<Control-Shift-Key-0>', self._reset_zoom)
         self.canvas.bind('<Button-3>', self._show_context_menu)
         self.canvas.bind('<Configure>', self._update_status_label, add='+')
         self.canvas.bind('<ButtonRelease-1>', self._update_status_label)
