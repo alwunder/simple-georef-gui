@@ -280,6 +280,10 @@ Repository screenshot placeholders (replace with actual captures for release doc
 
 ## Citation / Credit
 
+This software was developed in part to fulfill requirements of two cooperative agreements with the USGS National Geological and Geophysical Data Preservation Program (NGGDPP) in FY 2024 and FY 2025 under award numbers XXXX and YYYY. While not a part of any of the specified deliverables, it is the intention of the author to make the source code and project available to the public to use and modify the application to suit their purposes. The partial support of the USGS in this endeavor is greatly appreciated.
+
+The original version of the basic code was cobbled together from various sources on the internet including StackExchange, Esri Developer pages, the TkDocs site, among others. Since early 2026, this software and the repository are being developed and managed with the help of OpenAI's ChatGPT Codex.
+
 If this tool supports published work, cite the repository URL, commit/tag used, and creator attribution:
 - Author: Andrew L. Wunderlich
 - Project: SimpleGeorefGUI
