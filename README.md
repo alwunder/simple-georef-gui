@@ -182,62 +182,62 @@ python simple_georef_gui.py
 - When a file-name schema is loaded, `Attributes -> Set Output File Name Templates...` can be used to build output names with schema tags (for example `<attr1>_<attr5>_AOI_<attr2>`) for georeferencing JSON, vector export, and world file dialogs.
 
 ## AGOL Support
-If using a custom, non-public AGOL map for the map picker dialog or if the AGOL hosted feature layer option is used in the export dialog, signing in to ArcGIS Online is required.
+If using a custom, non-public AGOL map for the map location picker or if the AGOL hosted feature layer option is used in the export dialog, signing in to ArcGIS Online is required.
 
-The application handles both direct credential (single-user) sign-in as well as organizational accounts that utilize an SSO OAuth/browser-based authentication through your org’s SSO controls.
+The application handles both direct credential (single-user) sign-in as well as organizational accounts that utilize an SSO OAuth 2.0/browser-based authentication through your org’s SSO controls.
 
-Once authenticated, the same token can be used for both the map picker and the export dialog. Tokens issued via single-user and SSO sign-in are stored in `code/georef_arcgis_oauth_session.json` and are typically valid for up to two weeks.
+Once authenticated, the same token can be used for both the map location picker and the export dialog. Tokens issued via single-user and SSO sign-in are stored in `code/georef_arcgis_oauth_session.json` and are typically valid for two weeks.
 
 When the AGOL export to hosted feature layer option is used, a search targets *all* editable feature content, including content shared via group membership, and is not restricted only to layers owned by the signed-in user.
 
 ### Map Picker Settings
-The map picker dialog (via `code/georef_portal_settings.json`) uses the following variables to support using an AGOL web map for picking map reference points:
+The map picker dialog uses the following variables (stored in `code/georef_portal_settings.json`) to support using an AGOL web map for picking map reference points:
 - `portal_url` (can be an organizational or public portal URL)
 - `username` (stored here for repeated single-user AGOL sign-in; not required for public AGOL or HTTPS REST endpoint maps)
 - `webmap_id` (required for AGOL maps)
 - `oauth_client_id` (required for browser/SSO sign-in to AGOL, see **SSO method** section below)
 - `oauth_client_secret` (not required for browser/SSO sign-in; may be required for access to certain AGOL features)
-- `oauth_redirect_uri` (http://127.0.0.1:8765/oauth/callback)
+- `oauth_redirect_uri` (required to dynamically collect the auth token and must be defined in the AGOL OAuth item settings; this app uses http://127.0.0.1:8765/oauth/callback)
 - `oauth_expiration_minutes` (20160 = 2 weeks)
 - `_alt_id` (optional fallback for AGOL if `webmap_id` is not available; point this to a known public `webmap_id`)
 
-Setting the portal URL to a public REST endpoint precludes the use of all other settings. If using a public AGOL webmap ID, no login or tokens are required.
+Setting the map location picker portal URL to a public REST endpoint precludes the use of all other settings. If using a public AGOL webmap ID, no login or tokens are required.
 
-If you are using a private or organizational AGOL webmap to drive the map picker dialog, you will need AGOL credentials to obtain authorization to use the service.
+If you are using a private or organizational AGOL webmap to drive the map location picker, you will need AGOL credentials to obtain authorization to use the service.
 
 ### Explanation of supported sign-in methods
 The AGOL sign-in dialog provides two paths:
 - `Sign In` for individual username/password accounts
-- `Single Sign-On (via Browser)` for SSO/OAuth organizational accounts
+- `Single Sign-On (via Browser)` for SSO authenticated organizational accounts
 
-To use SSO, the `oauth_client_id` variable must be populated with a valid ArcGIS Online OAuth app client ID.
+To use SSO, the `oauth_client_id` variable *must* be populated with a valid ArcGIS Online OAuth 2.0 app client ID.
 
 #### Username/password method:
 - The app directly asks for portal_url, username, and password.
 - A call is made to the ArcGIS API as `GIS(portal_url, username, password)`.
 - Authentication is handled as a direct credential login from the app itself.
-- The token is stored in `code/georef_arcgis_oauth_session.json` for use as long as it remains valid.
-- Works for local/single-user/non-SSO AGOL accounts.
+- The returned token is stored in `code/georef_arcgis_oauth_session.json` and can be used as long as it remains valid.
+- Works for single-user AGOL accounts only.
 
-#### SSO method (browser/OAuth):
-- The app asks for `portal_url` and uses `oauth_client_id` (an OAuth 2.0 Credential created in AGOL; see![Introduction to user authentication](https://developers.arcgis.com/documentation/security-and-authentication/user-authentication/ "Introduction to user authentication") on the Esri Developer website.
-- If `oauth_redirect_uri` is a registered loopback callback URL (for example `http://127.0.0.1:8765/oauth/callback`); the app uses the loopback to capture the authorization response automatically.
+#### SSO method (via browser/OAuth):
+- The app requires a `portal_url` and `oauth_client_id` (an OAuth 2.0 Credential created in AGOL; see [Introduction to user authentication](https://developers.arcgis.com/documentation/security-and-authentication/user-authentication/) on the Esri Developer website).
+- If `oauth_redirect_uri` is a registered loopback (callback) URL in the AGOL OAuth 2.0 item settings (for example `http://127.0.0.1:8765/oauth/callback`) the app uses the loopback to capture the authorization response automatically.
 - A browser window is opened and sign-in happens through your organization’s identity provider (SSO/MFA/conditional access).
 - If the browser does not launch, the dialog includes a `Copy Sign-In URL` button so the URL can be opened manually.
-- After sign-in, OAuth returns an authorization code, and the app exchanges that for a GIS session token using PKCE.
+- After sign-in, OAuth returns an authorization code, and the app exchanges that for an authentication token using PKCE.
 - No password is typed into this app; identity policy is enforced by your org’s SSO system.
 
 #### Authentication handling and persistence:
 - After either method succeeds, the app stores an authenticated GIS session token.
-- The token is used by the map picker (if targeting a non-public AGOL webmap ID) and ArcGIS Online hosted feature layer export workflows.
+- The token is used by the map location picker (if targeting a non-public AGOL webmap ID) and ArcGIS Online hosted feature layer export workflows.
 - Access tokens are short-lived (often ~30 minutes); the app uses refresh tokens and refresh-token exchange when available to keep browser sign-in sessions active.
-- On later launches, the app attempts to restore sign-in from that local cache until refresh token expiration.
-- For direct username/password sign-in, the current access token is also cached and reused on restart while still valid.
+- On later launches, the app attempts to restore sign-in from the local cache until refresh token expiration.
+- For direct username/password sign-in, the current access token is also cached and reused on restart while valid.
 - Use `File -> ArcGIS Online Sign Out` to clear the current ArcGIS session and local token cache to switch accounts or for security purposes.
 
 #### SSO configuration:
 - `oauth_client_secret` is optional. For desktop/native-style sign-in using authorization code + PKCE, a client secret is typically not required.
-- `oauth_redirect_uri` defaults to `urn:ietf:wg:oauth:2.0:oob`. For automatic callback capture, set this to a registered loopback redirect URL.
+- `oauth_redirect_uri` defaults to `urn:ietf:wg:oauth:2.0:oob` if left blank. For automatic callback capture, set this to a registered loopback redirect URL.
 - `oauth_expiration_minutes` defaults to `20160` (two weeks).
 - For SSO sign-in, OAuth refresh-token session data is stored in `code/georef_arcgis_oauth_session.json`.
 
