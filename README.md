@@ -11,6 +11,29 @@ Use it when you have an image or PDF with no usable spatial reference and you wa
 - export world files, TIFF copies, georeferencing session data, or vector AOI features,
 - optionally use an ArcGIS Online or REST-service-based map picker to choose reference locations.
 
+## Table of Contents
+
+- [Who This Is For](#who-this-is-for)
+- [What The App Can Do](#what-the-app-can-do)
+- [Screenshots](#screenshots)
+- [Quick Start](#quick-start)
+- [First Georeferencing Tutorial](#first-georeferencing-tutorial)
+- [Primer: How Georeferencing Works](#primer-how-georeferencing-works)
+- [Understanding The GCP Table](#understanding-the-gcp-table)
+- [Menu And Toolbar Reference](#menu-and-toolbar-reference)
+- [Common Workflows](#common-workflows)
+- [Export Options](#export-options)
+- [File-Name Schemas And Output Name Templates](#file-name-schemas-and-output-name-templates)
+- [Map Picker](#map-picker)
+- [ArcGIS Online Sign-In](#arcgis-online-sign-in)
+- [Installation Details And Optional Dependencies](#installation-details-and-optional-dependencies)
+- [Troubleshooting Quick Reference](#troubleshooting-quick-reference)
+- [Known Limitations](#known-limitations)
+- [Manual Verification / Release Smoke Test](#manual-verification--release-smoke-test)
+- [Repository Layout](#repository-layout)
+- [Citation / Credit](#citation--credit)
+- [License](#license)
+
 ## Who This Is For
 
 SimpleGeorefGUI is intended for:
