@@ -91,7 +91,7 @@ Treat this file as sensitive:
 
 Access tokens are usually short-lived. Browser/SSO workflows may use refresh-token exchange when available to keep sessions active until refresh-token expiration. On later launches, the app attempts to restore sign-in from the local cache when possible.
 
-Use **File -> ArcGIS Online Sign Out** to clear the current ArcGIS session and local token cache when switching accounts or cleaning up for security.
+Use **File → ArcGIS Online Sign Out** to clear the current ArcGIS session and local token cache when switching accounts or cleaning up for security.
 
 ## Troubleshooting
 
@@ -101,4 +101,4 @@ Use **File -> ArcGIS Online Sign Out** to clear the current ArcGIS session and l
 | Browser sign-in succeeds but app does not receive token | Confirm `oauth_redirect_uri` is registered exactly in the OAuth app settings. |
 | Private map does not load | Confirm the signed-in account can access the web map and all layers. |
 | Hosted feature export cannot find a target layer | Confirm the account can edit the target feature layer and that the layer is shared appropriately. |
-| Need to switch users | Use **File -> ArcGIS Online Sign Out** and sign in again. |
+| Need to switch users | Use **File → ArcGIS Online Sign Out** and sign in again. |

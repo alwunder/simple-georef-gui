@@ -142,9 +142,9 @@ python simple_georef_gui.py
 
 ### 5. Try the basic workflow
 
-1. Open an image with **File -> Open Image...**.
-2. Set the projection / EPSG code with **Georeference -> Set Projection**.
-3. Add at least 3 ground control points with **Georeference -> Add Ground Control Point**.
+1. Open an image with **File → Open Image...**.
+2. Set the projection / EPSG code with **Georeference → Set Projection**.
+3. Add at least 3 ground control points with **Georeference → Add Ground Control Point**.
 4. Review residuals and RMS error in the GCP table.
 5. Draw an AOI if needed.
 6. Export a world file, TIFF image, georeferencing JSON, or vector AOI features.
@@ -153,11 +153,11 @@ python simple_georef_gui.py
 
 ### Step 1: Open an image
 
-Use **File -> Open Image...** to select the scanned map, drawing, image, or supported PDF page you want to georeference. After the image opens, use the zoom tools to inspect likely control point locations.
+Use **File → Open Image...** to select the scanned map, drawing, image, or supported PDF page you want to georeference. After the image opens, use the zoom tools to inspect likely control point locations.
 
 ### Step 2: Set the projection / EPSG code
 
-Use **Georeference -> Set Projection** to choose the coordinate reference system (CRS) for the map coordinates you will enter. In beginner terms, the CRS tells the app what coordinate system your typed or picked map coordinates belong to.
+Use **Georeference → Set Projection** to choose the coordinate reference system (CRS) for the map coordinates you will enter. In beginner terms, the CRS tells the app what coordinate system your typed or picked map coordinates belong to.
 
 Examples:
 
@@ -180,7 +180,7 @@ For standard georeferencing:
 
 ### Step 4: Review residuals and RMS error
 
-Use **Georeference -> Toggle GCP Table** to show the control point table. The table helps you evaluate the current fit and identify points that may have mistyped coordinates or poor placement. See [Understanding The GCP Table](#understanding-the-gcp-table) for more detail.
+Use **Georeference → Toggle GCP Table** to show the control point table. The table helps you evaluate the current fit and identify points that may have mistyped coordinates or poor placement. See [Understanding The GCP Table](#understanding-the-gcp-table) for more detail.
 
 ### Step 5: Draw an area of interest
 
@@ -338,13 +338,13 @@ Use this when you need GIS polygons representing selected areas or the image foo
 
 1. Open and georeference the image.
 2. Draw an AOI or create one from the image extent.
-3. Choose **File -> Export Vector Features...**.
+3. Choose **File → Export Vector Features...**.
 4. Select the output format and export location.
 5. Add schema-derived attributes or append to compatible datasets when needed.
 
 ### Workflow D: Save and reload a project
 
-Use **Georeference -> Save Georeferencing Info...** to save the current session as JSON. Use **Georeference -> Load Georeferencing Info...** to reopen that work later.
+Use **Georeference → Save Georeferencing Info...** to save the current session as JSON. Use **Georeference → Load Georeferencing Info...** to reopen that work later.
 
 ## Export Options
 
@@ -395,10 +395,10 @@ a schema can extract values such as county, quadrangle, year, and map ID. Those 
 
 Basic process:
 
-1. Choose **Attributes -> Load File Name Schema...**.
+1. Choose **Attributes → Load File Name Schema...**.
 2. Open an image whose name matches the schema.
 3. Review or use the parsed attributes during export.
-4. Choose **Attributes -> Set Output File Name Templates...**.
+4. Choose **Attributes → Set Output File Name Templates...**.
 5. Use schema tags in output templates, such as `<county>_<quad>_AOI`.
 
 For a fuller explanation, examples, and troubleshooting, see [File-Name Schemas And Output Templates](docs/file_name_schema.md).
@@ -430,7 +430,7 @@ The app supports:
 - username/password sign-in for individual accounts,
 - browser-based SSO sign-in for organizations that use OAuth 2.0.
 
-For SSO, your organization must provide or configure an ArcGIS OAuth client ID. Token and refresh-token session data may be stored locally in `code/georef_arcgis_oauth_session.json`; do not share that file. Use **File -> ArcGIS Online Sign Out** to clear the current ArcGIS session and local token cache.
+For SSO, your organization must provide or configure an ArcGIS OAuth client ID. Token and refresh-token session data may be stored locally in `code/georef_arcgis_oauth_session.json`; do not share that file. Use **File → ArcGIS Online Sign Out** to clear the current ArcGIS session and local token cache.
 
 For full OAuth, SSO, redirect URI, token cache, and troubleshooting details, see [ArcGIS Online Authentication](docs/arcgis_online_auth.md).
 

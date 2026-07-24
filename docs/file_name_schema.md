@@ -32,11 +32,11 @@ A schema tells the app how to split or interpret those parts.
 
 ## Basic Workflow
 
-1. Choose **Attributes -> Load File Name Schema...**.
+1. Choose **Attributes → Load File Name Schema...**.
 2. Select the schema JSON file.
 3. Open an image whose file name matches the schema.
 4. Use parsed attributes during vector export or output naming.
-5. Choose **Attributes -> Set Output File Name Templates...** to configure output names.
+5. Choose **Attributes → Set Output File Name Templates...** to configure output names.
 
 ## Output Name Templates
 
