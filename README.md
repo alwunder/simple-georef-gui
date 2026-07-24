@@ -508,4 +508,4 @@ If this tool supports published work, cite the repository URL, commit/tag used, 
 
 ## License
 
-This project is licensed under the MIT License. See [LICENSE](LICENSE).
+This project is licensed under the Creative Commons CC0-1.0 license. See [LICENSE](LICENSE).
