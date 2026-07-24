@@ -1,26 +1,466 @@
 # SimpleGeorefGUI
 
-SimpleGeorefGUI is a Python desktop application for georeferencing scanned map images and exporting geospatial outputs from a point-and-click Tkinter workflow.
+SimpleGeorefGUI is a point-and-click desktop tool for placing scanned maps, drawings, and other image files into real-world map coordinates. It is designed for users who need a lightweight georeferencing workflow without starting in a full GIS package.
 
-## Purpose
+Use it when you have an image or PDF with no usable spatial reference and you want to:
 
-Many scanned maps and legacy map images have no spatial reference metadata. This tool helps you:
-- assign control points
-- solve an affine georeferencing transform
-- inspect residuals
-- define an area of interest (AOI)
-- export geospatial outputs
+- add ground control points (GCPs),
+- solve a georeferencing transform,
+- review control point residuals and RMS error,
+- draw an area of interest (AOI),
+- export world files, TIFF copies, georeferencing session data, or vector AOI features,
+- optionally use an ArcGIS Online or REST-service-based map picker to choose reference locations.
 
-## Key Features
+## Who This Is For
 
-- Open image or PDF sources for georeferencing.
-- Standard GCP workflow (least-squares affine from 3+ enabled GCPs).
-- Synthetic workflow (single GCP + scale + azimuth).
-- Interactive zoom/pan canvas with coordinate identify mode.
-- AOI drawing support for freeform polygon, rectangular, orthogonal, and image-extent workflows.
-- Save/load georeferencing session data (`.json`).
-- TIFF export with compression options and optional world file / GeoTIFF tags.
-- Vector AOI export to GeoJSON, KML/KMZ, Shapefile, GeoPackage, File GDB feature class, or ArcGIS Online hosted feature layer (dependency-dependent).
+SimpleGeorefGUI is intended for:
+
+- GIS users who need a focused georeferencing utility,
+- archive, library, and map-collection staff working with scanned maps,
+- geologists, historians, planners, researchers, and students who need map outlines or image footprints,
+- beginners who want a guided workflow before moving into more advanced GIS software.
+
+It is most useful when:
+
+- your source material is an image or PDF,
+- you know several real-world coordinates on the map,
+- or you can estimate placement from one known point plus map scale and rotation.
+
+## What The App Can Do
+
+### Open source material
+
+- Open raster images such as PNG, JPEG, and TIFF.
+- Open PDF pages when PyMuPDF is installed.
+
+### Georeference an image
+
+- Use a standard GCP workflow with 3 or more enabled control points.
+- Use a synthetic workflow with one known point, map scale, and azimuth.
+- View the GCP table to inspect point residuals and total RMS error.
+- Save and reload georeferencing session data as JSON.
+
+### Draw and export areas of interest
+
+- Draw irregular AOI polygons.
+- Draw rectangular AOIs.
+- Draw orthogonal AOIs.
+- Use the full image extent as an AOI.
+- Export AOI polygons to supported vector formats.
+
+### Export results
+
+- Export world files.
+- Save TIFF image copies.
+- Export georeferencing session JSON.
+- Export vector AOI features to GeoJSON, KML/KMZ, Shapefile, OGC GeoPackage, File Geodatabase feature class, or ArcGIS Online hosted feature layer when the required dependencies and services are available.
+
+## Screenshots
+
+Repository screenshot placeholders (replace with actual captures for release docs):
+
+- `docs/screenshots/main-window.png`
+
+  ![Image showing main application interface with a loaded image, control points and table, and area of interest identified](docs/screenshots/main-window.png "Screenshot of SimpleGeorefGUI main window")
+
+- `docs/screenshots/gcp-workflow.png`
+
+  ![Image showing GCP workflow with a loaded image](docs/screenshots/gcp-workflow.png "Screenshot of SimpleGeorefGUI Add GCP dialog")
+
+- `docs/screenshots/aoi-export.png`
+
+  ![Image showing AOI export with a loaded image and AOI drawn](docs/screenshots/aoi-export.png "Screenshot of SimpleGeorefGUI Export dialog")
+
+## Quick Start
+
+### 1. Install Python
+
+Use Python 3.10 or newer with Tkinter support. The workflow is best supported on Windows, but the core Python application can also run on macOS and Linux when required libraries are available.
+
+### 2. Create and activate a virtual environment
+
+Windows:
+
+```bash
+python -m venv .venv
+.venv\Scripts\activate
+```
+
+macOS/Linux:
+
+```bash
+python3 -m venv .venv
+source .venv/bin/activate
+```
+
+### 3. Install dependencies
+
+Most users should start with the core dependencies:
+
+```bash
+pip install -r requirements-core.txt
+```
+
+Install optional dependencies only if you need embedded map picker, advanced vector export, ArcGIS Online, or ArcGIS Pro/File Geodatabase workflows:
+
+```bash
+pip install -r requirements-all.txt
+```
+
+See [Installation Details And Optional Dependencies](#installation-details-and-optional-dependencies) for feature-specific notes.
+
+### 4. Run the application
+
+From the repository root:
+
+```bash
+python simple_georef_gui.py
+```
+
+### 5. Try the basic workflow
+
+1. Open an image with **File -> Open Image...**.
+2. Set the projection / EPSG code with **Georeference -> Set Projection**.
+3. Add at least 3 ground control points with **Georeference -> Add Ground Control Point**.
+4. Review residuals and RMS error in the GCP table.
+5. Draw an AOI if needed.
+6. Export a world file, TIFF image, georeferencing JSON, or vector AOI features.
+
+## First Georeferencing Tutorial
+
+### Step 1: Open an image
+
+Use **File -> Open Image...** to select the scanned map, drawing, image, or supported PDF page you want to georeference. After the image opens, use the zoom tools to inspect likely control point locations.
+
+### Step 2: Set the projection / EPSG code
+
+Use **Georeference -> Set Projection** to choose the coordinate reference system (CRS) for the map coordinates you will enter. In beginner terms, the CRS tells the app what coordinate system your typed or picked map coordinates belong to.
+
+Examples:
+
+- `EPSG:4326` for longitude/latitude in decimal degrees,
+- `EPSG:3857` for Web Mercator coordinates,
+- a local StatePlane, UTM, or other projected CRS when your map coordinates are in feet or meters.
+
+Projected coordinate systems with linear units such as meters or feet are usually easier for interpreting RMS error than degree-based systems.
+
+### Step 3: Add ground control points
+
+A ground control point is a link between a location on the image and the same location in real-world map coordinates. Good GCPs are clearly identifiable locations such as road intersections, survey markers, grid ticks, section corners, or other durable features.
+
+For standard georeferencing:
+
+- 3 enabled GCPs are the mathematical minimum for an affine transform.
+- 4 or more points are usually better because they provide redundancy and make errors easier to detect.
+- Points should be spread across the image instead of clustered in one corner.
+- Avoid fuzzy, interpreted, or changed features when better control points are available.
+
+### Step 4: Review residuals and RMS error
+
+Use **Georeference -> Toggle GCP Table** to show the control point table. The table helps you evaluate the current fit and identify points that may have mistyped coordinates or poor placement. See [Understanding The GCP Table](#understanding-the-gcp-table) for more detail.
+
+### Step 5: Draw an area of interest
+
+AOIs are optional polygons that can be exported as vector features. You can draw a custom polygon, rectangle, orthogonal polygon, or use the full image extent.
+
+### Step 6: Export results
+
+Choose the export type that matches your next step:
+
+- use a world file if another GIS package will place the image from a sidecar transform file,
+- use georeferencing JSON if you want to reopen the session in SimpleGeorefGUI,
+- use vector export if you need AOI polygons,
+- use TIFF export if you need a TIFF copy of the source image.
+
+## Primer: How Georeferencing Works
+
+SimpleGeorefGUI estimates an affine transform that converts image pixel coordinates into map coordinates.
+
+In plain language, the transform estimates how to:
+
+- move the image,
+- scale the image,
+- rotate the image,
+- and account for simple skew or shear.
+
+A simplified affine transform looks like this:
+
+```text
+map_x = A * pixel_x + B * pixel_y + C
+map_y = D * pixel_x + E * pixel_y + F
+```
+
+The app solves those values from your enabled GCPs. In the standard workflow, 3 enabled GCPs are required because the transform has six unknown values. Additional enabled GCPs allow a least-squares solution, which means the app finds the best overall fit across all enabled points rather than forcing every point to fit perfectly.
+
+An affine transform is useful for scanned maps that mainly need translation, scale, rotation, and minor skew correction. It cannot fully correct rubber-sheet distortion, torn paper, severe lens distortion, or maps where different parts of the image need different local corrections.
+
+## Understanding The GCP Table
+
+The GCP table is where you review the control points used to solve the transform.
+
+### Enabled and disabled points
+
+Enabled points are included in the transform calculation. Disabled points can be kept in the table for reference without affecting the current solution. This is useful when testing whether a suspicious point is hurting the fit.
+
+### Residuals
+
+A residual is the difference between:
+
+- the real-world coordinate you entered or picked for a GCP,
+- and the coordinate predicted by the current affine transform for that same image pixel.
+
+A large residual may mean the image click was slightly off, the map coordinate was mistyped, the point is not as reliable as expected, or the scanned map has local distortion.
+
+### RMS error
+
+RMS means root mean square. It summarizes the overall residual size for the enabled GCPs.
+
+Lower is generally better, but RMS error must be interpreted in the coordinate units of the selected CRS:
+
+- In a meter-based CRS, an RMS of `5` means about 5 map units, usually meters.
+- In a foot-based CRS, an RMS of `5` means about 5 feet.
+- In a degree-based CRS, values are degrees and are harder to interpret directly.
+
+A low RMS is not a guarantee that the whole image is perfectly georeferenced. It mainly tells you how well the enabled GCPs fit the chosen affine model. Accuracy is usually strongest near well-distributed control points and weaker far outside the area bounded by those points.
+
+### If RMS error looks too high
+
+Try the following:
+
+1. Check for transposed, missing, or mistyped coordinates.
+2. Confirm that each image click and map coordinate refer to the same physical feature.
+3. Disable one suspect point and see whether the fit improves.
+4. Add more points near image corners or under-controlled areas.
+5. Avoid using all points along one line or in one small part of the image.
+6. Confirm that the selected EPSG code uses the units and coordinate order you expect.
+
+## Menu And Toolbar Reference
+
+### File menu
+
+| Menu item | What it does | When to use it |
+| --- | --- | --- |
+| **Open Image...** | Opens an image or supported PDF. | Start a new georeferencing session. |
+| **Save As TIFF Image...** | Saves the current image as a TIFF copy. | Create a TIFF output from the opened source. |
+| **Export World File...** | Writes a world file for the current georeferencing transform. | Use another GIS application to place the image from a sidecar transform file. |
+| **Export Vector Features...** | Exports AOI polygons or image extent features. | Save drawn areas for GIS use. |
+| **ArcGIS Online Sign Out** | Clears the current ArcGIS Online session and local token cache. | Switch accounts or remove saved access. |
+| **Exit** | Closes the application. | End the session. |
+
+### View menu
+
+| Menu item | What it does |
+| --- | --- |
+| **Zoom to Full Extent** | Fits the full image in the display. |
+| **Zoom 1:1 Resolution** | Shows image pixels at a 1:1 screen-to-image view centered on the current view. |
+| **Zoom In** | Zooms in. |
+| **Zoom Out** | Zooms out. |
+
+### Georeference menu
+
+| Menu item | What it does |
+| --- | --- |
+| **Set Projection** | Sets the EPSG coordinate reference system for map coordinates. |
+| **Toggle GCP Table** | Shows or hides the ground control point table. |
+| **Measure Image Scale** | Measures a scale bar or known distance for the synthetic workflow. |
+| **Add Single GCP / Azimuth** | Adds one known point and azimuth line for the synthetic workflow. |
+| **Add Ground Control Point** | Adds a standard GCP with image and map coordinates. |
+| **Draw Irregular Area of Interest** | Draws a custom multi-point AOI polygon. |
+| **Draw Rectangular Area of Interest** | Draws a rectangular AOI from corner clicks. |
+| **Draw Orthogonal Area of Interest** | Draws an AOI with orthogonal segments; use Ctrl for a free-angle segment when prompted by the tool. |
+| **Area of Interest from Image Extent** | Creates an AOI from the full transformed image footprint. |
+| **Load Georeferencing Info...** | Loads a previously saved georeferencing JSON session. |
+| **Save Georeferencing Info...** | Saves the current georeferencing session as JSON. |
+
+### Attributes menu
+
+| Menu item | What it does |
+| --- | --- |
+| **Load File Name Schema...** | Loads a schema used to decode structured source file names into attributes. |
+| **Clear File Name Schema** | Removes the currently loaded file-name schema. |
+| **Set Output File Name Templates...** | Configures output naming templates that can use schema-derived tags. |
+
+### Toolbar buttons
+
+The toolbar duplicates common menu actions for faster access. Hover over a toolbar button to see its tooltip. Common toolbar actions include open image, save TIFF, zoom tools, identify, set CRS, toggle the GCP table, measure scale, add standard or synthetic GCPs, draw AOIs, load/save georeferencing JSON, export a world file, and export vector features.
+
+## Common Workflows
+
+### Workflow A: Standard GCP georeferencing
+
+Use this when you know 3 or more real-world coordinates on the map.
+
+1. Open the image.
+2. Set the CRS / EPSG code.
+3. Add at least 3 GCPs.
+4. Review residuals and RMS error.
+5. Add, disable, or correct points as needed.
+6. Save georeferencing JSON.
+7. Export a world file, TIFF, or vector AOI features.
+
+### Workflow B: Synthetic single-point / scale / azimuth georeferencing
+
+Use this when you have one known point plus a known scale and map rotation direction.
+
+1. Open the image.
+2. Set the CRS / EPSG code.
+3. Use **Measure Image Scale** to measure a known distance or scale bar.
+4. Use **Add Single GCP / Azimuth** to place one known point and define orientation.
+5. Review the result using identify or AOI tools.
+6. Save georeferencing JSON or export outputs.
+
+### Workflow C: AOI export
+
+Use this when you need GIS polygons representing selected areas or the image footprint.
+
+1. Open and georeference the image.
+2. Draw an AOI or create one from the image extent.
+3. Choose **File -> Export Vector Features...**.
+4. Select the output format and export location.
+5. Add schema-derived attributes or append to compatible datasets when needed.
+
+### Workflow D: Save and reload a project
+
+Use **Georeference -> Save Georeferencing Info...** to save the current session as JSON. Use **Georeference -> Load Georeferencing Info...** to reopen that work later.
+
+## Export Options
+
+### Georeferencing session JSON
+
+Use georeferencing JSON to save your SimpleGeorefGUI work and reopen it later. This is the best option for preserving an editable session with control points and related settings.
+
+### World file
+
+A world file is a small sidecar text file that stores the affine transform needed to place the image in map coordinates. World files are useful for GIS programs that can read image files plus matching transform files.
+
+Important notes:
+
+- A world file stores placement information, not usually the full CRS definition.
+- The receiving GIS may also need to be told the correct CRS.
+- World files are compact and portable, but they are not a complete project record.
+
+### TIFF / GeoTIFF-related output
+
+Use TIFF output when you need a TIFF copy of the source image. TIFF and GeoTIFF support can depend on Python packages and system-level TIFF tooling in some environments. If TIFF export fails while the rest of the app works, see [TIFF Export Notes](docs/tiff_export_notes.md).
+
+### Vector AOI export
+
+Use vector export when you need polygons representing a custom AOI or the transformed image extent.
+
+Supported vector export formats include:
+
+| Format | Best for | Notes |
+| --- | --- | --- |
+| GeoJSON | Simple sharing, web maps, lightweight GIS exchange | Easy to inspect and widely supported. |
+| KML/KMZ | Google Earth-style viewing | Useful for quick visualization. |
+| Shapefile | Older GIS workflows | Creates multiple sidecar files and has field-name limitations. |
+| OGC GeoPackage | Modern single-file GIS exchange | Good default for desktop GIS users. |
+| File Geodatabase feature class | ArcGIS Pro geodatabase workflows | Requires an ArcGIS/ArcPy-capable environment. |
+| ArcGIS Online Hosted Feature Layer | Sharing AOIs to ArcGIS Online | Requires sign-in, permissions, and ArcGIS Online dependencies. |
+
+## File-Name Schemas And Output Name Templates
+
+SimpleGeorefGUI can read information from structured source file names and use that information in exported feature attributes or output file names.
+
+For example, if your scanned maps follow a naming pattern such as:
+
+```text
+COUNTY_QUAD_YEAR_MAPID.png
+```
+
+a schema can extract values such as county, quadrangle, year, and map ID. Those values can then be used as vector attributes or output name tags.
+
+Basic process:
+
+1. Choose **Attributes -> Load File Name Schema...**.
+2. Open an image whose name matches the schema.
+3. Review or use the parsed attributes during export.
+4. Choose **Attributes -> Set Output File Name Templates...**.
+5. Use schema tags in output templates, such as `<county>_<quad>_AOI`.
+
+For a fuller explanation, examples, and troubleshooting, see [File-Name Schemas And Output Templates](docs/file_name_schema.md).
+
+## Map Picker
+
+The map picker lets you click a web map and send map coordinates back to SimpleGeorefGUI. Use it when you know the approximate location of your scanned map and want to pick reference coordinates from an online map.
+
+How it works:
+
+1. The app opens an embedded browser window.
+2. The map picker loads the configured map source.
+3. You click a location in the map picker.
+4. The clicked map coordinate is returned to the georeferencing workflow.
+
+The map picker can be configured for public ArcGIS Online web maps, private or organization ArcGIS Online web maps, or compatible public REST endpoints depending on your settings and access needs. The app also keeps a local map picker state cache so the picker can remember previous map/window settings.
+
+For configuration examples and details about custom maps or REST services, see [Map Picker Configuration](docs/map_picker.md).
+
+## ArcGIS Online Sign-In
+
+You only need to sign in to ArcGIS Online when:
+
+- the map picker uses a private or organization-only ArcGIS Online web map,
+- or you export AOI features to an ArcGIS Online hosted feature layer.
+
+The app supports:
+
+- username/password sign-in for individual accounts,
+- browser-based SSO sign-in for organizations that use OAuth 2.0.
+
+For SSO, your organization must provide or configure an ArcGIS OAuth client ID. Token and refresh-token session data may be stored locally in `code/georef_arcgis_oauth_session.json`; do not share that file. Use **File -> ArcGIS Online Sign Out** to clear the current ArcGIS session and local token cache.
+
+For full OAuth, SSO, redirect URI, token cache, and troubleshooting details, see [ArcGIS Online Authentication](docs/arcgis_online_auth.md).
+
+## Installation Details And Optional Dependencies
+
+### Requirements
+
+- Python 3.10+ recommended.
+- Tkinter-enabled Python installation.
+- Windows-focused workflow is best supported.
+
+### Core dependencies
+
+Core dependencies are listed in `requirements-core.txt`:
+
+- Pillow,
+- numpy,
+- pyproj,
+- PyMuPDF (`fitz`).
+
+### Optional dependencies
+
+Optional dependencies are listed in `requirements-optional.txt` and combined with core dependencies in `requirements-all.txt`.
+
+Feature-specific optional dependencies include:
+
+- `pywebview` for embedded map picker/browser workflows,
+- GDAL (`osgeo`) for most vector export backends,
+- `arcgis` for ArcGIS Online sign-in and hosted feature layer workflows,
+- `arcpy` for ArcGIS Pro / File Geodatabase workflows. ArcPy is intentionally not included in pip requirements because it is usually provided by ArcGIS Pro Python environments.
+
+See [Dependency Summary](docs/dependency_summary.md) for dependency audit details.
+
+## Troubleshooting Quick Reference
+
+| Problem | Likely cause | Where to look |
+| --- | --- | --- |
+| App will not start | Python, Tkinter, or core dependency issue | [Quick Start](#quick-start) and [Dependency Summary](docs/dependency_summary.md) |
+| PDF will not open | PyMuPDF or PDF compatibility issue | [Dependency Summary](docs/dependency_summary.md) |
+| Vector export fails | GDAL, ArcPy, or service dependency unavailable | [Export Options](#export-options) |
+| TIFF export fails | TIFF/LibTIFF environment issue | [TIFF Export Notes](docs/tiff_export_notes.md) |
+| AGOL sign-in fails | OAuth, client ID, portal, permissions, or token issue | [ArcGIS Online Authentication](docs/arcgis_online_auth.md) |
+| Map picker does not load | pywebview, map settings, web map access, or service issue | [Map Picker Configuration](docs/map_picker.md) |
+
+## Known Limitations
+
+- No automated test suite currently ships with this repository.
+- Some export and ArcGIS features are environment-dependent and may not be available in generic Python environments.
+- Georeferencing accuracy depends on input GCP quality, coordinate quality, map distortion, and GCP distribution.
+
+## Manual Verification / Release Smoke Test
+
+Use [docs/manual_smoke_test.md](docs/manual_smoke_test.md) for release smoke testing.
 
 ## Repository Layout
 
@@ -32,252 +472,6 @@ docs/                     # documentation and dependency audit notes
 snippets/                 # legacy experiments and reference snippets (not runtime)
 ```
 
-## Requirements And Dependencies
-
-- Python 3.10+ recommended
-- Tkinter-enabled Python installation
-- Windows-focused workflow (best-supported environment)
-
-### Core dependencies (required):
-- Pillow
-- numpy
-- pyproj
-- PyMuPDF (`fitz`)
-
-### Optional dependencies (feature-specific):
-- pywebview for embedded map picker window
-- GDAL (`osgeo`) for most vector export backends
-- arcgis for ArcGIS Online workflows
-- arcpy for ArcGIS Pro / File Geodatabase workflows (environment-specific; not a normal pip dependency)
-
-### Install files:
-- `requirements-core.txt`: core dependencies only
-- `requirements-optional.txt`: optional pip-installable extras
-- `requirements-all.txt`: combined core + pip-installable optional dependencies
-
-See `docs/dependency_summary.md` for dependency audit details.
-
-## Installation
-
-1. Create and activate a virtual environment.
-
-Windows:
-```bash
-python -m venv .venv
-.venv\Scripts\activate
-```
-
-macOS/Linux:
-```bash
-python3 -m venv .venv
-source .venv/bin/activate
-```
-
-2. Install dependencies.
-
-Core only:
-```bash
-pip install -r requirements-core.txt
-```
-
-Core + optional:
-```bash
-pip install -r requirements-all.txt
-```
-
-## Optional Dependency Notes
-
-- `pywebview`: used for embedded map picker/browser workflows.
-- `arcgis`: used for ArcGIS Online sign-in and hosted feature layer workflows.
-- `GDAL` (`osgeo`): used for vector export and dataset/layer inspection helpers.
-- `arcpy`: intentionally excluded from requirements files; typically available only in ArcGIS Pro Python environments.
-
-## TIFF Export Prerequisites
-
-TIFF export may require external TIFF tooling beyond Python packages.
-
-### Important:
-- TIFF/GeoTIFF support can depend on system-level LibTIFF binaries/libraries.
-- Installing Python requirements may not be sufficient by itself in all environments.
-
-### Users may need:
-- a working LibTIFF installation
-- TIFF utilities available on `PATH`
-- correct shared-library discovery for the runtime environment
-
-### Recommendation:
-- If you do not need TIFF export immediately, validate core georeferencing workflows first, then enable TIFF export tooling.
-
-### Common symptom:
-- the app launches normally, but TIFF export fails only at export time.
-
-### Troubleshooting steps for TIFF export:
-1. Verify LibTIFF is installed.
-2. Verify TIFF tools can run from a terminal in the same environment used to launch the app.
-3. Verify the binary directory is on `PATH`.
-4. Restart terminal/IDE after any `PATH` changes.
-5. If prebuilt binaries are unavailable, build/install LibTIFF for your platform.
-
-## Run The Application
-
-From repository root:
-
-```bash
-python simple_georef_gui.py
-```
-
-## Basic Workflow
-
-1. Open an image (or PDF if PyMuPDF is installed).
-2. Set projection (EPSG) for map coordinates.
-3. Build georeferencing:
-   - Standard: add 3+ GCPs
-   - Synthetic: add single GCP + scale + azimuth
-4. Draw AOI (optional).
-5. Export outputs:
-   - georeferencing info JSON
-   - world file / TIFF
-   - vector AOI features
-
-## Sample Workflows
-
-1. Minimal world-file workflow:
-   - Open image
-   - Set projection
-   - Add 3 GCPs
-   - Export world file
-
-2. Synthetic quick-start workflow:
-   - Open image
-   - Set projection
-   - Measure scale bar
-   - Add single GCP + azimuth
-   - Save georeferencing info JSON
-
-3. AOI export workflow:
-   - Open image and georeference
-   - Draw AOI (polygon, rectangular, or orthogonal)
-   - Export vector features to GeoJSON
-
-## Input And Output Expectations
-
-### Inputs:
-- raster images (for example PNG/JPEG/TIFF)
-- optional PDF input (requires PyMuPDF)
-- user-entered GCP map coordinates
-- optional file-name schema JSON for attribute mapping
-
-### Outputs:
-- world file (`.wld`, `.tfw`, etc.)
-- georeferencing session JSON
-- TIFF exports (with optional GeoTIFF metadata)
-- vector AOI exports (format-dependent)
-
-## Configuration And User-Editable Settings
-
-- `code/georef_portal_settings.json`: ArcGIS/portal defaults and map picker settings. See **AGOL Support** below for more details.
-- `code/georef_map_picker_state.json`: local map picker state cache. Stores the parameters used to launch the map picker and "remember" the previous state, including the base map, location, extent, and layer visibility.
-- `code/georef_arcgis_oauth_session.json`: local ArcGIS OAuth token cache for browser/direct sign-in session restore.
-- File-name schema JSON files can be loaded at runtime from the Attributes menu. These allow parsing of the input file name into key: value pairs that can be used to populate feature attributes on export. 
-- When a file-name schema is loaded, `Attributes -> Set Output File Name Templates...` can be used to build output names with schema tags (for example `<attr1>_<attr5>_AOI_<attr2>`) for georeferencing JSON, vector export, and world file dialogs.
-
-## AGOL Support
-If using a custom, non-public AGOL map for the map location picker or if the AGOL hosted feature layer option is used in the export dialog, signing in to ArcGIS Online is required.
-
-The application handles both direct credential (single-user) sign-in as well as organizational accounts that utilize an SSO OAuth 2.0/browser-based authentication through your org’s SSO controls.
-
-Once authenticated, the same token can be used for both the map location picker and the export dialog. Tokens issued via single-user and SSO sign-in are stored in `code/georef_arcgis_oauth_session.json` and are typically valid for two weeks.
-
-When the AGOL export to hosted feature layer option is used, a search targets *all* editable feature content, including content shared via group membership, and is not restricted only to layers owned by the signed-in user.
-
-### Map Picker Settings
-The map picker dialog uses the following variables (stored in `code/georef_portal_settings.json`) to support using an AGOL web map for picking map reference points:
-- `portal_url` (can be an organizational or public portal URL)
-- `username` (stored here for repeated single-user AGOL sign-in; not required for public AGOL or HTTPS REST endpoint maps)
-- `webmap_id` (required for AGOL maps)
-- `oauth_client_id` (required for browser/SSO sign-in to AGOL, see **SSO method** section below)
-- `oauth_client_secret` (not required for browser/SSO sign-in; may be required for access to certain AGOL features)
-- `oauth_redirect_uri` (required to dynamically collect the auth token and must be defined in the AGOL OAuth item settings; this app uses http://127.0.0.1:8765/oauth/callback)
-- `oauth_expiration_minutes` (20160 = 2 weeks)
-- `_alt_id` (optional fallback for AGOL if `webmap_id` is not available; point this to a known public `webmap_id`)
-
-Setting the map location picker portal URL to a public REST endpoint precludes the use of all other settings. If using a public AGOL webmap ID, no login or tokens are required.
-
-If you are using a private or organizational AGOL webmap to drive the map location picker, you will need AGOL credentials to obtain authorization to use the service.
-
-### Explanation of supported sign-in methods
-The AGOL sign-in dialog provides two paths:
-- `Sign In` for individual username/password accounts
-- `Single Sign-On (via Browser)` for SSO authenticated organizational accounts
-
-To use SSO, the `oauth_client_id` variable *must* be populated with a valid ArcGIS Online OAuth 2.0 app client ID.
-
-#### Username/password method:
-- The app directly asks for portal_url, username, and password.
-- A call is made to the ArcGIS API as `GIS(portal_url, username, password)`.
-- Authentication is handled as a direct credential login from the app itself.
-- The returned token is stored in `code/georef_arcgis_oauth_session.json` and can be used as long as it remains valid.
-- Works for single-user AGOL accounts only.
-
-#### SSO method (via browser/OAuth):
-- The app requires a `portal_url` and `oauth_client_id` (an OAuth 2.0 Credential created in AGOL; see [Introduction to user authentication](https://developers.arcgis.com/documentation/security-and-authentication/user-authentication/) on the Esri Developer website).
-- If `oauth_redirect_uri` is a registered loopback (callback) URL in the AGOL OAuth 2.0 item settings (for example `http://127.0.0.1:8765/oauth/callback`) the app uses the loopback to capture the authorization response automatically.
-- A browser window is opened and sign-in happens through your organization’s identity provider (SSO/MFA/conditional access).
-- If the browser does not launch, the dialog includes a `Copy Sign-In URL` button so the URL can be opened manually.
-- After sign-in, OAuth returns an authorization code, and the app exchanges that for an authentication token using PKCE.
-- No password is typed into this app; identity policy is enforced by your org’s SSO system.
-
-#### Authentication handling and persistence:
-- After either method succeeds, the app stores an authenticated GIS session token.
-- The token is used by the map location picker (if targeting a non-public AGOL webmap ID) and ArcGIS Online hosted feature layer export workflows.
-- Access tokens are short-lived (often ~30 minutes); the app uses refresh tokens and refresh-token exchange when available to keep browser sign-in sessions active.
-- On later launches, the app attempts to restore sign-in from the local cache until refresh token expiration.
-- For direct username/password sign-in, the current access token is also cached and reused on restart while valid.
-- Use `File -> ArcGIS Online Sign Out` to clear the current ArcGIS session and local token cache to switch accounts or for security purposes.
-
-#### SSO configuration:
-- `oauth_client_secret` is optional. For desktop/native-style sign-in using authorization code + PKCE, a client secret is typically not required.
-- `oauth_redirect_uri` defaults to `urn:ietf:wg:oauth:2.0:oob` if left blank. For automatic callback capture, set this to a registered loopback redirect URL.
-- `oauth_expiration_minutes` defaults to `20160` (two weeks).
-- For SSO sign-in, OAuth refresh-token session data is stored in `code/georef_arcgis_oauth_session.json`.
-
-## Troubleshooting
-
-### Common issues:
-- Tkinter import errors: install a Python build that includes Tk.
-- An optional feature fails, but the app launches: Optional features are loaded lazily. This means the application can start successfully even when optional dependencies are missing, then fail only when those features are used.
-- GDAL install issues: use an environment with compatible GDAL wheels or a GIS-managed Python distribution.
-- ArcPy workflows: ArcPy workflows require a licensed installation of ArcGIS.
-- TIFF export issues: verify required TIFF tooling/libraries in your environment and `PATH`.
-- Export to ArcGIS Online hosted features requires a valid ArcGIS Online account and OAuth client ID in `code/georef_portal_settings.json`. A client secret is optional for PKCE-based user sign-in.
-
-### Environment issues:
-- Some ArcGIS/Windows Python environments may require a compatible `cryptography` build (for example `43.0.1`) to avoid `_rust` DLL import errors in dependent packages.
-- TIFF export can also fail when system-level LibTIFF tooling is missing or not discoverable on `PATH`; see **TIFF Export Prerequisites** section for details.
-
-## Known Limitations
-
-- No automated test suite currently ships with this repository.
-- Some export and ArcGIS features are environment-dependent and may not be available in generic Python environments.
-- Georeferencing accuracy depends on input GCP quality and distribution.
-
-## Manual Verification Checklist
-
-Use [docs/manual_smoke_test.md](docs/manual_smoke_test.md) for release smoke testing.
-
-## Screenshots
-
-Repository screenshot placeholders (replace with actual captures for release docs):
-- `docs/screenshots/main-window.png`
-
-   ![Image showing main application interface with a loaded image, control points and table, and area of interest identified](docs/screenshots/main-window.png "Screenshot of SimpleGeorefGUI main window")
-- `docs/screenshots/gcp-workflow.png`
-
-   ![Image showing GCP workflow with a loaded image](docs/screenshots/gcp-workflow.png "Screenshot of SimpleGeorefGUI Add GCP dialog")
-- `docs/screenshots/aoi-export.png`
-
-   ![Image showing AOI export with a loaded image and AOI drawn](docs/screenshots/aoi-export.png "Screenshot of SimpleGeorefGUI Export dialog")
-
 ## Citation / Credit
 
 This software was developed in part to fulfill requirements of two cooperative agreements with the USGS National Geological and Geophysical Data Preservation Program (NGGDPP) in FY 2024 and FY 2025 under award numbers XXXX and YYYY. While not a part of any of the specified deliverables, it is the intention of the author to make the source code and project available to the public to use and modify the application to suit their purposes. The partial support of the USGS in this endeavor is greatly appreciated.
@@ -285,6 +479,7 @@ This software was developed in part to fulfill requirements of two cooperative a
 The original version of the basic code was cobbled together from various sources on the internet including StackExchange, Esri Developer pages, the TkDocs site, among others. Since early 2026, this software and the repository are being developed and managed with the help of OpenAI's ChatGPT Codex.
 
 If this tool supports published work, cite the repository URL, commit/tag used, and creator attribution:
+
 - Author: Andrew L. Wunderlich
 - Project: SimpleGeorefGUI
 
