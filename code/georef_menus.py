@@ -61,6 +61,10 @@ def create_menubar(root, callbacks):
     file_menu.add_separator()
     file_menu.add_command(label="Export World File...", command=callbacks["export_world_file"])
     file_menu.add_command(label="Export Vector Features...", command=callbacks["export_vector_features"])
+    file_menu.add_command(
+        label="Publish Web Tile Layer to ArcGIS Online...",
+        command=callbacks["publish_web_tile_layer"],
+    )
     file_menu.add_separator()
     file_menu.add_command(label="ArcGIS Online Sign Out", command=callbacks["sign_out_arcgis"])
     file_menu.add_separator()

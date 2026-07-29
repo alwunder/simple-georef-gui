@@ -1,6 +1,8 @@
 # ArcGIS Online Authentication
 
-SimpleGeorefGUI can use ArcGIS Online credentials for private map picker web maps and ArcGIS Online hosted feature layer export. You do not need to sign in for public web maps or public services that do not require a token.
+SimpleGeorefGUI can use ArcGIS Online credentials for private map picker web maps, hosted feature layer export, and hosted web tile publishing. You do not need to sign in for public web maps or public services that do not require a token.
+
+All ArcGIS GIS sessions explicitly verify HTTPS certificates. The application does not suppress `InsecureRequestWarning` or intentionally fall back to unverified requests.
 
 ## When Sign-In Is Required
 
@@ -8,7 +10,8 @@ Sign in to ArcGIS Online when:
 
 - the map picker uses a private or organization-only ArcGIS Online web map,
 - the map picker uses secured layers that require a token,
-- you export AOI features to an ArcGIS Online hosted feature layer.
+- you export AOI features to an ArcGIS Online hosted feature layer,
+- you publish a georeferenced image as an ArcGIS Online hosted web tile layer.
 
 When ArcGIS Online hosted feature layer export is used, the app may search editable feature content available to the signed-in account, including content shared through groups, not only layers owned by that user.
 
@@ -74,7 +77,8 @@ Common settings include:
 After a successful sign-in, the app can use the authenticated session for:
 
 - secured map picker web maps,
-- ArcGIS Online hosted feature layer export.
+- ArcGIS Online hosted feature layer export,
+- ArcGIS Online hosted web tile publishing.
 
 Local OAuth/session cache data may be stored in:
 
@@ -101,4 +105,6 @@ Use **File → ArcGIS Online Sign Out** to clear the current ArcGIS session and 
 | Browser sign-in succeeds but app does not receive token | Confirm `oauth_redirect_uri` is registered exactly in the OAuth app settings. |
 | Private map does not load | Confirm the signed-in account can access the web map and all layers. |
 | Hosted feature export cannot find a target layer | Confirm the account can edit the target feature layer and that the layer is shared appropriately. |
+| Hosted tile publishing is denied | Confirm the account can create content and publish hosted tile layers; see `docs/arcgis_online_tile_publish.md`. |
+| `InsecureRequestWarning` appears while opening tile publishing | Use the current application version, which pages owned-layer discovery without the ArcGIS API bulk-search worker path. If the warning persists, check whether a corporate HTTPS-inspection proxy or private certificate authority must be added to the Python environment's trusted CA store. Do not suppress the warning or disable certificate verification. |
 | Need to switch users | Use **File → ArcGIS Online Sign Out** and sign in again. |

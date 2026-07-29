@@ -9,6 +9,7 @@ Use it when you have an image or PDF with no usable spatial reference and you wa
 - review control point residuals and RMS error,
 - draw an area of interest (AOI),
 - export world files, TIFF copies, georeferencing session data, or vector AOI features,
+- publish the georeferenced image as an ArcGIS Online hosted web tile layer,
 - optionally use an ArcGIS Online or REST-service-based map picker to choose reference locations.
 
 ## Table of Contents
@@ -23,6 +24,7 @@ Use it when you have an image or PDF with no usable spatial reference and you wa
 - [Menu And Toolbar Reference](#menu-and-toolbar-reference)
 - [Common Workflows](#common-workflows)
 - [Export Options](#export-options)
+- [ArcGIS Online Web Tile Publishing](#arcgis-online-web-tile-publishing)
 - [File-Name Schemas And Output Name Templates](#file-name-schemas-and-output-name-templates)
 - [Map Picker](#map-picker)
 - [ArcGIS Online Sign-In](#arcgis-online-sign-in)
@@ -77,6 +79,7 @@ It is most useful when:
 - Save TIFF image copies.
 - Export georeferencing session JSON.
 - Export vector AOI features to GeoJSON, KML/KMZ, Shapefile, OGC GeoPackage, File Geodatabase feature class, or ArcGIS Online hosted feature layer when the required dependencies and services are available.
+- Reproject a georeferenced image to Web Mercator, build an ArcGIS Online-scheme tile package, and publish it as an ArcGIS Online hosted web tile layer when ArcGIS Pro and ArcGIS Online dependencies are available.
 
 ## Screenshots
 
@@ -267,6 +270,7 @@ Try the following:
 | **Save As TIFF Image...** | Saves the current image as a TIFF copy. | Create a TIFF output from the opened source. |
 | **Export World File...** | Writes a world file for the current georeferencing transform. | Use another GIS application to place the image from a sidecar transform file. |
 | **Export Vector Features...** | Exports AOI polygons or image extent features. | Save drawn areas for GIS use. |
+| **Publish Web Tile Layer to ArcGIS Online...** | Reprojects the image to Web Mercator, builds a TPKX cache, and publishes a new or replaces an existing hosted tile layer. | Share or update the georeferenced image as fast web map tiles. |
 | **ArcGIS Online Sign Out** | Clears the current ArcGIS Online session and local token cache. | Switch accounts or remove saved access. |
 | **Exit** | Closes the application. | End the session. |
 
@@ -381,6 +385,28 @@ Supported vector export formats include:
 | File Geodatabase feature class | ArcGIS Pro geodatabase workflows | Requires an ArcGIS/ArcPy-capable environment. |
 | ArcGIS Online Hosted Feature Layer | Sharing AOIs to ArcGIS Online | Requires sign-in, permissions, and ArcGIS Online dependencies. |
 
+## ArcGIS Online Web Tile Publishing
+
+Use **File → Publish Web Tile Layer to ArcGIS Online...** to publish the current georeferenced image as a hosted raster tile layer. The workflow:
+
+1. creates a temporary RGBA GeoTIFF from the current affine solution and source EPSG code,
+2. reprojects it to WGS 1984 Web Mercator (Auxiliary Sphere), EPSG:3857, and converts the reprojection alpha edge to a raster NoData mask,
+3. builds a local cache with the fixed **ArcGIS Online / Bing Maps / Google Maps** tiling scheme,
+4. exports that cache as a Compact V2 `.tpkx` tile package,
+5. uploads the package to the selected folder in the signed-in user's **My Content** and publishes it,
+6. waits for ArcGIS Online's tile-cache job to finish,
+7. either applies the selected sharing settings to a new layer or replaces a selected compatible production tile layer.
+
+The dialog supports **Publish a new hosted tile layer** and **Replace an existing owned hosted tile layer** modes. Replacement verifies the target's tiling scheme and checks for active cache jobs before creating anything. After publishing the corrected cache under a unique update service name, the app waits for its ArcGIS Online cache job to finish and reuses that same update item if a short-lived service lock requires a retry. The production item ID, service URL, and sharing remain unchanged. ArcGIS creates a temporary archive during the swap; after success, the app moves that archive and the uploaded source tile package to the recycle bin so replacement does not leave staging content in My Content. Item-page metadata can optionally be replaced.
+
+The dialog also collects the layer title, unique service name, summary, description, tags, cache level range, resampling method, destination folder, and applicable sharing choices. For new publications, the uploaded source tile package is retained by default and can optionally be deleted after the hosted cache finishes. For replacements, the package and temporary archive are moved to the recycle bin after success. Transparent NoData is retained in edge wedges introduced by reprojection, so the hosted tiles can overlay a basemap cleanly.
+
+This workflow requires `arcgis`, GDAL (`osgeo`), and ArcPy from an ArcGIS Pro Python environment. The ArcGIS Online account must be part of an organization and have privileges to create content and publish hosted tile layers. Building high levels of detail can take significant time and disk space; ArcGIS Online storage and publishing may consume credits.
+
+This tile-package publishing route intentionally creates a **Tile Package** source item, not a **Service Definition** item. A service definition is used by the alternate ArcGIS Pro workflow in which ArcGIS Online builds the cache. It is not required for the in-app replacement workflow.
+
+For requirements, scale guidance, partial-failure behavior, and troubleshooting, see [ArcGIS Online Web Tile Publishing](docs/arcgis_online_tile_publish.md).
+
 ## File-Name Schemas And Output Name Templates
 
 SimpleGeorefGUI can read information from structured source file names and use that information in exported feature attributes or output file names.
@@ -423,7 +449,8 @@ For configuration examples and details about custom maps or REST services, see [
 You only need to sign in to ArcGIS Online when:
 
 - the map picker uses a private or organization-only ArcGIS Online web map,
-- or you export AOI features to an ArcGIS Online hosted feature layer.
+- you export AOI features to an ArcGIS Online hosted feature layer,
+- or you publish a georeferenced image as an ArcGIS Online hosted web tile layer.
 
 The app supports:
 
@@ -458,9 +485,9 @@ Optional dependencies are listed in `requirements-optional.txt` and combined wit
 Feature-specific optional dependencies include:
 
 - `pywebview` for embedded map picker/browser workflows,
-- GDAL (`osgeo`) for most vector export backends,
-- `arcgis` for ArcGIS Online sign-in and hosted feature layer workflows,
-- `arcpy` for ArcGIS Pro / File Geodatabase workflows. ArcPy is intentionally not included in pip requirements because it is usually provided by ArcGIS Pro Python environments.
+- GDAL (`osgeo`) for most vector export backends and transparent Web Mercator tile edges,
+- `arcgis` for ArcGIS Online sign-in, hosted feature layer, and hosted tile layer workflows,
+- `arcpy` for ArcGIS Pro / File Geodatabase workflows and local Web Mercator tile-package generation. ArcPy is intentionally not included in pip requirements because it is usually provided by ArcGIS Pro Python environments.
 
 See [Dependency Summary](docs/dependency_summary.md) for dependency audit details.
 
@@ -473,11 +500,13 @@ See [Dependency Summary](docs/dependency_summary.md) for dependency audit detail
 | Vector export fails | GDAL, ArcPy, or service dependency unavailable | [Export Options](#export-options) |
 | TIFF export fails | TIFF/LibTIFF environment issue | [TIFF Export Notes](docs/tiff_export_notes.md) |
 | AGOL sign-in fails | OAuth, client ID, portal, permissions, or token issue | [ArcGIS Online Authentication](docs/arcgis_online_auth.md) |
+| AGOL emits `InsecureRequestWarning` | Outdated bulk-search path or an untrusted organizational TLS inspection certificate | [ArcGIS Online Authentication](docs/arcgis_online_auth.md) |
+| AGOL web tile publishing fails | ArcPy runtime/license, publishing privilege, duplicate service name, cache size, upload, or sharing issue | [ArcGIS Online Web Tile Publishing](docs/arcgis_online_tile_publish.md) |
 | Map picker does not load | pywebview, map settings, web map access, or service issue | [Map Picker Configuration](docs/map_picker.md) |
 
 ## Known Limitations
 
-- No automated test suite currently ships with this repository.
+- The automated suite focuses on non-GUI helpers; full Tkinter and authenticated ArcGIS workflows still require manual smoke testing.
 - Some export and ArcGIS features are environment-dependent and may not be available in generic Python environments.
 - Georeferencing accuracy depends on input GCP quality, coordinate quality, map distortion, and GCP distribution.
 

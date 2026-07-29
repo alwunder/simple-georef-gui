@@ -171,6 +171,7 @@ class GeoRefApp(tk.Tk):
         self.arcgis_session = None
         self.arcgis_layer_cache = None
         self.arcgis_layer_filter = ""
+        self.tile_publish_options_memory = {}
 
         # UI references
         self.thumbnail_photo = None

@@ -7,10 +7,11 @@ pywebview
 # ArcGIS Online integration
 arcgis
 
-# GIS/vector export support (imported from osgeo)
+# GIS/vector export and hosted-tile NoData masking (imported from osgeo)
 # Package installation can be platform-sensitive.
 GDAL
 
-# Note: arcpy is intentionally not listed here.
-# It is typically available only inside an ArcGIS Pro Python environment,
+# Note: arcpy is intentionally not listed here. It is required for local
+# Web Mercator tile-package generation and other ArcGIS Pro workflows,
+# is typically available only inside an ArcGIS Pro Python environment,
 # and is not usually installed from pip.

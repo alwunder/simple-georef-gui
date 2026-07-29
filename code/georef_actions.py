@@ -38,6 +38,21 @@ from .georef_export import (
     list_gpkg_layers,
     transform_payload,
 )
+from .georef_tile_publish import (
+    ARCGIS_ONLINE_SCALES,
+    TileCacheBusyError,
+    add_tile_package,
+    build_web_mercator_tile_package,
+    get_active_tile_cache_jobs,
+    is_owned_hosted_tile_layer,
+    normalize_service_name,
+    publish_tile_package,
+    replace_tile_layer,
+    share_tile_layer,
+    validate_arcgis_online_tiling_scheme,
+    validate_publish_options,
+    wait_for_tile_cache_idle,
+)
 
 _fitz_spec = importlib.util.find_spec("fitz")
 fitz = importlib.import_module("fitz") if _fitz_spec else None
@@ -239,6 +254,426 @@ class TiffOptionsDialog(tk.Toplevel):
     @classmethod
     def prompt(cls, parent, has_georeferencing=False, has_projection=False):
         dialog = cls(parent, has_georeferencing=has_georeferencing, has_projection=has_projection)
+        parent.wait_window(dialog)
+        return dialog.result
+
+
+class PublishWebTileLayerDialog(tk.Toplevel):
+    """Collect metadata, cache, destination, and sharing options for a tile layer."""
+
+    def __init__(self, parent, folders, groups, tile_layers=None, initial_options=None):
+        super().__init__(parent)
+        self.title("Publish Web Tile Layer")
+        self.transient(parent)
+        self.resizable(False, False)
+        self.protocol("WM_DELETE_WINDOW", self._on_cancel)
+        self.result = None
+        self.folders = list(folders or [])
+        self.groups = list(groups or [])
+        self.tile_layers = list(tile_layers or [])
+
+        initial_options = initial_options or {}
+        self.operation_var = tk.StringVar(
+            value=initial_options.get("operation_mode", "publish_new")
+        )
+        self.replace_target_var = tk.StringVar()
+        self.archive_service_name_var = tk.StringVar(
+            value=initial_options.get("archive_service_name", "")
+        )
+        self.replace_item_info_var = tk.BooleanVar(
+            value=bool(initial_options.get("replace_item_info", False))
+        )
+        self.operation_note_var = tk.StringVar()
+        self.title_var = tk.StringVar(value=initial_options.get("title", ""))
+        self.service_name_var = tk.StringVar(value=initial_options.get("service_name", ""))
+        self.tags_var = tk.StringVar(
+            value=initial_options.get("tags", "georeferenced image, SimpleGeorefGUI")
+        )
+        self.snippet_var = tk.StringVar(value=initial_options.get("snippet", ""))
+        self.folder_var = tk.StringVar()
+        self.min_level_var = tk.StringVar(value=str(initial_options.get("min_level", 0)))
+        self.max_level_var = tk.StringVar(value=str(initial_options.get("max_level", 19)))
+        self.resampling_var = tk.StringVar(value=initial_options.get("resampling", "BILINEAR"))
+        self.share_org_var = tk.BooleanVar(value=bool(initial_options.get("share_org", False)))
+        self.share_everyone_var = tk.BooleanVar(value=bool(initial_options.get("share_everyone", False)))
+        self.delete_source_var = tk.BooleanVar(
+            value=bool(initial_options.get("delete_source_package", False))
+        )
+        self.delete_source_note_var = tk.StringVar(
+            value="Delete the uploaded tile package after the hosted layer publishes successfully"
+        )
+
+        main = ttk.Frame(self, padding=10)
+        main.grid(row=0, column=0, sticky="nsew")
+        main.columnconfigure(1, weight=1)
+
+        operation_frame = ttk.LabelFrame(main, text="Publishing mode")
+        operation_frame.grid(row=0, column=0, columnspan=4, sticky="ew", pady=(0, 8))
+        operation_frame.columnconfigure(1, weight=1)
+        ttk.Radiobutton(
+            operation_frame,
+            text="Publish a new hosted tile layer",
+            variable=self.operation_var,
+            value="publish_new",
+            command=self._on_operation_changed,
+        ).grid(row=0, column=0, columnspan=2, sticky="w", padx=6, pady=(4, 2))
+        self.replace_mode_button = ttk.Radiobutton(
+            operation_frame,
+            text="Replace an existing owned hosted tile layer",
+            variable=self.operation_var,
+            value="replace_existing",
+            command=self._on_operation_changed,
+        )
+        self.replace_mode_button.grid(
+            row=1, column=0, columnspan=2, sticky="w", padx=6, pady=2
+        )
+        ttk.Label(operation_frame, text="Target layer:").grid(
+            row=2, column=0, sticky="e", padx=(18, 6), pady=2
+        )
+        target_labels = [layer["label"] for layer in self.tile_layers]
+        self.replace_target_combo = ttk.Combobox(
+            operation_frame,
+            textvariable=self.replace_target_var,
+            values=target_labels,
+            state="readonly",
+            width=54,
+        )
+        self.replace_target_combo.grid(row=2, column=1, sticky="ew", padx=(0, 6), pady=2)
+        self.replace_target_combo.bind(
+            "<<ComboboxSelected>>",
+            lambda _event: self._on_target_changed(),
+        )
+        initial_target_id = str(initial_options.get("replace_target_id") or "")
+        initial_target_label = next(
+            (
+                layer["label"]
+                for layer in self.tile_layers
+                if layer["id"] == initial_target_id
+            ),
+            target_labels[0] if target_labels else "",
+        )
+        self.replace_target_var.set(initial_target_label)
+
+        ttk.Label(operation_frame, text="Temporary archive service:").grid(
+            row=3, column=0, sticky="e", padx=(18, 6), pady=2
+        )
+        self.archive_service_entry = ttk.Entry(
+            operation_frame,
+            textvariable=self.archive_service_name_var,
+            width=54,
+        )
+        self.archive_service_entry.grid(row=3, column=1, sticky="ew", padx=(0, 6), pady=2)
+        self.replace_item_info_button = ttk.Checkbutton(
+            operation_frame,
+            text="Replace the target's title, summary, description, tags, and thumbnail",
+            variable=self.replace_item_info_var,
+        )
+        self.replace_item_info_button.grid(
+            row=4, column=1, sticky="w", padx=(0, 6), pady=2
+        )
+        ttk.Label(
+            operation_frame,
+            textvariable=self.operation_note_var,
+            wraplength=535,
+            justify="left",
+        ).grid(row=5, column=0, columnspan=2, sticky="w", padx=6, pady=(2, 5))
+
+        ttk.Label(main, text="Layer title:").grid(row=1, column=0, sticky="e", padx=(0, 6), pady=3)
+        title_entry = ttk.Entry(main, textvariable=self.title_var, width=58)
+        title_entry.grid(row=1, column=1, columnspan=3, sticky="ew", pady=3)
+
+        ttk.Label(main, text="Service name:").grid(row=2, column=0, sticky="e", padx=(0, 6), pady=3)
+        ttk.Entry(main, textvariable=self.service_name_var, width=58).grid(
+            row=2, column=1, columnspan=3, sticky="ew", pady=3
+        )
+        ttk.Label(
+            main,
+            text="Letters, numbers, and underscores only; the name must be unique in the organization.",
+            wraplength=450,
+            justify="left",
+        ).grid(row=3, column=1, columnspan=3, sticky="w")
+
+        ttk.Label(main, text="Summary:").grid(row=4, column=0, sticky="e", padx=(0, 6), pady=3)
+        ttk.Entry(main, textvariable=self.snippet_var, width=58).grid(
+            row=4, column=1, columnspan=3, sticky="ew", pady=3
+        )
+
+        ttk.Label(main, text="Tags:").grid(row=5, column=0, sticky="e", padx=(0, 6), pady=3)
+        ttk.Entry(main, textvariable=self.tags_var, width=58).grid(
+            row=5, column=1, columnspan=3, sticky="ew", pady=3
+        )
+
+        ttk.Label(main, text="Description:").grid(row=6, column=0, sticky="ne", padx=(0, 6), pady=3)
+        self.description_text = tk.Text(main, width=58, height=4, wrap="word")
+        self.description_text.grid(row=6, column=1, columnspan=3, sticky="ew", pady=3)
+        self.description_text.insert("1.0", initial_options.get("description", ""))
+
+        ttk.Separator(main, orient="horizontal").grid(
+            row=7, column=0, columnspan=4, sticky="ew", pady=8
+        )
+
+        ttk.Label(main, text="My Content folder:").grid(
+            row=8, column=0, sticky="e", padx=(0, 6), pady=3
+        )
+        folder_labels = [folder["label"] for folder in self.folders]
+        folder_combo = ttk.Combobox(
+            main,
+            textvariable=self.folder_var,
+            values=folder_labels,
+            state="readonly",
+            width=40,
+        )
+        folder_combo.grid(row=8, column=1, columnspan=3, sticky="ew", pady=3)
+        initial_folder_id = str(initial_options.get("folder_id") or "")
+        initial_folder_label = next(
+            (folder["label"] for folder in self.folders if folder["id"] == initial_folder_id),
+            folder_labels[0] if folder_labels else "",
+        )
+        self.folder_var.set(initial_folder_label)
+
+        ttk.Label(main, text="Cache levels:").grid(row=9, column=0, sticky="e", padx=(0, 6), pady=3)
+        ttk.Label(main, text="Minimum").grid(row=9, column=1, sticky="w")
+        ttk.Spinbox(
+            main,
+            from_=0,
+            to=len(ARCGIS_ONLINE_SCALES) - 1,
+            textvariable=self.min_level_var,
+            width=5,
+        ).grid(row=9, column=1, sticky="e", padx=(0, 6))
+        ttk.Label(main, text="Maximum").grid(row=9, column=2, sticky="e", padx=(10, 4))
+        ttk.Spinbox(
+            main,
+            from_=0,
+            to=len(ARCGIS_ONLINE_SCALES) - 1,
+            textvariable=self.max_level_var,
+            width=5,
+        ).grid(row=9, column=3, sticky="w")
+        ttk.Label(
+            main,
+            text="Higher maximum levels create larger packages and take longer to build and upload.",
+            wraplength=450,
+            justify="left",
+        ).grid(row=10, column=1, columnspan=3, sticky="w")
+
+        ttk.Label(main, text="Resampling:").grid(row=11, column=0, sticky="e", padx=(0, 6), pady=3)
+        ttk.Combobox(
+            main,
+            textvariable=self.resampling_var,
+            values=("NEAREST", "BILINEAR", "CUBIC"),
+            state="readonly",
+            width=14,
+        ).grid(row=11, column=1, sticky="w", pady=3)
+
+        sharing_frame = ttk.LabelFrame(main, text="Sharing")
+        sharing_frame.grid(row=12, column=0, columnspan=4, sticky="ew", pady=(8, 4))
+        self.share_org_button = ttk.Checkbutton(
+            sharing_frame,
+            text="Share with my organization",
+            variable=self.share_org_var,
+        )
+        self.share_org_button.grid(row=0, column=0, sticky="w", padx=6, pady=3)
+        self.share_everyone_button = ttk.Checkbutton(
+            sharing_frame,
+            text="Share with everyone (public)",
+            variable=self.share_everyone_var,
+        )
+        self.share_everyone_button.grid(row=1, column=0, sticky="w", padx=6, pady=3)
+
+        self.group_label = ttk.Label(sharing_frame, text="Share with groups:")
+        self.group_label.grid(
+            row=0, column=1, sticky="nw", padx=(18, 6), pady=3
+        )
+        self.group_listbox = tk.Listbox(
+            sharing_frame,
+            selectmode="extended",
+            exportselection=False,
+            width=38,
+            height=min(5, max(2, len(self.groups))),
+        )
+        self.group_listbox.grid(row=0, column=2, rowspan=3, sticky="ew", padx=(0, 6), pady=3)
+        selected_group_ids = set(initial_options.get("group_ids") or [])
+        for index, group in enumerate(self.groups):
+            self.group_listbox.insert("end", group["label"])
+            if group["id"] in selected_group_ids:
+                self.group_listbox.selection_set(index)
+
+        self.delete_source_button = ttk.Checkbutton(
+            main,
+            textvariable=self.delete_source_note_var,
+            variable=self.delete_source_var,
+        )
+        self.delete_source_button.grid(
+            row=13,
+            column=0,
+            columnspan=4,
+            sticky="w",
+            pady=(6, 0),
+        )
+        ttk.Label(
+            main,
+            text=(
+                "The image is reprojected to EPSG:3857 and cached locally with the fixed "
+                "ArcGIS Online / Bing Maps / Google Maps tiling scheme before upload. "
+                "High cache levels and ArcGIS Online storage may consume substantial time, disk space, and credits."
+            ),
+            wraplength=560,
+            justify="left",
+        ).grid(row=14, column=0, columnspan=4, sticky="w", pady=(8, 0))
+
+        buttons = ttk.Frame(main)
+        buttons.grid(row=15, column=0, columnspan=4, sticky="e", pady=(12, 0))
+        self.publish_button = ttk.Button(buttons, text="Publish", command=self._on_ok)
+        self.publish_button.grid(row=0, column=0, padx=(0, 6))
+        ttk.Button(buttons, text="Cancel", command=self._on_cancel).grid(row=0, column=1)
+
+        if not self.tile_layers:
+            self.replace_mode_button.state(["disabled"])
+            self.operation_var.set("publish_new")
+        self._on_operation_changed(update_names=False)
+        self.bind("<Escape>", lambda _event: self._on_cancel())
+        self.after(10, self._center_over_parent)
+        self.grab_set()
+        title_entry.focus_set()
+
+    def _selected_target(self):
+        target_label = self.replace_target_var.get()
+        return next(
+            (layer for layer in self.tile_layers if layer["label"] == target_label),
+            None,
+        )
+
+    def _on_target_changed(self):
+        target = self._selected_target()
+        if target is None:
+            return
+        timestamp = time.strftime("%Y%m%d_%H%M%S")
+        service_stem = target.get("service_name") or target.get("title") or "tile_layer"
+        self.service_name_var.set(
+            normalize_service_name(f"{service_stem}_update_{timestamp}")
+        )
+        self.archive_service_name_var.set(
+            normalize_service_name(f"{service_stem}_archive_{timestamp}")
+        )
+
+    def _on_operation_changed(self, update_names=True):
+        replacing = self.operation_var.get() == "replace_existing"
+        target_state = "readonly" if replacing and self.tile_layers else "disabled"
+        self.replace_target_combo.configure(state=target_state)
+        self.archive_service_entry.configure(state="normal" if replacing else "disabled")
+        if replacing:
+            self.replace_item_info_button.state(["!disabled"])
+            self.share_org_button.state(["disabled"])
+            self.share_everyone_button.state(["disabled"])
+            self.group_listbox.configure(state="disabled")
+            self.group_label.state(["disabled"])
+            self.delete_source_button.state(["disabled"])
+            self.delete_source_note_var.set(
+                "Replacement moves the temporary archive and uploaded tile package "
+                "to the recycle bin after success"
+            )
+            self.publish_button.configure(text="Publish and Replace")
+            self.operation_note_var.set(
+                "The target keeps its item ID, URL, and sharing. The temporary archive "
+                "and uploaded package are moved to the recycle bin after success."
+            )
+            if update_names:
+                self._on_target_changed()
+        else:
+            self.replace_item_info_button.state(["disabled"])
+            self.share_org_button.state(["!disabled"])
+            self.share_everyone_button.state(["!disabled"])
+            self.group_listbox.configure(state="normal")
+            self.group_label.state(["!disabled"])
+            self.delete_source_button.state(["!disabled"])
+            self.delete_source_note_var.set(
+                "Delete the uploaded tile package after the hosted layer publishes successfully"
+            )
+            self.publish_button.configure(text="Publish")
+            if self.tile_layers:
+                self.operation_note_var.set(
+                    "Choose replacement mode to update an owned hosted raster tile layer "
+                    "without changing its production item ID or URL."
+                )
+            else:
+                self.operation_note_var.set(
+                    "No owned hosted raster tile layers were found for replacement."
+                )
+
+    def _center_over_parent(self):
+        self.update_idletasks()
+        parent = self.master
+        width = self.winfo_reqwidth()
+        height = self.winfo_reqheight()
+        x = parent.winfo_rootx() + max(0, (parent.winfo_width() - width) // 2)
+        y = parent.winfo_rooty() + max(0, (parent.winfo_height() - height) // 2)
+        self.geometry(f"{width}x{height}+{x}+{y}")
+
+    def _on_ok(self):
+        folder_label = self.folder_var.get()
+        folder_id = next(
+            (folder["id"] for folder in self.folders if folder["label"] == folder_label),
+            "",
+        )
+        group_ids = [self.groups[index]["id"] for index in self.group_listbox.curselection()]
+        target = self._selected_target()
+        try:
+            self.result = validate_publish_options(
+                {
+                    "title": self.title_var.get(),
+                    "service_name": self.service_name_var.get(),
+                    "snippet": self.snippet_var.get(),
+                    "tags": self.tags_var.get(),
+                    "description": self.description_text.get("1.0", "end").strip(),
+                    "folder_id": folder_id,
+                    "min_level": self.min_level_var.get(),
+                    "max_level": self.max_level_var.get(),
+                    "resampling": self.resampling_var.get(),
+                    "share_org": self.share_org_var.get(),
+                    "share_everyone": self.share_everyone_var.get(),
+                    "group_ids": group_ids,
+                    "delete_source_package": self.delete_source_var.get(),
+                    "operation_mode": self.operation_var.get(),
+                    "replace_target_id": target["id"] if target else "",
+                    "replace_target_title": target["title"] if target else "",
+                    "archive_service_name": self.archive_service_name_var.get(),
+                    "replace_item_info": self.replace_item_info_var.get(),
+                }
+            )
+        except ValueError as exc:
+            messagebox.showerror("Publish Web Tile Layer", str(exc), parent=self)
+            return
+        if self.result["operation_mode"] == "replace_existing":
+            confirmed = messagebox.askyesno(
+                "Confirm Tile Layer Replacement",
+                (
+                    f"Replace '{self.result['replace_target_title']}' after the corrected "
+                    "update layer publishes?\n\n"
+                    f"Production item: {self.result['replace_target_id']}\n"
+                    f"Temporary archive service: {self.result['archive_service_name']}\n\n"
+                    "The production item ID, URL, and sharing will remain unchanged. "
+                    "The temporary archive layer and uploaded tile package will be "
+                    "moved to the recycle bin after the replacement succeeds."
+                ),
+                parent=self,
+            )
+            if not confirmed:
+                self.result = None
+                return
+        self.destroy()
+
+    def _on_cancel(self):
+        self.result = None
+        self.destroy()
+
+    @classmethod
+    def prompt(cls, parent, folders, groups, tile_layers=None, initial_options=None):
+        dialog = cls(
+            parent,
+            folders,
+            groups,
+            tile_layers=tile_layers,
+            initial_options=initial_options,
+        )
         parent.wait_window(dialog)
         return dialog.result
 
@@ -2386,6 +2821,7 @@ class GeoRefActions:
         return {
             "open_file": self.open_file,
             "save_as_tiff": self.save_as_tiff,
+            "publish_web_tile_layer": self.publish_web_tile_layer,
             "export_world_file": self.export_world_file,
             "export_vector_features": self.export_vector_features,
             "sign_out_arcgis": self.sign_out_arcgis,
@@ -3361,6 +3797,22 @@ class GeoRefActions:
         tiff_info[34735] = tuple(int(value) for value in geokey_directory)  # GeoKeyDirectoryTag
         return tiff_info
 
+    def _write_georeferenced_tiff(self, output_path):
+        """Write the current source image as a lossless RGBA GeoTIFF."""
+        tiff_info = self._build_geotiff_tiffinfo()
+        with Image.open(self.controller.current_image_path) as source_image:
+            rgba_image = source_image.convert("RGBA")
+            try:
+                rgba_image.save(
+                    output_path,
+                    format="TIFF",
+                    compression="tiff_lzw",
+                    tiffinfo=tiff_info,
+                )
+            finally:
+                rgba_image.close()
+        return output_path
+
     def _prompt_export_existing_aoi(self):
         controller = self.controller
         if not getattr(controller, "area_of_interest_points", []):
@@ -4050,6 +4502,131 @@ class GeoRefActions:
                 controller.arcgis_import_error = exc
             return None
 
+    def _get_arcpy_module(self):
+        if importlib.util.find_spec("arcpy") is None:
+            return None
+        try:
+            return importlib.import_module("arcpy")
+        except Exception as exc:
+            self.controller.arcpy_import_error = exc
+            return None
+
+    @staticmethod
+    def _format_arcpy_tile_error(import_error):
+        if import_error is None:
+            return (
+                "Publishing a web tile layer requires ArcPy. Run SimpleGeorefGUI from an "
+                "ArcGIS Pro Python environment, then try again."
+            )
+        return (
+            "ArcPy is installed but could not be initialized. Open ArcGIS Pro, confirm that "
+            "you are signed in with a licensed account, and retry.\n\n"
+            f"Import error details:\n{import_error}"
+        )
+
+    def _get_arcgis_publish_destinations(self, gis, status_callback=None):
+        """Return folders, groups, and owned hosted tile layers for publishing."""
+        user = gis.users.me
+        folders = []
+        folders_manager = getattr(gis.content, "folders", None)
+        if folders_manager is not None:
+            folder_objects = list(folders_manager.list(owner=user) or [])
+            for folder in folder_objects:
+                properties = getattr(folder, "properties", {}) or {}
+                folder_id = str(properties.get("id") or "")
+                label = str(
+                    getattr(folder, "name", "")
+                    or properties.get("title")
+                    or properties.get("name")
+                    or "Root Folder"
+                )
+                if folder_id.lower() == "root folder" or label.lower() == "root folder":
+                    folder_id = ""
+                    label = "My Content (root)"
+                folders.append({"id": folder_id, "label": label})
+        else:
+            folders.append({"id": "", "label": "My Content (root)"})
+            for folder in list(getattr(user, "folders", []) or []):
+                folder_id = str(folder.get("id") or "")
+                label = str(folder.get("title") or folder_id)
+                folders.append({"id": folder_id, "label": label})
+
+        if not folders:
+            folders = [{"id": "", "label": "My Content (root)"}]
+        folders.sort(key=lambda entry: (entry["id"] != "", entry["label"].casefold()))
+
+        groups = []
+        for group in list(getattr(user, "groups", []) or []):
+            if isinstance(group, dict):
+                group_id = str(group.get("id") or "")
+                group_title = str(group.get("title") or group_id)
+            else:
+                group_id = str(getattr(group, "id", "") or "")
+                group_title = str(getattr(group, "title", "") or group_id)
+            if group_id:
+                groups.append({"id": group_id, "label": group_title})
+        groups.sort(key=lambda entry: entry["label"].casefold())
+
+        username = str(getattr(user, "username", "") or "").strip()
+        try:
+            candidate_tile_items = []
+            search_start = 1
+            while search_start > 0:
+                search_page = gis.content.advanced_search(
+                    query=f'owner:"{username}" AND type:"Map Service"',
+                    max_items=100,
+                    start=search_start,
+                    sort_field="title",
+                    sort_order="asc",
+                )
+                candidate_tile_items.extend(list(search_page.get("results") or []))
+                next_start = int(search_page.get("nextStart", -1) or -1)
+                if next_start <= search_start:
+                    break
+                search_start = next_start
+        except Exception:
+            candidate_tile_items = list(
+                gis.content.search(
+                    query=f'owner:"{username}" AND type:"Map Service"',
+                    item_type="Map Service",
+                    max_items=100,
+                    outside_org=False,
+                )
+                or []
+            )
+
+        tile_layers = []
+        seen_tile_ids = set()
+        for item in candidate_tile_items:
+            if not is_owned_hosted_tile_layer(item, username):
+                continue
+            item_id = str(getattr(item, "id", "") or "").strip()
+            if not item_id or item_id in seen_tile_ids:
+                continue
+            seen_tile_ids.add(item_id)
+            item_title = str(getattr(item, "title", "") or item_id).strip()
+            item_url = str(getattr(item, "url", "") or "").strip()
+            url_parts = urlparse(item_url).path.rstrip("/").split("/")
+            service_name = url_parts[-2] if len(url_parts) >= 2 else item_title
+            tile_layers.append(
+                {
+                    "id": item_id,
+                    "title": item_title,
+                    "url": item_url,
+                    "service_name": service_name,
+                    "label": f"{item_title} — {service_name} ({item_id[:8]})",
+                }
+            )
+        tile_layers.sort(key=lambda entry: entry["label"].casefold())
+        self._set_arcgis_status(
+            status_callback,
+            (
+                f"Loaded {len(folders)} content folders, {len(groups)} groups, "
+                f"and {len(tile_layers)} owned tile layers."
+            ),
+        )
+        return folders, groups, tile_layers
+
     @staticmethod
     def _format_arcgis_import_error(import_error):
         if import_error is None:
@@ -4300,7 +4877,7 @@ class GeoRefActions:
     def _build_gis_from_token(self, portal_url, access_token):
         from arcgis.gis import GIS
 
-        gis = GIS(portal_url, token=access_token)
+        gis = GIS(portal_url, token=access_token, verify_cert=True)
         _ = gis.users.me
         return gis
 
@@ -4633,7 +5210,7 @@ class GeoRefActions:
         try:
             from arcgis.gis import GIS
 
-            gis = GIS(portal_url, username, password)
+            gis = GIS(portal_url, username, password, verify_cert=True)
             _ = gis.users.me
         except Exception as exc:
             self._set_arcgis_status(status_callback, f"Sign-in failed: {exc}")
@@ -4868,7 +5445,7 @@ class GeoRefActions:
             return refreshed_session
         return session
 
-    def _connect_arcgis(self, force_prompt=False):
+    def _connect_arcgis(self, force_prompt=False, load_feature_layers=True):
         controller = self.controller
         controller.arcgis_import_error = None
         arcgis_module = self._get_arcgis_module()
@@ -4882,7 +5459,9 @@ class GeoRefActions:
         if not force_prompt and existing_session and existing_session.get("gis") is not None:
             try:
                 _ = existing_session["gis"].users.me
-                return self._prompt_for_arcgis_layer_query(existing_session)
+                if load_feature_layers:
+                    return self._prompt_for_arcgis_layer_query(existing_session)
+                return existing_session
             except Exception:
                 controller.arcgis_session = None
                 controller.update_arcgis_status_label()
@@ -4909,7 +5488,9 @@ class GeoRefActions:
             if restored_session is not None:
                 controller.arcgis_session = restored_session
                 controller.update_arcgis_status_label()
-                return self._prompt_for_arcgis_layer_query(restored_session)
+                if load_feature_layers:
+                    return self._prompt_for_arcgis_layer_query(restored_session)
+                return restored_session
 
         if not force_prompt:
             restored_direct_session = self._restore_arcgis_direct_session(
@@ -4920,7 +5501,9 @@ class GeoRefActions:
             if restored_direct_session is not None:
                 controller.arcgis_session = restored_direct_session
                 controller.update_arcgis_status_label()
-                return self._prompt_for_arcgis_layer_query(restored_direct_session)
+                if load_feature_layers:
+                    return self._prompt_for_arcgis_layer_query(restored_direct_session)
+                return restored_direct_session
 
         login_result = ArcGISLoginDialog.prompt(
             controller,
@@ -4930,6 +5513,7 @@ class GeoRefActions:
             authenticate_callback=self._authenticate_arcgis_login,
             sso_authenticate_callback=self._authenticate_arcgis_sso_login,
             sign_out_callback=self.sign_out_arcgis,
+            show_query_input=load_feature_layers,
             oauth_client_id=oauth_client_id,
         )
         if not login_result:
@@ -4937,6 +5521,8 @@ class GeoRefActions:
 
         controller.arcgis_session = login_result
         controller.update_arcgis_status_label()
+        if not load_feature_layers:
+            return login_result
         try:
             layers = self._run_with_progress_dialog(
                 "ArcGIS Online",
@@ -6453,6 +7039,492 @@ class GeoRefActions:
                 continue
             points.append(point_value)
         return points
+
+    def _preflight_web_tile_publish(self, gis, options, status_callback=None):
+        """Validate a tile publication before local caching or ArcGIS item creation."""
+        if options["operation_mode"] == "replace_existing":
+            self._set_arcgis_status(
+                status_callback,
+                "Checking the replacement target and its cache jobs...",
+            )
+            target_item = gis.content.get(options["replace_target_id"])
+            username = str(getattr(gis.users.me, "username", "") or "")
+            if not is_owned_hosted_tile_layer(target_item, username):
+                raise ValueError(
+                    "The selected replacement target is no longer an owned hosted raster "
+                    "tile layer. Choose another target."
+                )
+            validate_arcgis_online_tiling_scheme(gis, target_item)
+            active_jobs = get_active_tile_cache_jobs(gis, target_item)
+            if active_jobs:
+                statuses = ", ".join(
+                    job["status"] or job["id"] or "unknown"
+                    for job in active_jobs
+                )
+                raise TileCacheBusyError(
+                    "The selected production layer has active tile cache work "
+                    f"({statuses}). No package or hosted layer was created."
+                )
+
+        names_to_check = [options["service_name"]]
+        if options["operation_mode"] == "replace_existing":
+            names_to_check.append(options["archive_service_name"])
+        self._set_arcgis_status(
+            status_callback,
+            "Checking whether the service names are available...",
+        )
+        unavailable_names = [
+            service_name
+            for service_name in names_to_check
+            if not gis.content.is_service_name_available(service_name, "Map Service")
+        ]
+        if unavailable_names:
+            raise ValueError(
+                "The following service name is already in use: "
+                + ", ".join(unavailable_names)
+                + ". Choose a different name."
+            )
+        return True
+
+    def _publish_web_tile_worker(self, gis, arcpy_module, options, status_callback=None):
+        package_item = None
+        with tempfile.TemporaryDirectory(prefix="simple_georef_tiles_") as workspace:
+            source_geotiff = os.path.join(workspace, "source_georeferenced.tif")
+            self._set_arcgis_status(status_callback, "Preparing a temporary georeferenced TIFF...")
+            self._write_georeferenced_tiff(source_geotiff)
+
+            package_path = build_web_mercator_tile_package(
+                arcpy_module,
+                source_geotiff,
+                workspace,
+                options["service_name"],
+                options["min_level"],
+                options["max_level"],
+                resampling=options["resampling"],
+                status_callback=lambda message: self._set_arcgis_status(status_callback, message),
+            )
+
+            self._set_arcgis_status(status_callback, "Uploading the TPKX tile package...")
+            package_item = add_tile_package(gis, package_path, options)
+            package_item_id = str(getattr(package_item, "id", "") or "")
+
+            self._set_arcgis_status(status_callback, "Publishing the hosted web tile layer...")
+            try:
+                update_layer_item = publish_tile_package(package_item, options)
+            except Exception as exc:
+                item_note = f" (uploaded package item {package_item_id})" if package_item_id else ""
+                raise RuntimeError(
+                    f"The tile package uploaded successfully{item_note}, but publishing failed: {exc}"
+                ) from exc
+
+            published_item_id = str(getattr(update_layer_item, "id", "") or "")
+            self._set_arcgis_status(
+                status_callback,
+                "Waiting for the published tile layer's cache job to finish...",
+            )
+            try:
+                wait_for_tile_cache_idle(
+                    gis,
+                    update_layer_item,
+                    status_callback=lambda message: self._set_arcgis_status(
+                        status_callback,
+                        message,
+                    ),
+                    fail_on_latest_error=True,
+                )
+            except Exception as exc:
+                item_note = (
+                    f" (published layer item {published_item_id})"
+                    if published_item_id
+                    else ""
+                )
+                raise RuntimeError(
+                    "The hosted tile layer published successfully"
+                    f"{item_note}, but its cache job did not complete successfully: {exc}"
+                ) from exc
+
+            replacement_result = None
+            archive_item_id = ""
+            archive_deleted = False
+            archive_delete_error = ""
+            if options["operation_mode"] == "replace_existing":
+                update_item_id = published_item_id
+                target_item = gis.content.get(options["replace_target_id"])
+                if target_item is None:
+                    raise RuntimeError(
+                        "The corrected update layer published successfully"
+                        f" (published update layer item {update_item_id}), but the "
+                        "selected production tile layer is no longer available."
+                    )
+                try:
+                    wait_for_tile_cache_idle(
+                        gis,
+                        target_item,
+                        status_callback=lambda message: self._set_arcgis_status(
+                            status_callback,
+                            message,
+                        ),
+                    )
+                except Exception as exc:
+                    raise RuntimeError(
+                        "The corrected update layer published successfully"
+                        f" (published update layer item {update_item_id}), but the "
+                        f"production layer's cache work did not finish: {exc}"
+                    ) from exc
+                self._set_arcgis_status(
+                    status_callback,
+                    "Replacing the selected production tile layer and creating its archive...",
+                )
+                replacement_deadline = time.monotonic() + 300
+                while True:
+                    try:
+                        replacement_result = replace_tile_layer(
+                            gis,
+                            options["replace_target_id"],
+                            update_layer_item,
+                            options["archive_service_name"],
+                            replace_item_info=options["replace_item_info"],
+                        )
+                        break
+                    except Exception as exc:
+                        replacement_error = str(exc).casefold()
+                        active_job_error = all(
+                            phrase in replacement_error
+                            for phrase in ("job", "active", "service")
+                        )
+                        if not active_job_error or time.monotonic() >= replacement_deadline:
+                            update_note = (
+                                f" (published update layer item {update_item_id})"
+                                if update_item_id
+                                else ""
+                            )
+                            raise RuntimeError(
+                                "The corrected update layer published successfully"
+                                f"{update_note}, but the production layer was not replaced: {exc}"
+                            ) from exc
+                        self._set_arcgis_status(
+                            status_callback,
+                            "ArcGIS Online still holds a cache-job lock; waiting before "
+                            "retrying the same update layer...",
+                        )
+                        remaining_seconds = max(
+                            1,
+                            replacement_deadline - time.monotonic(),
+                        )
+                        try:
+                            wait_for_tile_cache_idle(
+                                gis,
+                                update_layer_item,
+                                timeout_seconds=remaining_seconds,
+                            )
+                            wait_for_tile_cache_idle(
+                                gis,
+                                target_item,
+                                timeout_seconds=remaining_seconds,
+                            )
+                        except Exception as wait_exc:
+                            raise RuntimeError(
+                                "The corrected update layer published successfully"
+                                f" (published update layer item {update_item_id}), but "
+                                f"the service remained busy: {wait_exc}"
+                            ) from wait_exc
+                        time.sleep(min(5, remaining_seconds))
+                tile_layer_item = gis.content.get(options["replace_target_id"])
+                if tile_layer_item is None:
+                    raise RuntimeError(
+                        "ArcGIS Online confirmed the replacement, but the production item "
+                        "could not be reloaded."
+                    )
+                archive_item_id = update_item_id
+                sharing_result = None
+            else:
+                tile_layer_item = update_layer_item
+                self._set_arcgis_status(status_callback, "Applying sharing settings...")
+                try:
+                    sharing_result = share_tile_layer(tile_layer_item, options)
+                except Exception as exc:
+                    tile_item_id = str(getattr(tile_layer_item, "id", "") or "")
+                    item_note = f" (hosted layer item {tile_item_id})" if tile_item_id else ""
+                    raise RuntimeError(
+                        f"The hosted tile layer published successfully{item_note}, "
+                        f"but sharing failed: {exc}"
+                    ) from exc
+
+            source_deleted = False
+            source_delete_error = ""
+            if options["operation_mode"] == "replace_existing":
+                self._set_arcgis_status(
+                    status_callback,
+                    "Moving the temporary archive tile layer to the recycle bin...",
+                )
+                try:
+                    archive_item = (
+                        gis.content.get(archive_item_id)
+                        if archive_item_id
+                        else None
+                    ) or update_layer_item
+                    archive_deleted = bool(archive_item.delete())
+                    if not archive_deleted:
+                        archive_delete_error = (
+                            "ArcGIS Online did not confirm deletion of the temporary "
+                            "archive layer."
+                        )
+                except Exception as exc:
+                    archive_delete_error = str(exc)
+
+            delete_source_package = (
+                options["operation_mode"] == "replace_existing"
+                or options["delete_source_package"]
+            )
+            if delete_source_package:
+                package_action = (
+                    "Moving"
+                    if options["operation_mode"] == "replace_existing"
+                    else "Deleting"
+                )
+                package_destination = (
+                    " to the recycle bin"
+                    if options["operation_mode"] == "replace_existing"
+                    else ""
+                )
+                self._set_arcgis_status(
+                    status_callback,
+                    f"{package_action} the uploaded source tile package"
+                    f"{package_destination}...",
+                )
+                try:
+                    source_deleted = bool(package_item.delete())
+                    if not source_deleted:
+                        source_delete_error = (
+                            "ArcGIS Online did not confirm deletion of the uploaded "
+                            "tile package."
+                        )
+                except Exception as exc:
+                    source_delete_error = str(exc)
+
+            return {
+                "tile_layer_item": tile_layer_item,
+                "package_item": package_item,
+                "package_item_id": package_item_id,
+                "source_deleted": source_deleted,
+                "source_delete_error": source_delete_error,
+                "sharing_result": sharing_result,
+                "replacement_result": replacement_result,
+                "archive_item_id": archive_item_id,
+                "archive_deleted": archive_deleted,
+                "archive_delete_error": archive_delete_error,
+            }
+
+    def publish_web_tile_layer(self):
+        """Publish the current georeferenced image as an ArcGIS Online hosted tile layer."""
+        controller = self.controller
+        if not controller.current_image_path:
+            messagebox.showerror("Publish Web Tile Layer", "Open an image before publishing.")
+            return False
+        if not self._has_valid_georeferencing_solution():
+            messagebox.showerror(
+                "Publish Web Tile Layer",
+                "A valid georeferencing solution is required before publishing.",
+            )
+            return False
+        if not self._has_projection_epsg():
+            messagebox.showerror(
+                "Publish Web Tile Layer",
+                "Set the image projection (EPSG code) before publishing.",
+            )
+            return False
+
+        try:
+            arcpy_module = self._run_with_progress_dialog(
+                "Publish Web Tile Layer",
+                "Loading ArcGIS Pro geoprocessing tools...",
+                lambda _status_callback: self._get_arcpy_module(),
+            )
+        except Exception as exc:
+            controller.arcpy_import_error = exc
+            arcpy_module = None
+        if arcpy_module is None:
+            messagebox.showerror(
+                "Publish Web Tile Layer",
+                self._format_arcpy_tile_error(getattr(controller, "arcpy_import_error", None)),
+            )
+            return False
+
+        session = self._connect_arcgis(load_feature_layers=False)
+        if not session:
+            return False
+        gis = session["gis"]
+
+        try:
+            folders, groups, tile_layers = self._run_with_progress_dialog(
+                "Publish Web Tile Layer",
+                "Loading ArcGIS Online folders, groups, and tile layers...",
+                lambda status_callback: self._get_arcgis_publish_destinations(
+                    gis,
+                    status_callback=status_callback,
+                ),
+            )
+        except Exception as exc:
+            messagebox.showerror(
+                "Publish Web Tile Layer",
+                f"Unable to load ArcGIS Online publishing destinations:\n{exc}",
+            )
+            return False
+
+        source_name = controller.current_image_display_name or os.path.basename(
+            controller.current_image_path
+        )
+        base_name = os.path.splitext(source_name)[0] or "georeferenced_image"
+        remembered_options = dict(getattr(controller, "tile_publish_options_memory", {}) or {})
+        remembered_tags = remembered_options.get("tags")
+        if isinstance(remembered_tags, (list, tuple)):
+            remembered_options["tags"] = ", ".join(str(tag) for tag in remembered_tags)
+        remembered_options.update(
+            {
+                "title": f"{base_name} Web Tiles",
+                "service_name": normalize_service_name(f"{base_name}_web_tiles"),
+                "snippet": f"Georeferenced web tile layer created from {source_name}.",
+                "operation_mode": "publish_new",
+                "replace_target_id": "",
+                "archive_service_name": "",
+                "replace_item_info": False,
+            }
+        )
+        dialog_options = remembered_options
+        while True:
+            options = PublishWebTileLayerDialog.prompt(
+                controller,
+                folders,
+                groups,
+                tile_layers=tile_layers,
+                initial_options=dialog_options,
+            )
+            if not options:
+                return False
+            controller.tile_publish_options_memory = dict(options)
+
+            try:
+                self._run_with_progress_dialog(
+                    "Publish Web Tile Layer",
+                    "Checking the target and service names before creating any items...",
+                    lambda status_callback: self._preflight_web_tile_publish(
+                        gis,
+                        options,
+                        status_callback=status_callback,
+                    ),
+                )
+            except Exception as exc:
+                if isinstance(exc, TileCacheBusyError):
+                    heading = "The replacement target is currently busy."
+                else:
+                    heading = "The publishing request cannot proceed yet."
+                return_to_dialog = messagebox.askyesno(
+                    "Publish Web Tile Layer",
+                    (
+                        f"{heading}\n\n{exc}\n\n"
+                        "No tile package or hosted layer was created by this attempt.\n\n"
+                        "Return to the publishing dialog to adjust the request?"
+                    ),
+                )
+                if return_to_dialog:
+                    dialog_options = dict(options)
+                    continue
+                return False
+            break
+
+        try:
+            publish_result = self._run_with_progress_dialog(
+                "Publish Web Tile Layer",
+                "Preparing the georeferenced image for tile caching...",
+                lambda status_callback: self._publish_web_tile_worker(
+                    gis,
+                    arcpy_module,
+                    options,
+                    status_callback=status_callback,
+                ),
+            )
+        except Exception as exc:
+            messagebox.showerror("Publish Web Tile Layer", f"Publishing failed:\n{exc}")
+            return False
+
+        tile_layer_item = publish_result["tile_layer_item"]
+        item_id = str(getattr(tile_layer_item, "id", "") or "")
+        item_url = str(
+            getattr(tile_layer_item, "homepage", "")
+            or getattr(tile_layer_item, "url", "")
+            or ""
+        )
+        replacing = options["operation_mode"] == "replace_existing"
+        sharing_result = publish_result.get("sharing_result")
+        sharing_warning = ""
+        if isinstance(sharing_result, dict) and sharing_result.get("notSharedWith"):
+            sharing_warning = (
+                "\n\nThe layer published, but ArcGIS Online could not share it with: "
+                + ", ".join(str(value) for value in sharing_result["notSharedWith"])
+            )
+        cleanup_note = ""
+        cleanup_warning = False
+        if replacing:
+            cleanup_problems = []
+            if not publish_result.get("archive_deleted"):
+                archive_item_id = publish_result.get("archive_item_id") or "unknown"
+                archive_problem = (
+                    f"temporary archive layer {archive_item_id} was not deleted"
+                )
+                if publish_result.get("archive_delete_error"):
+                    archive_problem += (
+                        f": {publish_result['archive_delete_error']}"
+                    )
+                cleanup_problems.append(archive_problem)
+            if not publish_result.get("source_deleted"):
+                package_item_id = publish_result.get("package_item_id") or "unknown"
+                package_problem = (
+                    f"uploaded tile package {package_item_id} was not deleted"
+                )
+                if publish_result.get("source_delete_error"):
+                    package_problem += (
+                        f": {publish_result['source_delete_error']}"
+                    )
+                cleanup_problems.append(package_problem)
+            if cleanup_problems:
+                cleanup_warning = True
+                cleanup_note = (
+                    "\n\nThe replacement succeeded, but cleanup needs attention:\n- "
+                    + "\n- ".join(cleanup_problems)
+                )
+            else:
+                cleanup_note = (
+                    "\n\nThe temporary archive layer and uploaded tile package "
+                    "were moved to the recycle bin."
+                )
+        elif options["delete_source_package"]:
+            if publish_result["source_deleted"]:
+                cleanup_note = "\n\nThe uploaded source tile package was deleted as requested."
+            else:
+                cleanup_warning = True
+                cleanup_note = (
+                    "\n\nThe hosted layer published, but the source tile package "
+                    "was not deleted."
+                )
+                if publish_result.get("source_delete_error"):
+                    cleanup_note += f"\nDetails: {publish_result['source_delete_error']}"
+        details = f"\n\nItem ID: {item_id}" if item_id else ""
+        if item_url:
+            details += f"\nItem page: {item_url}"
+        success_text = (
+            "The existing ArcGIS Online hosted web tile layer was replaced successfully."
+            if replacing
+            else "The ArcGIS Online hosted web tile layer published successfully."
+        )
+        show_result = messagebox.showwarning if cleanup_warning else messagebox.showinfo
+        show_result(
+            "Publish Web Tile Layer",
+            success_text
+            + details
+            + cleanup_note
+            + sharing_warning,
+        )
+        return True
 
     def save_as_tiff(self):
         controller = self.controller
