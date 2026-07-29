@@ -69,6 +69,21 @@ Run only when dependencies are installed:
 - ArcGIS Online direct sign-in token restore on restart (when token is still valid)
 - ArcGIS Online export and map picker token pre-refresh from SSO cache when refresh token is still valid
 - ArcGIS Online sign-out clears active session and local token cache
+- ArcGIS Online web tile publish from a small georeferenced image (run in an ArcGIS Pro Python environment):
+  1. Choose `File → Publish Web Tile Layer to ArcGIS Online...`.
+  2. Confirm the dialog lists the user's My Content folders, groups, and owned hosted raster tile layers without emitting `InsecureRequestWarning`.
+  3. Use a unique service name and a small cache range (for example levels 15–16 for a local test image).
+  4. Publish privately and confirm both a Tile Package item and hosted tile layer appear in the selected folder.
+  5. Open the hosted layer over a basemap and confirm placement, Web Mercator tiling, image appearance, visible scale range, and transparent reprojection edge wedges.
+  6. Confirm sharing completes without an `Item.share` deprecation warning.
+  7. Repeat with organization or test-group sharing when authorized and confirm access.
+  8. Test source-package deletion only with disposable content. Confirm the app waits for the cache job, removes the package afterward, and the hosted layer still draws after refreshing its item page and a web map.
+  9. For a disposable production layer, choose **Replace an existing owned hosted tile layer** in the dialog.
+  10. Confirm the target picker, timestamped update/temporary-archive service names, metadata option, automatic-cleanup note, and confirmation prompt are correct.
+  11. Start a disposable cache job on the target, if practical, and confirm preflight returns to the dialog without creating a Tile Package or update layer.
+  12. Complete the replacement and confirm the app waits for cache processing without publishing duplicate update items.
+  13. Confirm the production item ID, URL, and sharing are unchanged.
+  14. Confirm the corrected transparent cache is displayed by the production layer and neither the temporary archive layer nor uploaded Tile Package remains in My Content.
 - File Geodatabase and ArcPy workflows (arcpy in ArcGIS Pro environment)
 
 ## Pass Criteria

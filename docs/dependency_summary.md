@@ -20,9 +20,9 @@ These are loaded only by specific workflows:
 
 - `PyMuPDF` (`fitz`): PDF input support
 - `pywebview` (`webview`): embedded map picker window
-- `GDAL` (`osgeo`): most vector export and layer-inspection workflows
-- `arcgis`: ArcGIS Online integration/export
-- `arcpy`: ArcGIS Pro / File Geodatabase workflows (environment-specific)
+- `GDAL` (`osgeo`): most vector export and layer-inspection workflows, plus projected-raster NoData masking for hosted tile publishing
+- `arcgis`: ArcGIS Online authentication, hosted feature export, hosted tile publishing, and tile-cache job monitoring
+- `arcpy`: ArcGIS Pro / File Geodatabase workflows and local Web Mercator tile-package generation (environment-specific)
 
 ## Standard Library Dependencies
 
@@ -61,4 +61,4 @@ These are loaded only by specific workflows:
 
 Notes:
 - `PyMuPDF` is used for optional PDF loading and can remain installed in core requirements if desired.
-- `arcpy` is intentionally excluded from requirements files because it is typically provided by ArcGIS Pro environments.
+- `arcpy` is intentionally excluded from requirements files because it is typically provided by ArcGIS Pro environments. It is required, together with `arcgis` and GDAL, for hosted web tile publishing.

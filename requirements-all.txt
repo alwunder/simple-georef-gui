@@ -10,4 +10,5 @@ GDAL
 PyMuPDF
 
 # Note: arcpy is intentionally excluded.
-# Use the ArcGIS Pro Python environment for ArcPy-backed workflows.
+# Use the ArcGIS Pro Python environment for ArcPy-backed workflows, including
+# local Web Mercator tile-package generation for hosted tile publishing.

@@ -36,13 +36,13 @@ pip install -r requirements-all.txt
 
 Optional packages currently used by the project include:
 - `pywebview` for the embedded map picker
-- `arcgis` for ArcGIS Online integration
-- `GDAL` for GIS export and layer handling
+- `arcgis` for ArcGIS Online integration, including hosted tile publishing
+- `GDAL` for GIS export, layer handling, and transparent edge masking during hosted tile publishing
 
 ### ArcPy note
 `arcpy` is not included in the requirements files because it is normally provided by the ArcGIS Pro Python environment and is not typically installed with `pip`.
 
-If you need ArcPy-backed functionality, run the project from the Python environment that ships with ArcGIS Pro, or another environment where `arcpy` is already available.
+If you need ArcPy-backed functionality, including local Web Mercator TPKX creation for ArcGIS Online hosted tile publishing, run the project from the Python environment that ships with ArcGIS Pro, or another environment where `arcpy` is already available.
 
 ### Tkinter note
 `tkinter` is part of the Python standard library, but it is not always included in every Python installation by default. If the GUI does not launch, confirm that your Python installation includes `tkinter`.
