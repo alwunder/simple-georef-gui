@@ -93,7 +93,15 @@ Repository screenshot placeholders (replace with actual captures for release doc
 
 - `docs/screenshots/gcp-workflow.png`
 
-  ![Image showing GCP workflow with a loaded image](docs/screenshots/gcp-workflow.png "Screenshot of SimpleGeorefGUI Add GCP dialog")
+  ![Image showing Add GCP dialog](docs/screenshots/gcp-workflow.png "Screenshot of SimpleGeorefGUI Add GCP dialog")
+
+- `docs/screenshots/carter-input.png`
+
+  ![Image showing Carter Coordinate input dialog](docs/screenshots/carter-input.png "Screenshot of SimpleGeorefGUI Carter Coordinate input dialog")
+
+- `docs/screenshots/map-picker.png`
+
+  ![Image showing Map window for choosing coordinates interactively](docs/screenshots/map-picker.png "Screenshot of SimpleGeorefGUI Map Picker dialog")
 
 - `docs/screenshots/aoi-export.png`
 
