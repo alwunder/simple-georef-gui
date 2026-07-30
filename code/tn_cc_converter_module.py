@@ -174,18 +174,18 @@ def _township_index(township: Any) -> Tuple[str, int]:
     if match:
         number = int(match.group(1))
         if number > 19:
-            raise ValueError("Carter township must be 1S through 19S, A, B, or C.")
+            raise ValueError("Carter township must be C, B, A, or 1S through 19S.")
         return normalized, 19 - number
     if normalized in {"A", "B", "C"}:
         return normalized, 19 + (ord(normalized) - ord("A"))
-    raise ValueError("Carter township must be 1S through 19S, A, B, or C.")
+    raise ValueError("Carter township must be C, B, A, or 1S through 19S.")
 
 
 def _range_index(range_: Any) -> Tuple[str, int]:
     normalized = _normalize_text(range_)
     match = _RANGE_RE.fullmatch(normalized)
     if not match:
-        raise ValueError("Carter range must be a positive number followed by E or W.")
+        raise ValueError("Carter range must be 9W through 1W or 1E through 95E.")
     number = int(match.group(1))
     direction = match.group(2)
     index = number - 1 if direction == "E" else -number

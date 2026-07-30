@@ -2008,7 +2008,7 @@ class ReferencePointDialog(simpledialog.Dialog):
             "which correspond with the clicked point on the map image, or use one of the coordinate source buttons. "
             "Verify that the EPSG code for the coordinates is correct."
         )
-        ttk.Label(master, text=instruction, wraplength=360, justify="left").grid(
+        ttk.Label(master, text=instruction, wraplength=420, justify="left").grid(
             row=0, column=0, columnspan=3, sticky="w", padx=(3,3), pady=(0, 10)
         )
 
@@ -2038,9 +2038,9 @@ class ReferencePointDialog(simpledialog.Dialog):
         ).grid(row=0, column=0, sticky="ew")
         ttk.Button(
             coordinate_source_frame,
-            text="Coordinate\nfrom Carter...",
+            text="Enter Carter\nCoordinate...",
             command=self.open_carter_coordinate,
-        ).grid(row=1, column=0, sticky="ew", pady=(6, 0))
+        ).grid(row=0, column=1, sticky="ew", pady=(0, 0))
 
         ttk.Label(master, text="Input EPSG:").grid(row=3, column=0, sticky="e", padx=(0, 6), pady=(10, 0))
         self.epsg_combo = ttk.Combobox(
@@ -2048,7 +2048,7 @@ class ReferencePointDialog(simpledialog.Dialog):
             textvariable=self.epsg_var,
             values=self.display_options,
             state="readonly",
-            width=40,
+            width=50,
         )
         self.epsg_combo.grid(row=3, column=1, columnspan=2, sticky="w", pady=(10, 0))
 

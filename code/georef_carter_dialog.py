@@ -6,7 +6,7 @@ from tkinter import messagebox, simpledialog, ttk
 from .tn_cc_converter_module import carter_to_nad27
 
 
-_TOWNSHIP_OPTIONS = tuple(f"{number}S" for number in range(1, 20)) + ("A", "B", "C")
+_TOWNSHIP_OPTIONS =  ("C", "B", "A") + tuple(f"{number}S" for number in range(1, 20))
 
 
 class CarterCoordinateDialog(simpledialog.Dialog):
@@ -30,10 +30,9 @@ class CarterCoordinateDialog(simpledialog.Dialog):
             master,
             text=(
                 "Enter the Carter section, township, range, and footage from "
-                "the applicable section lines. Distances are U.S. survey feet; "
-                "use FSL/FNL for N-S and FWL/FEL for E-W."
+                "the applicable section lines. Distances are U.S. survey feet."
             ),
-            wraplength=430,
+            wraplength=320,
             justify="left",
         ).grid(row=0, column=0, columnspan=4, sticky="w", pady=(0, 12))
 
@@ -63,12 +62,12 @@ class CarterCoordinateDialog(simpledialog.Dialog):
             sticky="w",
             pady=(8, 0),
         )
-        ttk.Label(master, text="Example: 47E or 2W").grid(
+        ttk.Label(master, text="Valid values: 9W to 95E").grid(
             row=2,
             column=2,
             columnspan=2,
             sticky="w",
-            padx=(16, 0),
+            padx=(4, 0),
             pady=(8, 0),
         )
 
@@ -124,8 +123,8 @@ class CarterCoordinateDialog(simpledialog.Dialog):
         box = ttk.Frame(self)
         ttk.Button(
             box,
-            text="Use Coordinate",
-            width=16,
+            text="Convert Coordinate",
+            width=20,
             command=self.ok,
             default=tk.ACTIVE,
         ).pack(side=tk.LEFT, padx=5, pady=5)

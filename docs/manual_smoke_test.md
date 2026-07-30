@@ -29,7 +29,7 @@ Use this checklist when validating changes for release builds when no automated 
 ## Standard GCP Workflow
 
 1. Set projection via `Georeference → Set Projection`.
-2. Start `Add Ground Control Point`, click the image, and confirm the Map Coordinates dialog includes both `Coordinate from map...` and `Coordinate from Carter...`.
+2. Start `Add Ground Control Point`, click the image, and confirm the Map Coordinates dialog includes both `Coordinate from map...` and `Enter Carter Coordinate...`.
 3. Open the Carter dialog and enter section `11`, township `2S`, range `47E`, N-S distance `1750` `FSL`, and E-W distance `1900` `FWL`.
 4. Choose `Use Coordinate` and verify the Map Coordinates dialog is populated with X/longitude approximately `-85.5935471530`, Y/latitude approximately `36.3714736806`, and input EPSG `4267 - NAD27 (degrees)`.
 5. Accept the coordinate, then add enough GCPs to have at least 3 using `Add Ground Control Point`.
