@@ -26,6 +26,7 @@ from PIL import Image
 from PIL.TiffImagePlugin import ImageFileDirectory_v2
 
 from .georef_canvas import ZoomPanCanvas
+from .georef_carter_dialog import CarterCoordinateDialog
 from .georef_crs_trans import coord_transform, convert_dms_to_dd, epsg_pyproj, write_worldfile
 from .georef_export import (
     EXPORT_FORMATS,
@@ -2004,8 +2005,8 @@ class ReferencePointDialog(simpledialog.Dialog):
     def body(self, master):
         instruction = (
             "Enter X and Y coordinates (DMS (dd mm ss.ss NSEW), DD (dd.dd) or projected coordinates (mmmm.mm)) "
-            "which correspond with the clicked point on the map image. Verify that the EPSG code for the coordinates "
-            "is correct."
+            "which correspond with the clicked point on the map image, or use one of the coordinate source buttons. "
+            "Verify that the EPSG code for the coordinates is correct."
         )
         ttk.Label(master, text=instruction, wraplength=360, justify="left").grid(
             row=0, column=0, columnspan=3, sticky="w", padx=(3,3), pady=(0, 10)
@@ -2019,16 +2020,27 @@ class ReferencePointDialog(simpledialog.Dialog):
         y_entry = ttk.Entry(master, width=28, textvariable=self.y_var)
         y_entry.grid(row=2, column=1, sticky="w", pady=(6, 0))
 
-        # Portal settings are read from code/georef_portal_settings.json so
-        # webmap and portal defaults can be changed externally without editing code.
-        ttk.Button(master, text="Coordinate\nfrom map...", command=self.open_map_picker).grid(
+        coordinate_source_frame = ttk.Frame(master)
+        coordinate_source_frame.grid(
             row=1,
             column=2,
             rowspan=2,
-            sticky="ew",
+            sticky="nsew",
             padx=(3, 6),
             pady=(3, 3),
         )
+        # Portal settings are read from code/georef_portal_settings.json so
+        # webmap and portal defaults can be changed externally without editing code.
+        ttk.Button(
+            coordinate_source_frame,
+            text="Coordinate\nfrom map...",
+            command=self.open_map_picker,
+        ).grid(row=0, column=0, sticky="ew")
+        ttk.Button(
+            coordinate_source_frame,
+            text="Coordinate\nfrom Carter...",
+            command=self.open_carter_coordinate,
+        ).grid(row=1, column=0, sticky="ew", pady=(6, 0))
 
         ttk.Label(master, text="Input EPSG:").grid(row=3, column=0, sticky="e", padx=(0, 6), pady=(10, 0))
         self.epsg_combo = ttk.Combobox(
@@ -2041,6 +2053,37 @@ class ReferencePointDialog(simpledialog.Dialog):
         self.epsg_combo.grid(row=3, column=1, columnspan=2, sticky="w", pady=(10, 0))
 
         return x_entry
+
+    def open_carter_coordinate(self):
+        """Populate this reference point from a Tennessee Carter coordinate."""
+        memory = getattr(self.parent_app, "carter_input_memory", None)
+        dialog = CarterCoordinateDialog(self, initial_values=memory)
+        result = getattr(dialog, "result", None)
+        if not result:
+            return
+
+        memory_keys = (
+            "section",
+            "township",
+            "range",
+            "ns_feet",
+            "ns_line",
+            "ew_feet",
+            "ew_line",
+        )
+        self.parent_app.carter_input_memory = {
+            key: result[key] for key in memory_keys
+        }
+        self._populate_nad27_coordinate(
+            latitude=result["nad27_lat"],
+            longitude=result["nad27_lon"],
+        )
+
+    def _populate_nad27_coordinate(self, latitude, longitude):
+        """Fill X/Y in longitude/latitude order and select NAD27 geographic."""
+        self.x_var.set(f"{float(longitude):.10f}")
+        self.y_var.set(f"{float(latitude):.10f}")
+        self._set_epsg_combo_by_code("4267")
 
     def _load_map_picker_settings(self):
         settings_dir = os.path.dirname(__file__)

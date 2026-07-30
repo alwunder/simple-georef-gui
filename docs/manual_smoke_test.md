@@ -29,15 +29,19 @@ Use this checklist when validating changes for release builds when no automated 
 ## Standard GCP Workflow
 
 1. Set projection via `Georeference → Set Projection`.
-2. Add at least 3 GCPs using `Add Ground Control Point`.
-3. Open GCP table and verify rows, enable toggles, and residual metrics update.
-4. Confirm affine matrix and translation vector appear in Georeferencing panel.
+2. Start `Add Ground Control Point`, click the image, and confirm the Map Coordinates dialog includes both `Coordinate from map...` and `Coordinate from Carter...`.
+3. Open the Carter dialog and enter section `11`, township `2S`, range `47E`, N-S distance `1750` `FSL`, and E-W distance `1900` `FWL`.
+4. Choose `Use Coordinate` and verify the Map Coordinates dialog is populated with X/longitude approximately `-85.5935471530`, Y/latitude approximately `36.3714736806`, and input EPSG `4267 - NAD27 (degrees)`.
+5. Accept the coordinate, then add enough GCPs to have at least 3 using `Add Ground Control Point`.
+6. Open GCP table and verify rows, enable toggles, and residual metrics update.
+7. Confirm affine matrix and translation vector appear in Georeferencing panel.
 
 ## Synthetic Workflow
 
 1. Measure image scale (`Georeference → Measure Image Scale`).
 2. Add single GCP + azimuth (`Georeference → Add Single GCP / Azimuth`).
-3. Confirm synthetic method appears and affine solution updates.
+3. Confirm its Map Coordinates dialog also opens the Carter dialog and a valid Carter coordinate populates NAD27 X/Y with input EPSG `4267`.
+4. Complete either azimuth-line action and confirm synthetic method appears and the affine solution updates.
 
 ## AOI Workflow
 
