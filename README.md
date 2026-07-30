@@ -354,7 +354,7 @@ Use **Georeference → Save Georeferencing Info...** to save the current session
 
 ## Carter Coordinate Input
 
-The coordinate-entry dialogs for both **Add Ground Control Point** and **Add Single GCP / Azimuth** include a **Enter Carter Coordinate...** button. Use it when a reference point is described with Tennessee Carter section, township, range, and footage from section lines.
+The coordinate-entry dialogs for both **Add Ground Control Point** and **Add Single GCP / Azimuth** include an **Enter Carter Coordinate...** button. Use it when a reference point is described with Tennessee Carter section, township, range, and footage from section lines.
 
 1. Click the reference point on the source image.
 2. In the Map Coordinates dialog, choose **Enter Carter Coordinate...**.
