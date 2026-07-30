@@ -152,6 +152,7 @@ class GeoRefApp(tk.Tk):
         self.projection_epsg = None
         self.projection_units = None
         self.gcp_input_epsg_memory = None
+        self.carter_input_memory = None
         self.export_options_memory = {
             "format": "GeoJSON",
             "include_custom_aoi": True,

@@ -35,6 +35,7 @@ These are loaded only by specific workflows:
 - `os`
 - `pathlib`
 - `queue`
+- `re`
 - `socket`
 - `tempfile`
 - `threading`
@@ -60,5 +61,6 @@ These are loaded only by specific workflows:
   - core + pip-installable optional packages
 
 Notes:
+- Tennessee Carter coordinate conversion is bundled as a standard-library-only module and adds no package requirement.
 - `PyMuPDF` is used for optional PDF loading and can remain installed in core requirements if desired.
 - `arcpy` is intentionally excluded from requirements files because it is typically provided by ArcGIS Pro environments. It is required, together with `arcgis` and GDAL, for hosted web tile publishing.

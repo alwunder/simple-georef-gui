@@ -23,6 +23,7 @@ Use it when you have an image or PDF with no usable spatial reference and you wa
 - [Understanding The GCP Table](#understanding-the-gcp-table)
 - [Menu And Toolbar Reference](#menu-and-toolbar-reference)
 - [Common Workflows](#common-workflows)
+- [Carter Coordinate Input](#carter-coordinate-input)
 - [Export Options](#export-options)
 - [ArcGIS Online Web Tile Publishing](#arcgis-online-web-tile-publishing)
 - [File-Name Schemas And Output Name Templates](#file-name-schemas-and-output-name-templates)
@@ -62,6 +63,7 @@ It is most useful when:
 
 - Use a standard GCP workflow with 3 or more enabled control points.
 - Use a synthetic workflow with one known point, map scale, and azimuth.
+- Convert Tennessee Carter coordinates to NAD27 reference-point coordinates in either workflow.
 - View the GCP table to inspect point residuals and total RMS error.
 - Save and reload georeferencing session data as JSON.
 
@@ -350,6 +352,30 @@ Use this when you need GIS polygons representing selected areas or the image foo
 
 Use **Georeference → Save Georeferencing Info...** to save the current session as JSON. Use **Georeference → Load Georeferencing Info...** to reopen that work later.
 
+## Carter Coordinate Input
+
+The coordinate-entry dialogs for both **Add Ground Control Point** and **Add Single GCP / Azimuth** include a **Enter Carter Coordinate...** button. Use it when a reference point is described with Tennessee Carter section, township, range, and footage from section lines.
+
+1. Click the reference point on the source image.
+2. In the Map Coordinates dialog, choose **Enter Carter Coordinate...**.
+3. Enter the section, township, range, N-S footage and FSL/FNL reference, and E-W footage and FWL/FEL reference. Footage values are U.S. survey feet.
+4. Choose **Use Coordinate**.
+5. Review the populated coordinate before completing the Map Coordinates dialog.
+
+Valid Carter input is converted to NAD27 geographic decimal degrees. The parent dialog places longitude in **X / Easting**, latitude in **Y / Northing**, and selects `EPSG:4267 - NAD27 (degrees)` as the input CRS. The normal reference-point workflow then transforms that NAD27 coordinate to the image CRS selected in SimpleGeorefGUI; using Carter input does not change the image CRS.
+
+For example:
+
+```text
+Section 11, Township 2S, Range 47E
+1750 feet FSL, 1900 feet FWL
+
+NAD27 latitude:   36.3714736806
+NAD27 longitude: -85.5935471530
+```
+
+The converter validates Tennessee Carter coverage, section number, township/range format, section-line direction, nonnegative footage, and whether footage remains within the calculated one-minute section dimensions. The most recent successful Carter fields are remembered for the current application session so nearby control points can be entered with fewer repeated values.
+
 ## Export Options
 
 ### Georeferencing session JSON
@@ -509,6 +535,7 @@ See [Dependency Summary](docs/dependency_summary.md) for dependency audit detail
 - The automated suite focuses on non-GUI helpers; full Tkinter and authenticated ArcGIS workflows still require manual smoke testing.
 - Some export and ArcGIS features are environment-dependent and may not be available in generic Python environments.
 - Georeferencing accuracy depends on input GCP quality, coordinate quality, map distortion, and GCP distribution.
+- Carter conversion is limited to the supported Tennessee Carter coverage encoded by the bundled converter.
 
 ## Manual Verification / Release Smoke Test
 
@@ -519,6 +546,8 @@ Use [docs/manual_smoke_test.md](docs/manual_smoke_test.md) for release smoke tes
 ```text
 simple_georef_gui.py      # application entry point
 code/                     # main runtime package
+code/georef_carter_dialog.py      # Carter coordinate entry dialog
+code/tn_cc_converter_module.py    # Carter/NAD27 conversion calculations
 code/assets/              # toolbar and UI icon assets
 docs/                     # documentation and dependency audit notes
 snippets/                 # legacy experiments and reference snippets (not runtime)
