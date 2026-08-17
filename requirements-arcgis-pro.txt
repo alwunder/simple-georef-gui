@@ -1,0 +1,11 @@
+# Packages SimpleGeorefGUI needs in addition to ArcGIS Pro's default environment.
+# The Windows deployment helper checks imports first and installs only missing items.
+
+# Required for application launch and CRS transformations
+pyproj
+
+# PDF input
+PyMuPDF
+
+# Embedded map picker
+pywebview

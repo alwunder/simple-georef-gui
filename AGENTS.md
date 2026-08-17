@@ -7,6 +7,9 @@ This repository contains a Python Tkinter desktop utility for georeferencing sca
 ## Important Files And Directories
 
 - `simple_georef_gui.py`: application entry point
+- `Run SimpleGeorefGUI.bat`: normal Windows ArcGIS Pro-backed launcher
+- `Repair SimpleGeorefGUI Environment.bat`: per-user deployment repair entry point
+- `deployment/`: Windows discovery, copy, verification, metadata, logging, and launch helpers
 - `code/georef_main.py`: main Tk app and shared runtime state
 - `code/georef_actions.py`: primary UI callbacks and workflow logic
 - `code/georef_canvas.py`: zoom/pan canvas
@@ -28,6 +31,13 @@ From repository root:
 python simple_georef_gui.py
 ```
 
+For the managed Windows / ArcGIS Pro deployment path:
+
+```bat
+"Run SimpleGeorefGUI.bat" --dry-run
+"Run SimpleGeorefGUI.bat" --diagnose
+```
+
 Recommended environment setup:
 
 ```bash
@@ -39,6 +49,7 @@ pip install -r requirements-core.txt
 ## How To Test Or Manually Verify Changes
 
 - Run automated tests if present.
+- Deployment-only tests are in `tests/test_windows_deployment.py` and must not copy, install into, delete, or launch the real ArcGIS Pro environment.
 - If no automated tests are present, run the manual smoke test checklist in `docs/manual_smoke_test.md`.
 - At minimum verify:
   - app launches
@@ -78,6 +89,7 @@ When behavior, setup, dependencies, or workflows change, update relevant documen
   - update `requirements-*.txt` files as needed
   - update dependency documentation in `docs/dependency_summary.md` and `README.md`
 - Keep optional dependencies optional unless a requirement is explicitly promoted to core.
+- For ArcGIS Pro deployment, treat the installed `arcgispro-py3` environment as a read-only template. Never pip-install into it; install only missing `requirements-arcgis-pro.txt` packages into the validated per-user LocalAppData copy.
 
 ## GUI Change Rules
 
