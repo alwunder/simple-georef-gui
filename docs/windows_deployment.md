@@ -23,7 +23,7 @@ The launcher performs these operations:
 4. Chooses a versioned destination such as `%LOCALAPPDATA%\ESRI\conda\envs\simple-georef-gui-pro36` for ArcGIS Pro 3.6.x.
 5. Copies the installed environment with `robocopy`, recursively copying data, attributes, and timestamps but not source ACL/security descriptors. Junctions are excluded.
 6. Runs the copied `python.exe` directly and verifies its executable, prefix, `site-packages`, and import behavior.
-7. Installs only missing packages from `requirements-arcgis-pro.txt` with the copied interpreter's `python.exe -m pip`.
+7. Applies the package specifications in `requirements-arcgis-pro.txt` with the copied interpreter's `python.exe -m pip`; a changed manifest triggers a rebuild, while routine checks reinstall only missing or broken imports.
 8. Runs categorized dependency checks and launches `simple_georef_gui.py` with the copied interpreter.
 
 The installed environment at `C:\Program Files\ArcGIS\Pro\bin\Python\envs\arcgispro-py3` (or the equivalent discovered install path) is a read-only template. The deployment does not activate it, install into it, alter its ACLs, change PATH, or request elevation.

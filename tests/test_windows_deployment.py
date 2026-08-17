@@ -104,6 +104,7 @@ def test_stale_detection_accepts_matching_metadata():
         "source_environment": r"C:\Program Files\ArcGIS\Pro\bin\Python\envs\arcgispro-py3",
         "python_version": "3.13.7",
         "source_fingerprint": "abc123",
+        "requirements_sha256": "requirements123",
     }
     metadata = {"schema_version": deployment.METADATA_SCHEMA_VERSION, **signature}
 
@@ -116,6 +117,7 @@ def test_stale_detection_accepts_matching_metadata():
         ("arcgis_pro_version", "3.7.0", "ArcGIS Pro version changed"),
         ("python_version", "3.14.0", "Python version changed"),
         ("source_fingerprint", "different", "package state changed"),
+        ("requirements_sha256", "different", "deployment requirements changed"),
         ("source_environment", r"D:\ArcGIS\env", "template path changed"),
     ],
 )
@@ -127,6 +129,7 @@ def test_stale_detection_reports_material_changes(key, new_value, message):
         "source_environment": r"C:\Program Files\ArcGIS\Pro\bin\Python\envs\arcgispro-py3",
         "python_version": "3.13.7",
         "source_fingerprint": "abc123",
+        "requirements_sha256": "requirements123",
     }
     metadata = {"schema_version": deployment.METADATA_SCHEMA_VERSION, **signature}
     signature = {**signature, key: new_value}
@@ -229,6 +232,29 @@ def test_pip_command_uses_explicit_interpreter_and_optional_wheelhouse(tmp_path)
     assert command[:5] == [str(python_executable), "-I", "-m", "pip", "install"]
     assert "--no-index" in command
     assert command[-2:] == ["pyproj", "PyMuPDF"]
+
+
+def test_managed_requirement_specs_preserve_version_constraints(tmp_path):
+    requirements = tmp_path / "requirements-arcgis-pro.txt"
+    requirements.write_text(
+        "pyproj>=3.7\nPyMuPDF==1.26.0\npywebview<6; python_version >= '3.10'\n",
+        encoding="utf-8",
+    )
+
+    specifications = deployment.managed_requirement_specs(requirements)
+
+    assert specifications["pyproj"] == "pyproj>=3.7"
+    assert specifications["pymupdf"] == "PyMuPDF==1.26.0"
+    assert specifications["pywebview"].startswith("pywebview<6")
+
+
+def test_pip_command_can_force_reinstall_failed_import(tmp_path):
+    command = deployment.build_pip_install_command(
+        tmp_path / "python.exe", ["pyproj>=3.7"], force_reinstall=True
+    )
+
+    assert "--force-reinstall" in command
+    assert command[-1] == "pyproj>=3.7"
 
 
 def test_optional_feature_failures_do_not_block_core_launch():

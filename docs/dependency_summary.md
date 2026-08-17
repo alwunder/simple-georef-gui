@@ -63,7 +63,7 @@ These are loaded only by specific workflows:
   - `pyproj`
   - PyMuPDF
   - pywebview
-  - used only by the Windows per-user ArcGIS Pro deployment helper, which checks imports and installs missing packages into its copied environment
+  - used only by the Windows per-user ArcGIS Pro deployment helper, which applies the full specifications during builds, rebuilds when the manifest fingerprint changes, and force-reinstalls distributions with failed imports
 
 Notes:
 - Tennessee Carter coordinate conversion is bundled as a standard-library-only module and adds no package requirement.

@@ -180,7 +180,7 @@ python simple_georef_gui.py
 
 The Windows launcher discovers ArcGIS Pro from its registered or standard machine/per-user installation location, treats the installed `arcgispro-py3` environment as a read-only template, and makes a data-only copy without copying Program Files security descriptors. It verifies that the copied interpreter relocated to its LocalAppData path before installing anything.
 
-ArcGIS Pro already supplies Esri-managed NumPy, Pillow, ArcPy, ArcGIS API for Python, and GDAL packages. The launcher tests imports and installs only missing packages listed in `requirements-arcgis-pro.txt`: `pyproj`, PyMuPDF, and pywebview. It invokes the copied interpreter explicitly; users never activate the environment.
+ArcGIS Pro already supplies Esri-managed NumPy, Pillow, ArcPy, ArcGIS API for Python, and GDAL packages. The launcher installs the complete specifications from `requirements-arcgis-pro.txt` when it builds an environment, records that manifest's fingerprint, and rebuilds when the manifest changes. On routine launches it installs only add-ons whose import checks fail, forcing reinstallation when a distribution exists but is broken. It invokes the copied interpreter explicitly; users never activate the environment.
 
 - Environment: `%LOCALAPPDATA%\ESRI\conda\envs\simple-georef-gui-proXX`
 - Logs: `%LOCALAPPDATA%\SimpleGeorefGUI\logs\`
@@ -559,7 +559,7 @@ See [Dependency Summary](docs/dependency_summary.md) for dependency audit detail
 
 ### ArcGIS Pro deployment dependencies
 
-`requirements-arcgis-pro.txt` intentionally contains only packages not expected in ArcGIS Pro's default environment: `pyproj`, PyMuPDF, and pywebview. The deployment helper checks each import and installs only missing entries into the per-user copy. Do not run `requirements-all.txt` against ArcGIS Pro's installed environment.
+`requirements-arcgis-pro.txt` intentionally contains only packages not expected in ArcGIS Pro's default environment: `pyproj`, PyMuPDF, and pywebview. The deployment helper applies the manifest's full package specifications to the per-user copy during a build, and its fingerprint makes later constraint changes trigger a rebuild. Routine checks install only failed entries and force-reinstall distributions whose imports are broken. Do not run `requirements-all.txt` against ArcGIS Pro's installed environment.
 
 ## Troubleshooting Quick Reference
 

@@ -453,6 +453,47 @@ def requirements_fingerprint(requirements_path: Path) -> str:
     return hashlib.sha256(data).hexdigest()
 
 
+def managed_requirement_specs(requirements_path: Path) -> dict[str, str]:
+    """Return each managed add-on's complete requirement specification."""
+
+    try:
+        lines = requirements_path.read_text(encoding="utf-8").splitlines()
+    except OSError as exc:
+        raise DeploymentError(f"Could not read {requirements_path}: {exc}") from exc
+
+    expected_names = {
+        re.sub(r"[-_.]+", "-", distribution).lower(): key
+        for key, distribution in MANAGED_ADDONS.items()
+    }
+    specifications: dict[str, str] = {}
+    for line in lines:
+        specification = line.strip()
+        if not specification or specification.startswith("#"):
+            continue
+        match = re.match(r"^([A-Za-z0-9][A-Za-z0-9._-]*)", specification)
+        normalized_name = (
+            re.sub(r"[-_.]+", "-", match.group(1)).lower() if match else ""
+        )
+        key = expected_names.get(normalized_name)
+        if key is None:
+            raise DeploymentError(
+                f"Unsupported entry in {requirements_path}: {specification}"
+            )
+        if key in specifications:
+            raise DeploymentError(
+                f"Duplicate requirement for {MANAGED_ADDONS[key]} in {requirements_path}."
+            )
+        specifications[key] = specification
+
+    missing = [MANAGED_ADDONS[key] for key in MANAGED_ADDONS if key not in specifications]
+    if missing:
+        raise DeploymentError(
+            f"Managed requirements are missing from {requirements_path}: "
+            + ", ".join(missing)
+        )
+    return specifications
+
+
 def build_robocopy_command(source: Path, destination: Path) -> list[str]:
     """Build a data-only recursive copy command that excludes junctions."""
 
@@ -616,6 +657,8 @@ def build_pip_install_command(
     python_executable: Path,
     package_names: Sequence[str],
     wheelhouse: Optional[Path] = None,
+    *,
+    force_reinstall: bool = False,
 ) -> list[str]:
     """Build an explicit-interpreter pip command, optionally for a wheelhouse."""
 
@@ -634,6 +677,8 @@ def build_pip_install_command(
     ]
     if wheelhouse is not None:
         command.extend(("--no-index", "--find-links", str(wheelhouse)))
+    if force_reinstall:
+        command.append("--force-reinstall")
     command.extend(package_names)
     return command
 
@@ -657,18 +702,22 @@ def install_missing_addons(
     logger: logging.Logger,
     *,
     dry_run: bool = False,
+    reconcile_manifest: bool = False,
 ) -> dict:
-    """Install only absent SimpleGeorefGUI add-ons and verify their imports."""
+    """Apply managed requirements as needed and verify their imports."""
 
     report = run_verifier(
         python_executable, verifier_path, logger, only=MANAGED_ADDONS.keys()
     )
-    missing_keys = [key for key in MANAGED_ADDONS if key in failed_check_keys(report)]
-    if not missing_keys:
+    failed_keys = [key for key in MANAGED_ADDONS if key in failed_check_keys(report)]
+    selected_keys = list(MANAGED_ADDONS) if reconcile_manifest else failed_keys
+    if not selected_keys:
         logger.info("All SimpleGeorefGUI ArcGIS Pro add-ons are already installed.")
         return report
 
-    packages = [MANAGED_ADDONS[key] for key in missing_keys]
+    requirements_path = project_root / "requirements-arcgis-pro.txt"
+    requirement_specs = managed_requirement_specs(requirements_path)
+    packages = [requirement_specs[key] for key in selected_keys]
     runtime = inspect_python_runtime(python_executable, logger)
     wheelhouse = wheelhouse_for_python(project_root, str(runtime["version"]))
     if dry_run:
@@ -679,17 +728,22 @@ def install_missing_addons(
         return report
 
     required_packages = [
-        MANAGED_ADDONS[key] for key in missing_keys if key in REQUIRED_MANAGED_ADDONS
+        requirement_specs[key] for key in selected_keys if key in REQUIRED_MANAGED_ADDONS
     ]
     optional_packages = [
-        MANAGED_ADDONS[key] for key in missing_keys if key not in REQUIRED_MANAGED_ADDONS
+        requirement_specs[key] for key in selected_keys if key not in REQUIRED_MANAGED_ADDONS
     ]
 
     def attempt_install(package_group: Sequence[str], required: bool) -> bool:
         if not package_group:
             return True
         command = build_pip_install_command(
-            python_executable, package_group, wheelhouse
+            python_executable,
+            package_group,
+            wheelhouse,
+            force_reinstall=any(
+                requirement_specs[key] in package_group for key in failed_keys
+            ),
         )
         try:
             completed = run_logged_command(command, logger, timeout=1800)
@@ -782,6 +836,7 @@ def current_signature(
     installation: ArcGISInstallation,
     source_runtime: Mapping[str, object],
     source_fingerprint: str,
+    requirements_hash: str,
 ) -> dict:
     return {
         "arcgis_pro_version": installation.version,
@@ -790,6 +845,7 @@ def current_signature(
         "source_environment": str(installation.source_environment),
         "python_version": str(source_runtime["version"]),
         "source_fingerprint": source_fingerprint,
+        "requirements_sha256": requirements_hash,
     }
 
 
@@ -808,6 +864,7 @@ def stale_environment_reasons(
         ("arcgis_pro_build", "ArcGIS Pro build changed"),
         ("python_version", "Python version changed"),
         ("source_fingerprint", "ArcGIS Pro Python package state changed"),
+        ("requirements_sha256", "ArcGIS deployment requirements changed"),
     ):
         if metadata.get(key) != signature.get(key):
             reasons.append(label)
@@ -832,7 +889,9 @@ def create_metadata(
 ) -> dict:
     """Create the persisted compatibility record for a verified environment."""
 
-    signature = current_signature(installation, source_runtime, source_fingerprint)
+    signature = current_signature(
+        installation, source_runtime, source_fingerprint, requirements_hash
+    )
     return {
         "schema_version": METADATA_SCHEMA_VERSION,
         "deployment_version": DEPLOYMENT_VERSION,
@@ -1035,7 +1094,7 @@ def rebuild_environment(
             installation.source_environment, destination, logger, dry_run=True
         )
         missing = [MANAGED_ADDONS[key] for key in MANAGED_ADDONS]
-        print("Would test imports and install only absent add-ons: " + ", ".join(missing))
+        print("Would reconcile add-ons with requirements-arcgis-pro.txt: " + ", ".join(missing))
         return None
 
     source_size = estimate_directory_size(installation.source_environment)
@@ -1100,6 +1159,7 @@ def rebuild_environment(
             verifier_path,
             project_root,
             logger,
+            reconcile_manifest=True,
         )
         final_report = run_verifier(
             destination / "python.exe", verifier_path, logger
@@ -1318,7 +1378,7 @@ def run(argv: Optional[list[str]] = None) -> int:
     if args.diagnose:
         metadata = load_metadata(paths.destination_environment)
         signature = current_signature(
-            installation, source_runtime, source_fingerprint
+            installation, source_runtime, source_fingerprint, requirements_hash
         )
         reasons = stale_environment_reasons(metadata, signature) if paths.destination_environment.exists() else []
         source_baseline = run_verifier(
@@ -1377,7 +1437,7 @@ def run(argv: Optional[list[str]] = None) -> int:
     if args.dry_run:
         metadata = load_metadata(paths.destination_environment)
         signature = current_signature(
-            installation, source_runtime, source_fingerprint
+            installation, source_runtime, source_fingerprint, requirements_hash
         )
         reasons = stale_environment_reasons(metadata, signature) if paths.destination_environment.exists() else ["environment does not exist"]
         print("\nDry run: no environment, package, deletion, or launch changes will occur.")
@@ -1432,7 +1492,7 @@ def run(argv: Optional[list[str]] = None) -> int:
         force_rebuild = args.repair or args.reset_environment
         metadata = load_metadata(paths.destination_environment)
         signature = current_signature(
-            installation, source_runtime, source_fingerprint
+            installation, source_runtime, source_fingerprint, requirements_hash
         )
         stale_reasons = (
             stale_environment_reasons(metadata, signature)
