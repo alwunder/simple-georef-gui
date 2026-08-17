@@ -2,6 +2,20 @@
 
 Use this checklist when validating changes for release builds when no automated tests are available.
 
+## Windows ArcGIS Pro Deployment Checks
+
+Before application smoke testing on a supported Windows machine:
+
+1. Run `Run SimpleGeorefGUI.bat --dry-run` and confirm it reports the discovered ArcGIS Pro install, Python version, per-user `proXX` destination, diagnostic log, data-only `robocopy` command, and missing-only package plan without creating or deleting an environment.
+2. Run `Run SimpleGeorefGUI.bat --diagnose` and confirm the LocalAppData write test and current/stale environment result are readable.
+3. On a disposable test account or after intentionally requesting repair, run `Repair SimpleGeorefGUI Environment.bat`; confirm the source `arcgispro-py3` timestamps/content are unchanged and the destination is under that account's LocalAppData.
+4. Confirm the environment report distinguishes launch dependencies, optional dependencies, and ArcGIS Pro dependencies and ends with `Environment ready.` when complete.
+5. Launch normally twice. The second run should verify and open the application without rebuilding.
+6. Confirm a simultaneous repair is refused while the app is running.
+7. Review the log in `%LOCALAPPDATA%\SimpleGeorefGUI\logs\` for discovery, copy, package, verification, and launch details without credentials/tokens.
+
+Automated deployment logic is covered by `tests/test_windows_deployment.py`; those tests use temporary paths and mocks and do not alter ArcGIS Pro.
+
 ## Environment Preparation
 
 1. Create and activate a virtual environment.

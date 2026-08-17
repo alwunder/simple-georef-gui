@@ -18,6 +18,7 @@ Use it when you have an image or PDF with no usable spatial reference and you wa
 - [What The App Can Do](#what-the-app-can-do)
 - [Screenshots](#screenshots)
 - [Quick Start](#quick-start)
+- [Windows Deployment And Repair](#windows-deployment-and-repair)
 - [First Georeferencing Tutorial](#first-georeferencing-tutorial)
 - [Primer: How Georeferencing Works](#primer-how-georeferencing-works)
 - [Understanding The GCP Table](#understanding-the-gcp-table)
@@ -109,11 +110,24 @@ Repository screenshot placeholders (replace with actual captures for release doc
 
 ## Quick Start
 
-### 1. Install Python
+### ArcGIS Pro users / normal coworkers
 
-Use Python 3.10 or newer with Tkinter support. The workflow is best supported on Windows, but the core Python application can also run on macOS and Linux when required libraries are available.
+On a managed Windows computer, ArcGIS Pro is the only prerequisite. No IDE, separate Python installation, environment activation, administrator access, or PATH change is required.
 
-### 2. Create and activate a virtual environment
+1. Download and extract the SimpleGeorefGUI repository or release into a normal user-readable folder.
+2. Double-click **`Run SimpleGeorefGUI.bat`**.
+3. On the first launch, wait while the launcher prepares a private environment for the current Windows user. Detailed output is written to a diagnostic log rather than filling the screen.
+4. On later launches, double-click the same launcher; it verifies the environment and opens the application.
+
+The launcher copies ArcGIS Pro's default Python environment into `%LOCALAPPDATA%\ESRI\conda\envs\simple-georef-gui-proXX`, where `XX` is the ArcGIS Pro major/minor version (for example, `pro36`). It never installs packages into or changes ArcGIS Pro's original `arcgispro-py3` environment.
+
+See [Windows Deployment And Repair](#windows-deployment-and-repair) and the full [Windows Deployment Guide](docs/windows_deployment.md) for first-run expectations, diagnostics, repair, and upgrade behavior.
+
+### Developers / standalone Python users
+
+Use Python 3.10 or newer with Tkinter support. The standalone workflow is best supported on Windows, but the core application can also run on macOS and Linux when required libraries are available.
+
+Create and activate a virtual environment:
 
 Windows:
 
@@ -129,7 +143,7 @@ python3 -m venv .venv
 source .venv/bin/activate
 ```
 
-### 3. Install dependencies
+Install dependencies:
 
 Most users should start with the core dependencies:
 
@@ -145,7 +159,7 @@ pip install -r requirements-all.txt
 
 See [Installation Details And Optional Dependencies](#installation-details-and-optional-dependencies) for feature-specific notes.
 
-### 4. Run the application
+Run the application:
 
 From the repository root:
 
@@ -153,7 +167,7 @@ From the repository root:
 python simple_georef_gui.py
 ```
 
-### 5. Try the basic workflow
+### Try the basic workflow
 
 1. Open an image with **File → Open Image...**.
 2. Set the projection / EPSG code with **Georeference → Set Projection**.
@@ -161,6 +175,22 @@ python simple_georef_gui.py
 4. Review residuals and RMS error in the GCP table.
 5. Draw an AOI if needed.
 6. Export a world file, TIFF image, georeferencing JSON, or vector AOI features.
+
+## Windows Deployment And Repair
+
+The Windows launcher discovers ArcGIS Pro from its registered or standard machine/per-user installation location, treats the installed `arcgispro-py3` environment as a read-only template, and makes a data-only copy without copying Program Files security descriptors. It verifies that the copied interpreter relocated to its LocalAppData path before installing anything.
+
+ArcGIS Pro already supplies Esri-managed NumPy, Pillow, ArcPy, ArcGIS API for Python, and GDAL packages. The launcher tests imports and installs only missing packages listed in `requirements-arcgis-pro.txt`: `pyproj`, PyMuPDF, and pywebview. It invokes the copied interpreter explicitly; users never activate the environment.
+
+- Environment: `%LOCALAPPDATA%\ESRI\conda\envs\simple-georef-gui-proXX`
+- Logs: `%LOCALAPPDATA%\SimpleGeorefGUI\logs\`
+- Repair: double-click **`Repair SimpleGeorefGUI Environment.bat`**, after closing the application
+- Diagnostics only: run `Run SimpleGeorefGUI.bat --diagnose`
+- No-change preview: run `Run SimpleGeorefGUI.bat --dry-run`
+
+Deployment metadata records the ArcGIS Pro version/build, source path and package fingerprint, Python version, deployment schema, and dependency state. A material ArcGIS Pro/Python change triggers a one-time rebuild for that Windows user. Different Windows accounts on the same computer receive independent environments and logs.
+
+ArcPy, ArcGIS API, and GDAL remain feature dependencies for File Geodatabase, hosted layer, and local tile-package workflows. A missing optional feature dependency is reported separately from the dependencies required to open the GUI.
 
 ## First Georeferencing Tutorial
 
@@ -503,6 +533,8 @@ For full OAuth, SSO, redirect URI, token cache, and troubleshooting details, see
 - Tkinter-enabled Python installation.
 - Windows-focused workflow is best supported.
 
+For nontechnical Windows users with ArcGIS Pro, use `Run SimpleGeorefGUI.bat` instead of the standalone Python steps. See [Windows Deployment And Repair](#windows-deployment-and-repair).
+
 ### Core dependencies
 
 Core dependencies are listed in `requirements-core.txt`:
@@ -525,11 +557,16 @@ Feature-specific optional dependencies include:
 
 See [Dependency Summary](docs/dependency_summary.md) for dependency audit details.
 
+### ArcGIS Pro deployment dependencies
+
+`requirements-arcgis-pro.txt` intentionally contains only packages not expected in ArcGIS Pro's default environment: `pyproj`, PyMuPDF, and pywebview. The deployment helper checks each import and installs only missing entries into the per-user copy. Do not run `requirements-all.txt` against ArcGIS Pro's installed environment.
+
 ## Troubleshooting Quick Reference
 
 | Problem | Likely cause | Where to look |
 | --- | --- | --- |
 | App will not start | Python, Tkinter, or core dependency issue | [Quick Start](#quick-start) and [Dependency Summary](docs/dependency_summary.md) |
+| Windows first-run setup fails | ArcGIS Pro discovery, LocalAppData policy, disk space, environment relocation, or package download issue | `%LOCALAPPDATA%\SimpleGeorefGUI\logs\` and [Windows Deployment Guide](docs/windows_deployment.md) |
 | PDF will not open | PyMuPDF or PDF compatibility issue | [Dependency Summary](docs/dependency_summary.md) |
 | Vector export fails | GDAL, ArcPy, or service dependency unavailable | [Export Options](#export-options) |
 | TIFF export fails | TIFF/LibTIFF environment issue | [TIFF Export Notes](docs/tiff_export_notes.md) |
@@ -553,6 +590,9 @@ Use [docs/manual_smoke_test.md](docs/manual_smoke_test.md) for release smoke tes
 
 ```text
 simple_georef_gui.py      # application entry point
+Run SimpleGeorefGUI.bat   # normal Windows launcher
+Repair SimpleGeorefGUI Environment.bat # per-user environment repair
+deployment/               # ArcGIS Pro-backed setup and verification helpers
 code/                     # main runtime package
 code/georef_carter_dialog.py      # Carter coordinate entry dialog
 code/tn_cc_converter_module.py    # Carter/NAD27 conversion calculations

@@ -1,11 +1,19 @@
 ## Installation
 
+### ArcGIS Pro users on Windows
+
+ArcGIS Pro must already be installed. Download/extract SimpleGeorefGUI and double-click `Run SimpleGeorefGUI.bat`. First launch prepares a per-user environment under `%LOCALAPPDATA%`; later launches verify it and open the application. No IDE, separate Python, administrator privileges, activation, or PATH changes are required, and ArcGIS Pro's original environment is not modified.
+
+Use `Repair SimpleGeorefGUI Environment.bat` to rebuild only the current user's environment. Logs are stored under `%LOCALAPPDATA%\SimpleGeorefGUI\logs\`. See `docs/windows_deployment.md` for details.
+
+### Developers / standalone Python users
+
 ### Requirements
 - Python 3.10 or newer recommended
 - A Python environment with `tkinter` available
 - Windows is the most likely target environment for ArcGIS-related optional features
 
-### Core installation
+#### Core installation
 The core application depends on:
 - `Pillow`
 - `numpy`
@@ -19,7 +27,7 @@ pip install -r requirements-core.txt
 
 This setup is the best starting point for most users and should support the main GUI and georeferencing workflow.
 
-### Optional dependencies
+#### Optional dependencies
 Some features rely on additional packages that are not required for every installation.
 
 Install optional pip-based extras with:
@@ -47,7 +55,7 @@ If you need ArcPy-backed functionality, including local Web Mercator TPKX creati
 ### Tkinter note
 `tkinter` is part of the Python standard library, but it is not always included in every Python installation by default. If the GUI does not launch, confirm that your Python installation includes `tkinter`.
 
-### Installing from scratch
+#### Installing from scratch
 A typical clean setup looks like this:
 
 ```bash
@@ -67,7 +75,7 @@ pip install -r requirements-optional.txt
 After installing dependencies, launch the main application with:
 
 ```bash
-python main.py
+python simple_georef_gui.py
 ```
 
 ### Troubleshooting
