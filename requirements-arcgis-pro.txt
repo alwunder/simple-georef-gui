@@ -8,4 +8,4 @@ pyproj
 PyMuPDF
 
 # Embedded map picker
-pywebview
+pywebview==6.2.1

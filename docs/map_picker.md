@@ -11,6 +11,8 @@ The map picker lets you click a web map and send map coordinates back to SimpleG
 
 Internally, the map picker is served from a local loopback address such as `http://127.0.0.1:<port>/`. This avoids browser restrictions that can occur when opening web map code directly from `file://` URLs.
 
+The ArcGIS Pro deployment pins `pywebview==6.2.1` with `pythonnet==3.1.0` and `clr_loader==0.3.1` for Windows/Python 3.13 compatibility. EdgeChromium also requires the Microsoft WebView2 Runtime.
+
 ## Configuration Files
 
 | File | Purpose | Notes |
@@ -96,9 +98,19 @@ The map picker stores local state so it can remember previous settings such as w
 
 ## Troubleshooting
 
+Before testing ArcGIS Online configuration, run:
+
+```bat
+"Run SimpleGeorefGUI.bat" --diagnose-map-picker
+```
+
+The command reports the managed Python executable/version, pywebview/pythonnet/clr_loader versions, CLR and EdgeChromium backend import results, and WebView2 Runtime registry detection. It then opens a minimal local test window that does not use ArcGIS Online, tokens, or the configured web map. Close it manually after confirming the test message appears.
+
+If the real Map Picker child process fails, the Tkinter parent remains open and reports a `map-picker-*.log` path under `%LOCALAPPDATA%\SimpleGeorefGUI\logs\`. The log contains package/runtime details and the child traceback; credential and token forms are redacted.
+
 | Problem | Things to check |
 | --- | --- |
-| Map picker window does not open | Confirm `pywebview` is installed if you need the embedded picker. |
+| Map picker window does not open | Run `--diagnose-map-picker`; confirm pywebview 6.2.1, pythonnet 3.1.0, CLR, EdgeChromium, and WebView2 are reported available. |
 | Public web map does not load | Confirm the web map ID is correct and that all layers are public. |
 | Private web map does not load | Sign in to ArcGIS Online and confirm account permissions. |
 | SSO sign-in fails | Confirm OAuth client ID and redirect URI settings. |

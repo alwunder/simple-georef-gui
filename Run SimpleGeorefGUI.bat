@@ -49,10 +49,10 @@ exit /b %RESULT%
 set "REGISTRY_KEY=%~1"
 set "PYTHON_ROOT="
 set "INSTALL_ROOT="
-for /f "tokens=2,*" %%A in ('"%SystemRoot%\System32\reg.exe" query "%REGISTRY_KEY%" /v PythonCondaRoot 2^>nul ^| "%SystemRoot%\System32\findstr.exe" /I "PythonCondaRoot"') do set "PYTHON_ROOT=%%B"
+for /f "tokens=1,2,*" %%A in ('%SystemRoot%\System32\reg.exe query "%REGISTRY_KEY%" /v PythonCondaRoot 2^>nul') do if /I "%%A"=="PythonCondaRoot" set "PYTHON_ROOT=%%C"
 if defined PYTHON_ROOT if exist "%PYTHON_ROOT%\envs\arcgispro-py3\python.exe" set "BOOTSTRAP_PYTHON=%PYTHON_ROOT%\envs\arcgispro-py3\python.exe"
 if defined BOOTSTRAP_PYTHON exit /b 0
-for /f "tokens=2,*" %%A in ('"%SystemRoot%\System32\reg.exe" query "%REGISTRY_KEY%" /v InstallDir 2^>nul ^| "%SystemRoot%\System32\findstr.exe" /I "InstallDir"') do set "INSTALL_ROOT=%%B"
+for /f "tokens=1,2,*" %%A in ('%SystemRoot%\System32\reg.exe query "%REGISTRY_KEY%" /v InstallDir 2^>nul') do if /I "%%A"=="InstallDir" set "INSTALL_ROOT=%%C"
 if defined INSTALL_ROOT call :TryInstall "%INSTALL_ROOT%"
 exit /b 0
 

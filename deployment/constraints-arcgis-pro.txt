@@ -1,0 +1,5 @@
+# Critical Windows Map Picker dependency pins.
+# proxy_tools 0.1.0 is pure Python but published only as a source distribution.
+pythonnet==3.1.0
+clr_loader==0.3.1
+proxy_tools==0.1.0

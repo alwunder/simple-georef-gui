@@ -20,8 +20,8 @@ Import evidence was collected from `simple_georef_gui.py` and `code/*.py`.
   - lazy imports in `code/georef_actions.py`
   - lazy import helper in `code/georef_export.py`
 
-- `PyMuPDF` (`fitz`)
-  - lazy discovery/import in `code/georef_actions.py` via `importlib.util.find_spec("fitz")`
+- `PyMuPDF` (`pymupdf`)
+  - lazy discovery/import in `code/georef_actions.py` via `importlib.util.find_spec("pymupdf")`
 
 - `pywebview` (`webview`)
   - lazy imports in `code/georef_map_picker.py`

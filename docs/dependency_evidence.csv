@@ -9,7 +9,7 @@ code/georef_main.py,numpy,third_party,georeferencing state updates
 code/georef_crs_trans.py,pyproj,third_party,CRS and coordinate transforms
 code/georef_actions.py,pyproj,third_party,lazy CRS conversion workflows
 code/georef_export.py,pyproj,third_party,lazy payload reprojection
-code/georef_actions.py,fitz,third_party_optional,lazy PDF import support
+code/georef_actions.py,pymupdf,third_party_optional,lazy PDF import support
 code/georef_map_picker.py,webview,third_party_optional,lazy embedded map picker
 code/georef_export.py,osgeo,third_party_optional,lazy GDAL/OGR export
 code/georef_actions.py,arcgis,third_party_optional,lazy ArcGIS Online workflows
