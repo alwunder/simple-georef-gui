@@ -1,12 +1,111 @@
 import os
 import time
 import threading
-import traceback
 import socket
 import json
+import datetime as dt
+import importlib.metadata
+import logging
+import platform
+import re
+import sys
+import tempfile
 from pathlib import Path
 from http.server import ThreadingHTTPServer, SimpleHTTPRequestHandler
 from urllib.parse import urlencode
+
+
+_SECRET_NAMES = (
+    "access_token",
+    "refresh_token",
+    "token",
+    "password",
+    "client_secret",
+    "authorization",
+)
+
+
+def redact_diagnostic_text(value: object) -> str:
+    """Remove common credential forms from Map Picker diagnostics."""
+
+    text = str(value)
+    text = re.sub(r"(?i)(https?://)([^/@\s:]+):([^/@\s]+)@", r"\1***:***@", text)
+    names = "|".join(re.escape(name) for name in _SECRET_NAMES)
+    text = re.sub(
+        rf"(?i)([?&](?:{names})=)[^&\s]+",
+        lambda match: f"{match.group(1)}***",
+        text,
+    )
+    text = re.sub(r"(?i)(authorization\s*:\s*bearer\s+)[^\s]+", r"\1***", text)
+    text = re.sub(
+        rf"(?i)(['\"]?(?:{names})['\"]?\s*[:=]\s*['\"]?)[^'\",\s}}&]+",
+        lambda match: f"{match.group(1)}***",
+        text,
+    )
+    return text
+
+
+class _RedactingFormatter(logging.Formatter):
+    def format(self, record: logging.LogRecord) -> str:
+        return redact_diagnostic_text(super().format(record))
+
+
+def create_map_picker_log_path() -> Path:
+    """Reserve a per-run Map Picker log path in the existing user log area."""
+
+    local_app_data = os.environ.get("LOCALAPPDATA")
+    candidates = []
+    if local_app_data:
+        candidates.append(Path(local_app_data) / "SimpleGeorefGUI" / "logs")
+    candidates.append(Path(tempfile.gettempdir()) / "SimpleGeorefGUI" / "logs")
+    stamp = dt.datetime.now().strftime("%Y%m%d-%H%M%S-%f")
+    last_error = None
+    for directory in candidates:
+        try:
+            directory.mkdir(parents=True, exist_ok=True)
+            log_path = directory / f"map-picker-{stamp}-{os.getpid()}.log"
+            log_path.touch(exist_ok=False)
+            return log_path
+        except OSError as exc:
+            last_error = exc
+    raise OSError(f"Map Picker diagnostic log could not be created: {last_error}")
+
+
+def _configure_map_picker_logger(log_path: Path) -> logging.Logger:
+    log_path.parent.mkdir(parents=True, exist_ok=True)
+    handler = logging.FileHandler(log_path, encoding="utf-8")
+    handler.setFormatter(
+        _RedactingFormatter("%(asctime)s %(levelname)s %(message)s")
+    )
+    logger = logging.getLogger(f"simple_georef_map_picker.{os.getpid()}")
+    logger.handlers.clear()
+    logger.addHandler(handler)
+    logger.setLevel(logging.DEBUG)
+    logger.propagate = False
+    return logger
+
+
+def map_picker_runtime_metadata() -> dict:
+    """Return non-secret runtime versions useful for backend failure diagnosis."""
+
+    packages = {}
+    for distribution in (
+        "pywebview",
+        "pythonnet",
+        "clr_loader",
+        "proxy_tools",
+        "bottle",
+        "typing_extensions",
+    ):
+        try:
+            packages[distribution] = importlib.metadata.version(distribution)
+        except importlib.metadata.PackageNotFoundError:
+            packages[distribution] = None
+    return {
+        "python_executable": sys.executable,
+        "python_version": platform.python_version(),
+        "packages": packages,
+    }
 
 
 def _find_free_port() -> int:
@@ -159,7 +258,14 @@ class Bridge:
         return True
 
 
-def run_map_picker(conn, map_html_path: str, webmap_item_id: str, portal_url: str = "https://tdec.maps.arcgis.com", agol_token: str | None = None):
+def run_map_picker(
+    conn,
+    map_html_path: str,
+    webmap_item_id: str,
+    portal_url: str = "https://tdec.maps.arcgis.com",
+    agol_token: str | None = None,
+    diagnostic_log_path: str | None = None,
+):
     """
     Child process entrypoint.
     Runs pywebview on this process's main thread.
@@ -167,13 +273,19 @@ def run_map_picker(conn, map_html_path: str, webmap_item_id: str, portal_url: st
     """
     httpd = None
     stop_event = threading.Event()
+    logger = None
+    log_path = Path(diagnostic_log_path) if diagnostic_log_path else create_map_picker_log_path()
     try:
+        logger = _configure_map_picker_logger(log_path)
+        logger.info("Starting Map Picker child process.")
+        logger.info("Runtime metadata: %s", json.dumps(map_picker_runtime_metadata(), sort_keys=True))
         import webview
 
         bridge = Bridge(conn, portal_url=portal_url, webmap_item_id=webmap_item_id, agol_token=agol_token, echo_console=False)
 
         serve_dir = os.path.dirname(os.path.abspath(map_html_path))
         httpd, port = _start_local_server(serve_dir)
+        logger.info("Local map server started on 127.0.0.1:%s", port)
 
         # Properly encode query params (especially the portal URL)
         qs = urlencode({
@@ -204,7 +316,14 @@ def run_map_picker(conn, map_html_path: str, webmap_item_id: str, portal_url: st
 
         # When the user clicks the window [X], ensure the parent gets a 'closed' message.
         try:
-            window.events.closed += lambda: (stop_event.set(), conn.send({'type': 'closed'}))
+            def on_window_closed():
+                stop_event.set()
+                try:
+                    conn.send({"type": "closed"})
+                except Exception:
+                    pass
+
+            window.events.closed += on_window_closed
         except Exception:
             pass
 
@@ -223,10 +342,20 @@ def run_map_picker(conn, map_html_path: str, webmap_item_id: str, portal_url: st
 
         # Turn debug=True temporarily if you want a console/devtools for troubleshooting
         webview.start(command_listener, gui="edgechromium", debug=False)
+        logger.info("EdgeChromium event loop exited normally.")
 
     except Exception as e:
+        error_summary = f"{type(e).__name__}: {e}"
+        if logger:
+            logger.exception("Map Picker child process failed: %s", error_summary)
         try:
-            conn.send({"type": "error", "message": f"{e}\n{traceback.format_exc()}"})
+            conn.send(
+                {
+                    "type": "error",
+                    "message": redact_diagnostic_text(error_summary),
+                    "log_path": str(log_path),
+                }
+            )
         except Exception:
             pass
     finally:
@@ -239,3 +368,5 @@ def run_map_picker(conn, map_html_path: str, webmap_item_id: str, portal_url: st
                 httpd.shutdown()
             except Exception:
                 pass
+        if logger:
+            logger.info("Map Picker child cleanup complete.")

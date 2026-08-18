@@ -55,8 +55,8 @@ from .georef_tile_publish import (
     wait_for_tile_cache_idle,
 )
 
-_fitz_spec = importlib.util.find_spec("fitz")
-fitz = importlib.import_module("fitz") if _fitz_spec else None
+_pymupdf_spec = importlib.util.find_spec("pymupdf")
+pymupdf = importlib.import_module("pymupdf") if _pymupdf_spec else None
 
 
 INPUT_EPSG_OPTIONS = [
@@ -1997,6 +1997,7 @@ class ReferencePointDialog(simpledialog.Dialog):
         self.proc = None
         self.conn = None
         self._ipc_polling_active = False
+        self._map_picker_log_path = None
         # Keep map picker open after clicks so users can refine selections;
         # it is closed when the dialog is confirmed/cancelled/destroyed.
         self._auto_close_map_picker = False
@@ -2232,17 +2233,41 @@ class ReferencePointDialog(simpledialog.Dialog):
 
         # pywebview must run on the child process main thread on Windows; we launch
         # a dedicated process and communicate with Tk via an mp.Pipe + after polling.
+        from .georef_map_picker import create_map_picker_log_path, run_map_picker
+
+        try:
+            self._map_picker_log_path = create_map_picker_log_path()
+        except OSError as exc:
+            messagebox.showerror(
+                "Map Picker Error",
+                "The Map Picker could not be opened.\n\n"
+                f"Reason: A diagnostic log could not be created: {exc}",
+            )
+            return
+
         parent_conn, child_conn = mp.Pipe()
         self.conn = parent_conn
 
-        from .georef_map_picker import run_map_picker
-
         self.proc = mp.Process(
             target=run_map_picker,
-            args=(child_conn, map_html_path, webmap_item_id, portal_url, agol_token),
+            args=(
+                child_conn,
+                map_html_path,
+                webmap_item_id,
+                portal_url,
+                agol_token,
+                str(self._map_picker_log_path),
+            ),
             daemon=True,
         )
-        self.proc.start()
+        try:
+            self.proc.start()
+        except Exception as exc:
+            child_conn.close()
+            self.proc = None
+            self._show_map_picker_failure(f"The Map Picker process could not start: {exc}")
+            return
+        child_conn.close()
         self._ipc_polling_active = True
         self.after(100, self._poll_ipc)
 
@@ -2278,12 +2303,36 @@ class ReferencePointDialog(simpledialog.Dialog):
             if self.conn and self.conn.poll():
                 message = self.conn.recv()
                 self._handle_map_msg(message)
+                if not self._ipc_polling_active:
+                    return
+            elif self.proc is not None and not self.proc.is_alive():
+                exit_code = self.proc.exitcode
+                self._show_map_picker_failure(
+                    f"The Map Picker process exited unexpectedly (code {exit_code})."
+                )
+                return
+        except (EOFError, OSError) as exc:
+            self._show_map_picker_failure(
+                f"Communication with the Map Picker process failed: {exc}"
+            )
+            return
         except Exception as exc:
             if "NoneType" in str(exc) and "poll" in str(exc):
                 return
-            self.close_map_picker()
+            self._show_map_picker_failure(str(exc))
             return
         self.after(100, self._poll_ipc)
+
+    def _show_map_picker_failure(self, reason, log_path=None):
+        diagnostic_path = log_path or self._map_picker_log_path
+        self.close_map_picker()
+        message = (
+            "The Map Picker could not be opened.\n\n"
+            f"Reason: {reason or 'Unknown Map Picker error.'}"
+        )
+        if diagnostic_path:
+            message += f"\n\nDiagnostic log:\n{diagnostic_path}"
+        messagebox.showerror("Map Picker Error", message)
 
     def _handle_map_msg(self, msg):
         if not isinstance(msg, dict):
@@ -2303,8 +2352,7 @@ class ReferencePointDialog(simpledialog.Dialog):
                 self.close_map_picker()
         elif msg_type == "error":
             error_message = str(msg.get("message") or "Unknown map picker error.")
-            self.close_map_picker()
-            messagebox.showerror("Map Picker Error", error_message)
+            self._show_map_picker_failure(error_message, msg.get("log_path"))
         elif msg_type == "closed":
             self.close_map_picker()
 
@@ -2962,8 +3010,8 @@ class GeoRefActions:
         ext = os.path.splitext(file_path)[1].lower()
         new_temp_image = None
         if ext == ".pdf":
-            if fitz is None:
-                raise RuntimeError("PDF support requires the PyMuPDF (fitz) library.")
+            if pymupdf is None:
+                raise RuntimeError("PDF support requires the PyMuPDF library.")
             new_temp_image = self._convert_pdf_to_png(file_path)
             filename = new_temp_image
         return {
@@ -2973,11 +3021,11 @@ class GeoRefActions:
         }
 
     def _convert_pdf_to_png(self, file_path):
-        with fitz.open(file_path) as pdf_doc:
+        with pymupdf.open(file_path) as pdf_doc:
             if pdf_doc.page_count == 0:
                 raise ValueError("PDF has no pages")
             page = pdf_doc[0]
-            zoom_matrix = fitz.Matrix(2.0, 2.0)
+            zoom_matrix = pymupdf.Matrix(2.0, 2.0)
             pix = page.get_pixmap(matrix=zoom_matrix, alpha=True)
         if pix.n == 1:
             image_mode = "L"

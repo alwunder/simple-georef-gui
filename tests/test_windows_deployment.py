@@ -8,6 +8,8 @@ from pathlib import Path
 import pytest
 
 from deployment import setup_environment as deployment
+from deployment import diagnose_map_picker
+from code import georef_map_picker
 
 
 def _fake_installation(tmp_path, version="3.6.4"):
@@ -231,6 +233,8 @@ def test_pip_command_uses_explicit_interpreter_and_optional_wheelhouse(tmp_path)
 
     assert command[:5] == [str(python_executable), "-I", "-m", "pip", "install"]
     assert "--no-index" in command
+    assert command[command.index("--only-binary") + 1] == ":all:"
+    assert "--no-binary" not in command
     assert command[-2:] == ["pyproj", "PyMuPDF"]
 
 
@@ -248,13 +252,92 @@ def test_managed_requirement_specs_preserve_version_constraints(tmp_path):
     assert specifications["pywebview"].startswith("pywebview<6")
 
 
+def test_managed_constraints_require_unique_exact_pins(tmp_path):
+    constraints = tmp_path / "constraints.txt"
+    constraints.write_text(
+        "pythonnet==3.1.0\nclr_loader==0.3.1\nproxy_tools==0.1.0\n",
+        encoding="utf-8",
+    )
+
+    specifications = deployment.managed_constraint_specs(constraints)
+
+    assert specifications == {
+        "pythonnet": "pythonnet==3.1.0",
+        "clr-loader": "clr_loader==0.3.1",
+        "proxy-tools": "proxy_tools==0.1.0",
+    }
+
+    constraints.write_text("pythonnet>=3.1\n", encoding="utf-8")
+    with pytest.raises(deployment.DeploymentError, match="exact package pins"):
+        deployment.managed_constraint_specs(constraints)
+
+
+def test_requirements_fingerprint_includes_constraints(tmp_path):
+    requirements = tmp_path / "requirements.txt"
+    constraints = tmp_path / "constraints.txt"
+    requirements.write_text("pywebview==6.2.1\n", encoding="utf-8")
+    constraints.write_text("pythonnet==3.1.0\n", encoding="utf-8")
+    original = deployment.requirements_fingerprint(requirements, constraints)
+
+    constraints.write_text("pythonnet==3.1.1\n", encoding="utf-8")
+
+    assert deployment.requirements_fingerprint(requirements, constraints) != original
+
+
+def test_pywebview_pip_policy_allows_only_proxy_tools_source(tmp_path):
+    constraints = tmp_path / "constraints.txt"
+    command = deployment.build_pip_install_command(
+        tmp_path / "python.exe",
+        ["pywebview==6.2.1"],
+        constraints_path=constraints,
+    )
+
+    assert command[command.index("--only-binary") + 1] == ":all:"
+    assert command[command.index("--no-binary") + 1] == "proxy_tools"
+    assert command[command.index("--constraint") + 1] == str(constraints)
+
+
 def test_pip_command_can_force_reinstall_failed_import(tmp_path):
     command = deployment.build_pip_install_command(
         tmp_path / "python.exe", ["pyproj>=3.7"], force_reinstall=True
     )
 
     assert "--force-reinstall" in command
+    assert "--no-deps" in command
     assert command[-1] == "pyproj>=3.7"
+
+
+def test_normal_pip_install_does_not_force_reinstall(tmp_path):
+    command = deployment.build_pip_install_command(
+        tmp_path / "python.exe", ["pyproj>=3.7"]
+    )
+
+    assert "--force-reinstall" not in command
+    assert "--no-deps" not in command
+
+
+def test_reinstall_decision_distinguishes_missing_from_broken_distribution():
+    missing = {"checks": [{"key": "pyproj", "ok": False, "version": None}]}
+    broken = {"checks": [{"key": "pyproj", "ok": False, "version": "3.7.2"}]}
+
+    assert not deployment.failed_distribution_is_installed("pyproj", missing)
+    assert deployment.failed_distribution_is_installed("pyproj", broken)
+
+
+def test_pip_check_accepts_success_and_unchanged_preexisting_conflict(caplog):
+    ok = subprocess.CompletedProcess([], 0, "No broken requirements found.\n", "")
+    conflict = subprocess.CompletedProcess([], 1, "legacy 1 requires old, but new is installed.\n", "")
+
+    deployment.evaluate_pip_check(conflict, ok, logging.getLogger())
+    deployment.evaluate_pip_check(conflict, conflict, logging.getLogger())
+
+
+def test_pip_check_rejects_new_conflict():
+    before = subprocess.CompletedProcess([], 0, "No broken requirements found.\n", "")
+    after = subprocess.CompletedProcess([], 1, "pywebview has requirement missing.\n", "")
+
+    with pytest.raises(deployment.DeploymentError, match="introduced or changed"):
+        deployment.evaluate_pip_check(before, after, logging.getLogger())
 
 
 def test_optional_feature_failures_do_not_block_core_launch():
@@ -321,6 +404,37 @@ def test_repair_and_reset_command_line_modes_are_supported():
         .reset_environment
         is True
     )
+    assert (
+        deployment.build_parser()
+        .parse_args(["--diagnose-map-picker"])
+        .diagnose_map_picker
+        is True
+    )
+
+
+def test_fast_launch_path_requires_current_metadata_and_no_repair():
+    assert deployment.should_use_fast_launch_path(
+        force_rebuild=False, stale_reasons=[]
+    )
+    assert not deployment.should_use_fast_launch_path(
+        force_rebuild=True, stale_reasons=[]
+    )
+    assert not deployment.should_use_fast_launch_path(
+        force_rebuild=False, stale_reasons=["requirements changed"]
+    )
+    assert "arcpy" not in deployment.FAST_LAUNCH_CHECKS
+    assert "arcgis" not in deployment.FAST_LAUNCH_CHECKS
+    assert "gdal" not in deployment.FAST_LAUNCH_CHECKS
+
+
+def test_diagnose_uses_full_environment_verification():
+    setup_source = Path("deployment/setup_environment.py").read_text(encoding="utf-8")
+    diagnose_branch = setup_source.split("    if args.diagnose:", 1)[1].split(
+        "    if args.dry_run:", 1
+    )[0]
+
+    assert "only=None" in diagnose_branch
+    assert "only=FAST_LAUNCH_CHECKS" not in diagnose_branch
 
 
 def test_dry_run_copy_never_invokes_robocopy(monkeypatch, tmp_path):
@@ -361,12 +475,95 @@ def test_redaction_hides_url_credentials_and_tokens():
     assert "token-value" not in redacted
 
 
+def test_map_picker_redaction_hides_tokens():
+    value = (
+        "https://example.test/?access_token=secret&client_secret=hidden "
+        "Authorization: Bearer token-value {'refresh_token': 'json-value'}"
+    )
+
+    redacted = georef_map_picker.redact_diagnostic_text(value)
+
+    assert "access_token=secret" not in redacted
+    assert "client_secret=hidden" not in redacted
+    assert "token-value" not in redacted
+    assert "json-value" not in redacted
+
+
+def test_map_picker_log_is_created_under_local_app_data(monkeypatch, tmp_path):
+    monkeypatch.setenv("LOCALAPPDATA", str(tmp_path))
+
+    log_path = georef_map_picker.create_map_picker_log_path()
+
+    assert log_path.is_file()
+    assert log_path.parent == tmp_path / "SimpleGeorefGUI" / "logs"
+
+
+def test_map_picker_diagnostic_metadata_gathering(monkeypatch):
+    monkeypatch.setattr(diagnose_map_picker, "distribution_versions", lambda: {"pywebview": "6.2.1"})
+    monkeypatch.setattr(diagnose_map_picker, "webview2_registry_records", lambda: [{"version": "1.2.3"}])
+    monkeypatch.setattr(diagnose_map_picker.importlib, "import_module", lambda _name: object())
+
+    metadata = diagnose_map_picker.gather_diagnostic_metadata()
+
+    assert metadata["packages"]["pywebview"] == "6.2.1"
+    assert metadata["clr_loads"] is True
+    assert metadata["edgechromium_imports"] is True
+    assert metadata["webview2_available"] is True
+    assert metadata["webview2_registry"] == [{"version": "1.2.3"}]
+
+
+def test_launcher_registry_queries_do_not_use_quoted_pipeline_bootstrap():
+    launcher = Path("Run SimpleGeorefGUI.bat").read_text(encoding="utf-8")
+
+    assert "findstr.exe" not in launcher
+    assert "tokens=1,2,*" in launcher
+    assert "reg.exe query" in launcher
+
+
+def test_pymupdf_uses_modern_import_name():
+    actions = Path("code/georef_actions.py").read_text(encoding="utf-8")
+    verifier = Path("deployment/verify_environment.py").read_text(encoding="utf-8")
+
+    assert 'find_spec("pymupdf")' in actions
+    assert 'import_module("pymupdf")' in actions
+    assert '"pymupdf", "PyMuPDF", "pymupdf"' in verifier
+    assert 'find_spec("fitz")' not in actions
+    assert "fitz" not in actions
+
+
+def test_requirement_manifests_require_modern_pymupdf():
+    for requirements_path in (
+        Path("requirements-core.txt"),
+        Path("requirements-all.txt"),
+        Path("requirements-arcgis-pro.txt"),
+    ):
+        requirements = requirements_path.read_text(encoding="utf-8")
+        assert "PyMuPDF>=1.24.3" in requirements
+
+
 def test_arcgis_requirements_contain_only_managed_addons():
-    requirements = Path("requirements-arcgis-pro.txt").read_text(encoding="utf-8")
+    requirements_path = Path("requirements-arcgis-pro.txt")
+    requirements = requirements_path.read_text(encoding="utf-8")
     packages = {
-        line.strip().lower()
+        deployment.requirement_name(line.strip())
         for line in requirements.splitlines()
         if line.strip() and not line.lstrip().startswith("#")
     }
 
-    assert packages == {value.lower() for value in deployment.MANAGED_ADDONS.values()}
+    assert packages == {
+        deployment.requirement_name(value)
+        for value in deployment.MANAGED_ADDONS.values()
+    }
+    assert deployment.managed_requirement_specs(requirements_path)["pywebview"] == (
+        "pywebview==6.2.1"
+    )
+
+
+def test_arcgis_constraints_pin_supported_map_picker_chain():
+    constraints = deployment.managed_constraint_specs(
+        Path("deployment/constraints-arcgis-pro.txt")
+    )
+
+    assert constraints["pythonnet"] == "pythonnet==3.1.0"
+    assert constraints["clr-loader"] == "clr_loader==0.3.1"
+    assert constraints["proxy-tools"] == "proxy_tools==0.1.0"

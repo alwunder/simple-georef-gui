@@ -9,10 +9,14 @@ Before application smoke testing on a supported Windows machine:
 1. Run `Run SimpleGeorefGUI.bat --dry-run` and confirm it reports the discovered ArcGIS Pro install, Python version, per-user `proXX` destination, diagnostic log, data-only `robocopy` command, and missing-only package plan without creating or deleting an environment.
 2. Run `Run SimpleGeorefGUI.bat --diagnose` and confirm the LocalAppData write test and current/stale environment result are readable.
 3. On a disposable test account or after intentionally requesting repair, run `Repair SimpleGeorefGUI Environment.bat`; confirm the source `arcgispro-py3` timestamps/content are unchanged and the destination is under that account's LocalAppData.
-4. Confirm the environment report distinguishes launch dependencies, optional dependencies, and ArcGIS Pro dependencies and ends with `Environment ready.` when complete.
-5. Launch normally twice. The second run should verify and open the application without rebuilding.
-6. Confirm a simultaneous repair is refused while the app is running.
-7. Review the log in `%LOCALAPPDATA%\SimpleGeorefGUI\logs\` for discovery, copy, package, verification, and launch details without credentials/tokens.
+4. Confirm the launcher prints no `The filename, directory name, or volume label syntax is incorrect.` messages before ArcGIS Pro discovery.
+5. Confirm the package log resolves `pywebview==6.2.1`, `pythonnet==3.1.0`, and `clr_loader==0.3.1` without backtracking through old pywebview releases. Confirm `proxy_tools==0.1.0` is the only source-built runtime dependency and native packages come from wheels.
+6. Confirm before/after package snapshots do not replace compatible Esri `certifi`, `cffi`, or `pycparser`, and confirm `pip check` succeeds or clearly identifies an unchanged pre-existing issue.
+7. Confirm the environment report distinguishes launch dependencies, optional dependencies, and ArcGIS Pro dependencies and ends with `Environment ready.` when complete.
+8. Run `Run SimpleGeorefGUI.bat --diagnose-map-picker`; confirm CLR and EdgeChromium checks pass, WebView2 is detected, and the minimal local test window appears. Close it manually.
+9. Launch normally twice. Time the second run and confirm it uses the fast path (no ArcPy, ArcGIS API, or GDAL verifier imports in the setup log) and opens materially faster than the former ~22-second path.
+10. Confirm a simultaneous repair is refused while the app is running.
+11. Review the log in `%LOCALAPPDATA%\SimpleGeorefGUI\logs\` for discovery, copy, package, `pip check`, verification, and launch details without credentials/tokens.
 
 Automated deployment logic is covered by `tests/test_windows_deployment.py`; those tests use temporary paths and mocks and do not alter ArcGIS Pro.
 
@@ -79,7 +83,14 @@ Automated deployment logic is covered by `tests/test_windows_deployment.py`; tho
 Run only when dependencies are installed:
 
 - PDF open (PyMuPDF)
-- Embedded map picker (pywebview)
+- Embedded map picker (pywebview):
+  1. After the minimal `--diagnose-map-picker` window succeeds, open **Coordinate from map...** in the real application.
+  2. Confirm the EdgeChromium window opens and `georef_agol_map.html` loads from a local `127.0.0.1` URL.
+  3. Confirm the configured web map loads and SSO/token access still works when required.
+  4. Click the map and confirm X/Y plus the returned WKID populate the Tkinter Map Coordinates dialog.
+  5. Close the Map Picker and confirm its child process/local server terminate without freezing the parent.
+  6. Reopen it and confirm saved map/window state is restored.
+  7. If startup fails, confirm the parent shows a concise reason and a redacted `%LOCALAPPDATA%\SimpleGeorefGUI\logs\map-picker-*.log` path.
 - ArcGIS Online login/export (arcgis)
 - ArcGIS Online browser SSO login (configure `oauth_client_id` in `code/georef_portal_settings.json`)
 - ArcGIS Online browser SSO callback capture using a loopback `oauth_redirect_uri` (when redirect URI is registered in AGOL)
@@ -102,7 +113,10 @@ Run only when dependencies are installed:
   12. Complete the replacement and confirm the app waits for cache processing without publishing duplicate update items.
   13. Confirm the production item ID, URL, and sharing are unchanged.
   14. Confirm the corrected transparent cache is displayed by the production layer and neither the temporary archive layer nor uploaded Tile Package remains in My Content.
-- File Geodatabase and ArcPy workflows (arcpy in ArcGIS Pro environment)
+- File Geodatabase and ArcPy workflows (arcpy in ArcGIS Pro environment): export a small AOI to a File Geodatabase and open the result in ArcGIS Pro.
+- ArcGIS Online AOI export: sign in with the application's SSO flow, export a disposable AOI, and verify the hosted feature content.
+- GeoTIFF regression: export a georeferenced TIFF, add it to ArcGIS Pro, and confirm placement.
+- Hosted web-tile regression: publish a disposable small image and verify the hosted layer draws before removing the test content.
 
 ## Pass Criteria
 

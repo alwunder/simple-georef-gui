@@ -4,7 +4,7 @@
 
 ArcGIS Pro must already be installed. Download/extract SimpleGeorefGUI and double-click `Run SimpleGeorefGUI.bat`. First launch prepares a per-user environment under `%LOCALAPPDATA%`; later launches verify it and open the application. No IDE, separate Python, administrator privileges, activation, or PATH changes are required, and ArcGIS Pro's original environment is not modified.
 
-Use `Repair SimpleGeorefGUI Environment.bat` to rebuild only the current user's environment. Logs are stored under `%LOCALAPPDATA%\SimpleGeorefGUI\logs\`. See `docs/windows_deployment.md` for details.
+Use `Repair SimpleGeorefGUI Environment.bat` to rebuild only the current user's environment. Run `Run SimpleGeorefGUI.bat --diagnose-map-picker` to open a minimal EdgeChromium backend test without ArcGIS Online. Logs, including focused Map Picker failure logs, are stored under `%LOCALAPPDATA%\SimpleGeorefGUI\logs\`. See `docs/windows_deployment.md` for details.
 
 ### Developers / standalone Python users
 

@@ -33,7 +33,7 @@ CHECKS = (
     DependencyCheck("numpy", "NumPy", "numpy", "numpy", "launch", True),
     DependencyCheck("pillow", "Pillow", "PIL.Image", "Pillow", "launch", True),
     DependencyCheck("pyproj", "pyproj", "pyproj", "pyproj", "launch", True),
-    DependencyCheck("pymupdf", "PyMuPDF", "fitz", "PyMuPDF", "optional"),
+    DependencyCheck("pymupdf", "PyMuPDF", "pymupdf", "PyMuPDF", "optional"),
     DependencyCheck("pywebview", "pywebview", "webview", "pywebview", "optional"),
     DependencyCheck("arcpy", "ArcPy", "arcpy", None, "arcgis_pro"),
     DependencyCheck("arcgis", "ArcGIS API", "arcgis", "arcgis", "arcgis_pro"),
@@ -57,19 +57,19 @@ import json
 import sys
 
 module_name, distribution_name = sys.argv[1], sys.argv[2]
+version = None
+if distribution_name:
+    try:
+        version = importlib.metadata.version(distribution_name)
+    except importlib.metadata.PackageNotFoundError:
+        pass
 try:
     importlib.import_module(module_name)
-    version = None
-    if distribution_name:
-        try:
-            version = importlib.metadata.version(distribution_name)
-        except importlib.metadata.PackageNotFoundError:
-            pass
     print(json.dumps({"ok": True, "version": version, "error": None}))
 except BaseException as exc:
     print(json.dumps({
         "ok": False,
-        "version": None,
+        "version": version,
         "error": f"{type(exc).__name__}: {exc}",
     }))
 """

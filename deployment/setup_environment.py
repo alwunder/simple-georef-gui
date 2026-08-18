@@ -27,7 +27,7 @@ from typing import Iterable, Mapping, Optional, Sequence, Union
 
 
 APP_NAME = "SimpleGeorefGUI"
-DEPLOYMENT_VERSION = "1.0.0"
+DEPLOYMENT_VERSION = "1.1.0"
 METADATA_SCHEMA_VERSION = 1
 ENVIRONMENT_PREFIX = "simple-georef-gui-pro"
 METADATA_FILENAME = ".simple-georef-gui-deployment.json"
@@ -38,6 +38,21 @@ MANAGED_ADDONS = {
     "pywebview": "pywebview",
 }
 REQUIRED_MANAGED_ADDONS = {"pyproj"}
+CONSTRAINTS_FILENAME = "constraints-arcgis-pro.txt"
+PYWEBVIEW_SOURCE_PACKAGES = ("proxy_tools",)
+PACKAGE_SNAPSHOT_DISTRIBUTIONS = (
+    "pyproj",
+    "PyMuPDF",
+    "pywebview",
+    "pythonnet",
+    "clr_loader",
+    "proxy_tools",
+    "bottle",
+    "typing_extensions",
+    "cffi",
+    "pycparser",
+    "certifi",
+)
 BASELINE_COPY_CHECKS = (
     "python",
     "tkinter",
@@ -48,6 +63,15 @@ BASELINE_COPY_CHECKS = (
     "gdal",
 )
 BASELINE_REQUIRED_CHECKS = {"python", "tkinter", "numpy", "pillow"}
+FAST_LAUNCH_CHECKS = (
+    "python",
+    "tkinter",
+    "numpy",
+    "pillow",
+    "pyproj",
+    "pymupdf",
+    "pywebview",
+)
 SECRET_QUERY_NAMES = (
     "access_token",
     "refresh_token",
@@ -445,12 +469,31 @@ def source_environment_fingerprint(source_environment: Path) -> str:
     return digest.hexdigest()
 
 
-def requirements_fingerprint(requirements_path: Path) -> str:
-    try:
-        data = requirements_path.read_bytes()
-    except OSError as exc:
-        raise DeploymentError(f"Could not read {requirements_path}: {exc}") from exc
-    return hashlib.sha256(data).hexdigest()
+def requirements_fingerprint(
+    requirements_path: Path, constraints_path: Optional[Path] = None
+) -> str:
+    """Fingerprint the managed requirements and their critical constraints."""
+
+    digest = hashlib.sha256()
+    for path in (requirements_path, constraints_path):
+        if path is None:
+            continue
+        try:
+            data = path.read_bytes()
+        except OSError as exc:
+            raise DeploymentError(f"Could not read {path}: {exc}") from exc
+        digest.update(path.name.encode("utf-8", errors="replace"))
+        digest.update(b"\0")
+        digest.update(data)
+        digest.update(b"\0")
+    return digest.hexdigest()
+
+
+def requirement_name(specification: str) -> str:
+    """Return a normalized distribution name from a requirement or constraint."""
+
+    match = re.match(r"^([A-Za-z0-9][A-Za-z0-9._-]*)", specification.strip())
+    return re.sub(r"[-_.]+", "-", match.group(1)).lower() if match else ""
 
 
 def managed_requirement_specs(requirements_path: Path) -> dict[str, str]:
@@ -462,7 +505,7 @@ def managed_requirement_specs(requirements_path: Path) -> dict[str, str]:
         raise DeploymentError(f"Could not read {requirements_path}: {exc}") from exc
 
     expected_names = {
-        re.sub(r"[-_.]+", "-", distribution).lower(): key
+        requirement_name(distribution): key
         for key, distribution in MANAGED_ADDONS.items()
     }
     specifications: dict[str, str] = {}
@@ -470,10 +513,7 @@ def managed_requirement_specs(requirements_path: Path) -> dict[str, str]:
         specification = line.strip()
         if not specification or specification.startswith("#"):
             continue
-        match = re.match(r"^([A-Za-z0-9][A-Za-z0-9._-]*)", specification)
-        normalized_name = (
-            re.sub(r"[-_.]+", "-", match.group(1)).lower() if match else ""
-        )
+        normalized_name = requirement_name(specification)
         key = expected_names.get(normalized_name)
         if key is None:
             raise DeploymentError(
@@ -491,6 +531,32 @@ def managed_requirement_specs(requirements_path: Path) -> dict[str, str]:
             f"Managed requirements are missing from {requirements_path}: "
             + ", ".join(missing)
         )
+    return specifications
+
+
+def managed_constraint_specs(constraints_path: Path) -> dict[str, str]:
+    """Read unique, exact pins from the deployment constraints file."""
+
+    try:
+        lines = constraints_path.read_text(encoding="utf-8").splitlines()
+    except OSError as exc:
+        raise DeploymentError(f"Could not read {constraints_path}: {exc}") from exc
+
+    specifications: dict[str, str] = {}
+    for line in lines:
+        specification = line.strip()
+        if not specification or specification.startswith("#"):
+            continue
+        name = requirement_name(specification)
+        if not name or "==" not in specification:
+            raise DeploymentError(
+                f"Deployment constraints must use exact package pins: {specification}"
+            )
+        if name in specifications:
+            raise DeploymentError(
+                f"Duplicate constraint for {name} in {constraints_path}."
+            )
+        specifications[name] = specification
     return specifications
 
 
@@ -658,9 +724,14 @@ def build_pip_install_command(
     package_names: Sequence[str],
     wheelhouse: Optional[Path] = None,
     *,
+    constraints_path: Optional[Path] = None,
     force_reinstall: bool = False,
 ) -> list[str]:
-    """Build an explicit-interpreter pip command, optionally for a wheelhouse."""
+    """Build a safe explicit-interpreter pip install command.
+
+    Native dependencies remain wheel-only. The pywebview group makes one
+    narrow exception for source-only ``proxy_tools``, which is pure Python.
+    """
 
     command = [
         str(python_executable),
@@ -675,12 +746,120 @@ def build_pip_install_command(
         "--only-binary",
         ":all:",
     ]
+    package_keys = {requirement_name(item) for item in package_names}
+    if "pywebview" in package_keys:
+        for package in PYWEBVIEW_SOURCE_PACKAGES:
+            command.extend(("--no-binary", package))
     if wheelhouse is not None:
         command.extend(("--no-index", "--find-links", str(wheelhouse)))
+    if constraints_path is not None:
+        command.extend(("--constraint", str(constraints_path)))
     if force_reinstall:
-        command.append("--force-reinstall")
+        # Repair only the requested top-level distribution. Reinstalling its
+        # dependency graph needlessly replaces compatible Esri packages.
+        command.extend(("--force-reinstall", "--no-deps"))
     command.extend(package_names)
     return command
+
+
+def failed_distribution_is_installed(
+    key: str, report: Mapping[str, object]
+) -> bool:
+    """Return whether a failed import still has installed distribution metadata."""
+
+    return any(
+        item.get("key") == key and not item.get("ok") and item.get("version")
+        for item in report.get("checks", [])
+    )
+
+
+def package_version_snapshot(
+    python_executable: Path,
+    logger: logging.Logger,
+    distributions: Sequence[str] = PACKAGE_SNAPSHOT_DISTRIBUTIONS,
+) -> dict[str, Optional[str]]:
+    """Return and log installed versions relevant to managed add-ons."""
+
+    code = """
+import importlib.metadata
+import json
+import sys
+
+versions = {}
+for distribution in sys.argv[1:]:
+    try:
+        versions[distribution] = importlib.metadata.version(distribution)
+    except importlib.metadata.PackageNotFoundError:
+        versions[distribution] = None
+print(json.dumps(versions, sort_keys=True))
+"""
+    completed = run_logged_command(
+        [str(python_executable), "-I", "-c", code, *distributions],
+        logger,
+        timeout=60,
+    )
+    if completed.returncode != 0:
+        raise DeploymentError("Could not inspect managed package versions.")
+    try:
+        return json.loads(completed.stdout.strip().splitlines()[-1])
+    except (IndexError, json.JSONDecodeError) as exc:
+        raise DeploymentError("Managed package versions were unreadable.") from exc
+
+
+def run_pip_check(
+    python_executable: Path, logger: logging.Logger
+) -> subprocess.CompletedProcess[str]:
+    """Run pip's installed-dependency consistency check and log its result."""
+
+    return run_logged_command(
+        [
+            str(python_executable),
+            "-I",
+            "-m",
+            "pip",
+            "check",
+            "--disable-pip-version-check",
+        ],
+        logger,
+        timeout=300,
+    )
+
+
+def pip_check_diagnostic(result: subprocess.CompletedProcess[str]) -> str:
+    """Normalize pip-check output for comparison and user-facing errors."""
+
+    output = "\n".join(
+        line.strip()
+        for line in (result.stdout + "\n" + result.stderr).splitlines()
+        if line.strip()
+    )
+    return output or f"pip check exited with code {result.returncode} without details."
+
+
+def evaluate_pip_check(
+    before: subprocess.CompletedProcess[str],
+    after: subprocess.CompletedProcess[str],
+    logger: logging.Logger,
+) -> None:
+    """Reject dependency conflicts introduced by managed package installation."""
+
+    if after.returncode == 0:
+        logger.info("pip check succeeded after managed add-on installation.")
+        return
+    after_detail = pip_check_diagnostic(after)
+    if before.returncode != 0 and pip_check_diagnostic(before) == after_detail:
+        logger.warning(
+            "pip check reports an unchanged pre-existing Esri environment issue:\n%s",
+            after_detail,
+        )
+        print(
+            "Warning: pip check found a pre-existing dependency issue; see the diagnostic log."
+        )
+        return
+    raise DeploymentError(
+        "Managed add-on installation introduced or changed a dependency conflict. "
+        f"pip check reported: {after_detail}"
+    )
 
 
 def wheelhouse_for_python(project_root: Path, python_version: str) -> Optional[Path]:
@@ -703,10 +882,11 @@ def install_missing_addons(
     *,
     dry_run: bool = False,
     reconcile_manifest: bool = False,
+    initial_report: Optional[dict] = None,
 ) -> dict:
     """Apply managed requirements as needed and verify their imports."""
 
-    report = run_verifier(
+    report = initial_report or run_verifier(
         python_executable, verifier_path, logger, only=MANAGED_ADDONS.keys()
     )
     failed_keys = [key for key in MANAGED_ADDONS if key in failed_check_keys(report)]
@@ -716,16 +896,28 @@ def install_missing_addons(
         return report
 
     requirements_path = project_root / "requirements-arcgis-pro.txt"
+    constraints_path = project_root / "deployment" / CONSTRAINTS_FILENAME
     requirement_specs = managed_requirement_specs(requirements_path)
+    managed_constraint_specs(constraints_path)
     packages = [requirement_specs[key] for key in selected_keys]
     runtime = inspect_python_runtime(python_executable, logger)
     wheelhouse = wheelhouse_for_python(project_root, str(runtime["version"]))
     if dry_run:
         logger.info("Dry run; would install missing packages: %s", ", ".join(packages))
         print("Would install missing packages: " + ", ".join(packages))
-        command = build_pip_install_command(python_executable, packages, wheelhouse)
+        command = build_pip_install_command(
+            python_executable,
+            packages,
+            wheelhouse,
+            constraints_path=constraints_path,
+        )
         print("Command: " + subprocess.list2cmdline(command))
         return report
+
+
+    logger.info("Managed package versions before installation:")
+    package_version_snapshot(python_executable, logger)
+    pip_check_before = run_pip_check(python_executable, logger)
 
     required_packages = [
         requirement_specs[key] for key in selected_keys if key in REQUIRED_MANAGED_ADDONS
@@ -737,13 +929,21 @@ def install_missing_addons(
     def attempt_install(package_group: Sequence[str], required: bool) -> bool:
         if not package_group:
             return True
+        group_keys = {
+            key
+            for key, specification in requirement_specs.items()
+            if specification in package_group
+        }
+        reinstall_top_level = any(
+            key in failed_keys and failed_distribution_is_installed(key, report)
+            for key in group_keys
+        )
         command = build_pip_install_command(
             python_executable,
             package_group,
             wheelhouse,
-            force_reinstall=any(
-                requirement_specs[key] in package_group for key in failed_keys
-            ),
+            constraints_path=constraints_path,
+            force_reinstall=reinstall_top_level,
         )
         try:
             completed = run_logged_command(command, logger, timeout=1800)
@@ -780,6 +980,11 @@ def install_missing_addons(
             print(
                 f"Optional feature package {package} is unavailable; core launch can continue."
             )
+
+    logger.info("Managed package versions after installation:")
+    package_version_snapshot(python_executable, logger)
+    pip_check_after = run_pip_check(python_executable, logger)
+    evaluate_pip_check(pip_check_before, pip_check_after, logger)
 
     verified = run_verifier(
         python_executable, verifier_path, logger, only=MANAGED_ADDONS.keys()
@@ -877,6 +1082,14 @@ def stale_environment_reasons(
         if not old_value or not new_value or canonical_path(str(old_value)) != canonical_path(str(new_value)):
             reasons.append(label)
     return reasons
+
+
+def should_use_fast_launch_path(
+    *, force_rebuild: bool, stale_reasons: Sequence[str]
+) -> bool:
+    """Return whether metadata permits lightweight routine-launch checks."""
+
+    return not force_rebuild and not stale_reasons
 
 
 def create_metadata(
@@ -1279,6 +1492,31 @@ def launch_application(
     return return_code
 
 
+def run_map_picker_diagnostic(
+    python_executable: Path,
+    diagnostic_path: Path,
+    logger: logging.Logger,
+) -> int:
+    """Run the interactive EdgeChromium smoke test in the managed runtime."""
+
+    try:
+        completed = run_logged_command(
+            [str(python_executable), "-I", str(diagnostic_path), "--smoke-test"],
+            logger,
+            timeout=900,
+        )
+    except (OSError, subprocess.TimeoutExpired) as exc:
+        raise DeploymentError(f"Map Picker diagnosis could not run: {exc}") from exc
+    if completed.stdout.strip():
+        print(completed.stdout.rstrip())
+    if completed.returncode != 0:
+        detail = completed.stderr.strip() or "See the diagnostic log for the traceback."
+        raise DeploymentError(
+            "The pywebview EdgeChromium smoke test failed. " + redact_text(detail)
+        )
+    return 0
+
+
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
         description="Prepare and launch SimpleGeorefGUI for the current Windows user."
@@ -1298,6 +1536,11 @@ def build_parser() -> argparse.ArgumentParser:
         "--diagnose",
         action="store_true",
         help="inspect ArcGIS Pro and deployment readiness without changing the environment",
+    )
+    modes.add_argument(
+        "--diagnose-map-picker",
+        action="store_true",
+        help="open a minimal EdgeChromium window and report Map Picker runtime details",
     )
     parser.add_argument(
         "--dry-run",
@@ -1320,7 +1563,11 @@ def run(argv: Optional[list[str]] = None) -> int:
     if not local_app_data_value:
         raise DeploymentError("Windows did not provide a LocalAppData location for this user.")
     local_app_data = Path(local_app_data_value)
-    mode = "diagnose" if args.diagnose else "setup"
+    mode = (
+        "diagnose-map-picker"
+        if args.diagnose_map_picker
+        else "diagnose" if args.diagnose else "setup"
+    )
     logger, log_path = configure_logging(local_app_data, mode)
     run.log_path = log_path
     logger.info("Starting %s", mode)
@@ -1328,8 +1575,16 @@ def run(argv: Optional[list[str]] = None) -> int:
     project_root = Path(__file__).resolve().parent.parent
     verifier_path = project_root / "deployment" / "verify_environment.py"
     requirements_path = project_root / "requirements-arcgis-pro.txt"
+    constraints_path = project_root / "deployment" / CONSTRAINTS_FILENAME
     application_path = project_root / "simple_georef_gui.py"
-    for required_path in (verifier_path, requirements_path, application_path):
+    map_picker_diagnostic_path = project_root / "deployment" / "diagnose_map_picker.py"
+    for required_path in (
+        verifier_path,
+        requirements_path,
+        constraints_path,
+        application_path,
+        map_picker_diagnostic_path,
+    ):
         if not required_path.is_file():
             raise DeploymentError(f"Required project file is missing: {required_path}")
 
@@ -1345,7 +1600,7 @@ def run(argv: Optional[list[str]] = None) -> int:
     source_fingerprint = source_environment_fingerprint(
         installation.source_environment
     )
-    requirements_hash = requirements_fingerprint(requirements_path)
+    requirements_hash = requirements_fingerprint(requirements_path, constraints_path)
     log_diagnostics(logger, installation, paths, source_runtime)
 
     source_runtime_problems = validate_copied_runtime(
@@ -1374,6 +1629,41 @@ def run(argv: Optional[list[str]] = None) -> int:
             "Windows policy does not allow this user to write the required LocalAppData "
             f"location: {paths.environments_root}. {write_error}"
         )
+
+    if args.diagnose_map_picker:
+        if not paths.destination_environment.exists():
+            raise DeploymentError(
+                "The per-user environment does not exist. Run SimpleGeorefGUI once, "
+                "then retry --diagnose-map-picker."
+            )
+        metadata = load_metadata(paths.destination_environment)
+        signature = current_signature(
+            installation, source_runtime, source_fingerprint, requirements_hash
+        )
+        stale_reasons = stale_environment_reasons(metadata, signature)
+        if stale_reasons:
+            raise DeploymentError(
+                "The per-user environment needs repair before Map Picker diagnosis: "
+                + "; ".join(stale_reasons)
+            )
+        runtime = inspect_python_runtime(
+            paths.destination_environment / "python.exe", logger
+        )
+        relocation_problems = validate_copied_runtime(
+            paths.destination_environment,
+            installation.source_environment,
+            runtime,
+        )
+        if relocation_problems:
+            raise DeploymentError(
+                "The copied runtime is incompatible: " + "; ".join(relocation_problems)
+            )
+        with EnvironmentLock(paths.lock_file):
+            return run_map_picker_diagnostic(
+                paths.destination_environment / "python.exe",
+                map_picker_diagnostic_path,
+                logger,
+            )
 
     if args.diagnose:
         metadata = load_metadata(paths.destination_environment)
@@ -1429,7 +1719,10 @@ def run(argv: Optional[list[str]] = None) -> int:
                     print(f"  - {problem}")
             else:
                 report = run_verifier(
-                    paths.destination_environment / "python.exe", verifier_path, logger
+                    paths.destination_environment / "python.exe",
+                    verifier_path,
+                    logger,
+                    only=None,
                 )
                 print_check_report(report)
         return 0
@@ -1499,7 +1792,9 @@ def run(argv: Optional[list[str]] = None) -> int:
             if paths.destination_environment.exists()
             else ["environment does not exist"]
         )
-        needs_rebuild = bool(force_rebuild or stale_reasons)
+        needs_rebuild = not should_use_fast_launch_path(
+            force_rebuild=force_rebuild, stale_reasons=stale_reasons
+        )
         final_report: Optional[dict] = None
 
         if needs_rebuild:
@@ -1534,31 +1829,21 @@ def run(argv: Optional[list[str]] = None) -> int:
                 )
                 if relocation_problems:
                     raise DeploymentError("; ".join(relocation_problems))
-                baseline = run_verifier(
+                fast_report = run_verifier(
                     paths.destination_environment / "python.exe",
                     verifier_path,
                     logger,
-                    only=BASELINE_COPY_CHECKS,
+                    only=FAST_LAUNCH_CHECKS,
                 )
                 required_baseline_failures = [
                     key
-                    for key in failed_check_keys(baseline)
+                    for key in failed_check_keys(fast_report)
                     if key in BASELINE_REQUIRED_CHECKS
                 ]
                 if required_baseline_failures:
                     raise DeploymentError(
                         "Baseline imports failed: "
                         + ", ".join(required_baseline_failures)
-                    )
-                optional_baseline_failures = [
-                    key
-                    for key in failed_check_keys(baseline)
-                    if key not in BASELINE_REQUIRED_CHECKS
-                ]
-                if optional_baseline_failures:
-                    logger.warning(
-                        "ArcGIS feature imports unavailable: %s",
-                        ", ".join(optional_baseline_failures),
                     )
             except DeploymentError as exc:
                 logger.warning("Existing environment validation failed: %s", exc)
@@ -1575,34 +1860,36 @@ def run(argv: Optional[list[str]] = None) -> int:
                     dry_run=False,
                 )
             else:
-                install_missing_addons(
-                    paths.destination_environment / "python.exe",
-                    verifier_path,
-                    project_root,
-                    logger,
-                )
-                final_report = run_verifier(
-                    paths.destination_environment / "python.exe", verifier_path, logger
-                )
+                failed_addons = [
+                    key
+                    for key in MANAGED_ADDONS
+                    if key in failed_check_keys(fast_report)
+                ]
+                if failed_addons:
+                    install_missing_addons(
+                        paths.destination_environment / "python.exe",
+                        verifier_path,
+                        project_root,
+                        logger,
+                        initial_report=fast_report,
+                    )
+                    final_report = run_verifier(
+                        paths.destination_environment / "python.exe",
+                        verifier_path,
+                        logger,
+                        only=FAST_LAUNCH_CHECKS,
+                    )
+                else:
+                    logger.info(
+                        "Current-environment fast path passed; heavy ArcGIS imports skipped."
+                    )
+                    final_report = fast_report
                 promised_failures = validate_environment_report(final_report)
                 if promised_failures:
                     raise DeploymentError(
                         "The existing environment failed verification: "
                         + ", ".join(promised_failures)
                     )
-                refreshed_metadata = create_metadata(
-                    paths,
-                    installation,
-                    source_runtime,
-                    source_fingerprint,
-                    requirements_hash,
-                    final_report,
-                )
-                if metadata:
-                    refreshed_metadata["created_utc"] = metadata.get(
-                        "created_utc", refreshed_metadata["created_utc"]
-                    )
-                write_metadata(paths.destination_environment, refreshed_metadata)
 
         if final_report is None:
             raise DeploymentError("Environment setup completed without a verification result.")

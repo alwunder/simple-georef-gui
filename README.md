@@ -180,12 +180,13 @@ python simple_georef_gui.py
 
 The Windows launcher discovers ArcGIS Pro from its registered or standard machine/per-user installation location, treats the installed `arcgispro-py3` environment as a read-only template, and makes a data-only copy without copying Program Files security descriptors. It verifies that the copied interpreter relocated to its LocalAppData path before installing anything.
 
-ArcGIS Pro already supplies Esri-managed NumPy, Pillow, ArcPy, ArcGIS API for Python, and GDAL packages. The launcher installs the complete specifications from `requirements-arcgis-pro.txt` when it builds an environment, records that manifest's fingerprint, and rebuilds when the manifest changes. On routine launches it installs only add-ons whose import checks fail, forcing reinstallation when a distribution exists but is broken. It invokes the copied interpreter explicitly; users never activate the environment.
+ArcGIS Pro already supplies Esri-managed NumPy, Pillow, ArcPy, ArcGIS API for Python, and GDAL packages. The launcher installs the complete specifications from `requirements-arcgis-pro.txt` when it builds an environment, applies the focused Windows constraints in `deployment/constraints-arcgis-pro.txt`, and rebuilds when either file changes. Native packages remain wheel-only; the sole source exception is pure-Python `proxy_tools`, required by pywebview. Normal installs preserve already-compatible Esri dependencies, and a broken top-level add-on can be reinstalled without reinstalling its dependency graph. Routine launches use fast launch-critical checks and leave heavy ArcPy, ArcGIS API, and GDAL verification to builds, repairs, and diagnostics. The copied interpreter is invoked explicitly; users never activate the environment.
 
 - Environment: `%LOCALAPPDATA%\ESRI\conda\envs\simple-georef-gui-proXX`
 - Logs: `%LOCALAPPDATA%\SimpleGeorefGUI\logs\`
 - Repair: double-click **`Repair SimpleGeorefGUI Environment.bat`**, after closing the application
 - Diagnostics only: run `Run SimpleGeorefGUI.bat --diagnose`
+- Map Picker backend test: run `Run SimpleGeorefGUI.bat --diagnose-map-picker`
 - No-change preview: run `Run SimpleGeorefGUI.bat --dry-run`
 
 Deployment metadata records the ArcGIS Pro version/build, source path and package fingerprint, Python version, deployment schema, and dependency state. A material ArcGIS Pro/Python change triggers a one-time rebuild for that Windows user. Different Windows accounts on the same computer receive independent environments and logs.
@@ -504,7 +505,7 @@ How it works:
 3. You click a location in the map picker.
 4. The clicked map coordinate is returned to the georeferencing workflow.
 
-The map picker can be configured for public ArcGIS Online web maps, private or organization ArcGIS Online web maps, or compatible public REST endpoints depending on your settings and access needs. The app also keeps a local map picker state cache so the picker can remember previous map/window settings.
+The map picker can be configured for public ArcGIS Online web maps, private or organization ArcGIS Online web maps, or compatible public REST endpoints depending on your settings and access needs. The app also keeps a local map picker state cache so the picker can remember previous map/window settings. Map Picker failures create a redacted log under `%LOCALAPPDATA%\SimpleGeorefGUI\logs\`; the parent dialog reports that path without exposing ArcGIS tokens.
 
 For configuration examples and details about custom maps or REST services, see [Map Picker Configuration](docs/map_picker.md).
 
@@ -542,7 +543,7 @@ Core dependencies are listed in `requirements-core.txt`:
 - Pillow,
 - numpy,
 - pyproj,
-- PyMuPDF (`fitz`).
+- PyMuPDF 1.24.3 or newer (`pymupdf`). The deprecated `fitz` import is not used.
 
 ### Optional dependencies
 
@@ -559,7 +560,7 @@ See [Dependency Summary](docs/dependency_summary.md) for dependency audit detail
 
 ### ArcGIS Pro deployment dependencies
 
-`requirements-arcgis-pro.txt` intentionally contains only packages not expected in ArcGIS Pro's default environment: `pyproj`, PyMuPDF, and pywebview. The deployment helper applies the manifest's full package specifications to the per-user copy during a build, and its fingerprint makes later constraint changes trigger a rebuild. Routine checks install only failed entries and force-reinstall distributions whose imports are broken. Do not run `requirements-all.txt` against ArcGIS Pro's installed environment.
+`requirements-arcgis-pro.txt` intentionally contains only packages not expected in ArcGIS Pro's default environment: `pyproj`, `PyMuPDF>=1.24.3`, and `pywebview==6.2.1`. The PyMuPDF minimum guarantees the supported `pymupdf` import is available without falling back to the deprecated `fitz` name. `deployment/constraints-arcgis-pro.txt` pins the critical Windows backend chain to `pythonnet==3.1.0`, `clr_loader==0.3.1`, and pure-Python `proxy_tools==0.1.0`. The combined fingerprint makes later requirement or constraint changes trigger a rebuild. Installations log relevant package versions before and after, then run `python -m pip check`. Do not run `requirements-all.txt` against ArcGIS Pro's installed environment.
 
 ## Troubleshooting Quick Reference
 
