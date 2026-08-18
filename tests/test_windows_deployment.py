@@ -427,6 +427,16 @@ def test_fast_launch_path_requires_current_metadata_and_no_repair():
     assert "gdal" not in deployment.FAST_LAUNCH_CHECKS
 
 
+def test_diagnose_uses_full_environment_verification():
+    setup_source = Path("deployment/setup_environment.py").read_text(encoding="utf-8")
+    diagnose_branch = setup_source.split("    if args.diagnose:", 1)[1].split(
+        "    if args.dry_run:", 1
+    )[0]
+
+    assert "only=None" in diagnose_branch
+    assert "only=FAST_LAUNCH_CHECKS" not in diagnose_branch
+
+
 def test_dry_run_copy_never_invokes_robocopy(monkeypatch, tmp_path):
     monkeypatch.setattr(
         deployment,
@@ -518,6 +528,17 @@ def test_pymupdf_uses_modern_import_name():
     assert 'import_module("pymupdf")' in actions
     assert '"pymupdf", "PyMuPDF", "pymupdf"' in verifier
     assert 'find_spec("fitz")' not in actions
+    assert "fitz" not in actions
+
+
+def test_requirement_manifests_require_modern_pymupdf():
+    for requirements_path in (
+        Path("requirements-core.txt"),
+        Path("requirements-all.txt"),
+        Path("requirements-arcgis-pro.txt"),
+    ):
+        requirements = requirements_path.read_text(encoding="utf-8")
+        assert "PyMuPDF>=1.24.3" in requirements
 
 
 def test_arcgis_requirements_contain_only_managed_addons():

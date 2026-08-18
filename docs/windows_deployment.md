@@ -40,7 +40,7 @@ ArcGIS Pro is expected to supply these Esri-managed packages:
 The deployment-specific requirements are deliberately limited to:
 
 - `pyproj` — required for normal application launch and CRS transformations
-- PyMuPDF / `pymupdf` — PDF input
+- `PyMuPDF>=1.24.3` / `pymupdf` — PDF input through the supported import name
 - `pywebview==6.2.1` / `webview` — embedded map picker
 
 The Map Picker's critical Windows dependency chain is constrained to `pythonnet==3.1.0`, `clr_loader==0.3.1`, and `proxy_tools==0.1.0`. Pythonnet 3.1.0 supplies a Windows wheel compatible with CPython 3.13. Native dependencies use wheels, including pyproj, PyMuPDF, pythonnet, cffi, and their compiled dependencies. `proxy_tools` is a small pure-Python package published only as a source distribution, so it is the sole package-specific source exception. This prevents native compilation while avoiding the resolver backtracking that previously selected pywebview 3.4.
@@ -68,7 +68,7 @@ References from ArcPy into the ArcGIS Pro application installation are expected.
 
 The first run copies a full ArcGIS Pro Python environment, so it can take several minutes and require multiple gigabytes of LocalAppData disk space. Replacing an existing deployment temporarily requires space for both the prior copy and the new copy so setup can roll back safely.
 
-If `pyproj`, PyMuPDF, or pywebview is absent, pip downloads it from the package source allowed by the computer's configuration. A restricted network can therefore limit first-run setup. `pyproj` is required for the GUI and its installation failure stops setup; PyMuPDF and pywebview are optional feature packages, so their failures are logged and reported without preventing the core application from opening. A new or changed `pip check` conflict stops the build and preserves the previous environment; an identical pre-existing Esri conflict is called out clearly in the log instead of being attributed to the add-ons.
+If `pyproj`, `PyMuPDF>=1.24.3`, or pywebview is absent, pip downloads it from the package source allowed by the computer's configuration. The PyMuPDF minimum supplies the supported `pymupdf` import and avoids the deprecated `fitz` name. A restricted network can therefore limit first-run setup. `pyproj` is required for the GUI and its installation failure stops setup; PyMuPDF and pywebview are optional feature packages, so their failures are logged and reported without preventing the core application from opening. A new or changed `pip check` conflict stops the build and preserves the previous environment; an identical pre-existing Esri conflict is called out clearly in the log instead of being attributed to the add-ons.
 
 No wheel binaries are committed in this implementation. The package-command builder supports an offline wheelhouse at `deployment\wheels\pyXY` when a future, version-tested wheel set and `WHEELHOUSE_READY` marker are provided. Wheel sets must match each ArcGIS Pro Python version; do not add a partial or untested wheelhouse.
 

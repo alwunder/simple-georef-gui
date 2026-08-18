@@ -56,7 +56,7 @@ from .georef_tile_publish import (
 )
 
 _pymupdf_spec = importlib.util.find_spec("pymupdf")
-fitz = importlib.import_module("pymupdf") if _pymupdf_spec else None
+pymupdf = importlib.import_module("pymupdf") if _pymupdf_spec else None
 
 
 INPUT_EPSG_OPTIONS = [
@@ -3010,7 +3010,7 @@ class GeoRefActions:
         ext = os.path.splitext(file_path)[1].lower()
         new_temp_image = None
         if ext == ".pdf":
-            if fitz is None:
+            if pymupdf is None:
                 raise RuntimeError("PDF support requires the PyMuPDF library.")
             new_temp_image = self._convert_pdf_to_png(file_path)
             filename = new_temp_image
@@ -3021,11 +3021,11 @@ class GeoRefActions:
         }
 
     def _convert_pdf_to_png(self, file_path):
-        with fitz.open(file_path) as pdf_doc:
+        with pymupdf.open(file_path) as pdf_doc:
             if pdf_doc.page_count == 0:
                 raise ValueError("PDF has no pages")
             page = pdf_doc[0]
-            zoom_matrix = fitz.Matrix(2.0, 2.0)
+            zoom_matrix = pymupdf.Matrix(2.0, 2.0)
             pix = page.get_pixmap(matrix=zoom_matrix, alpha=True)
         if pix.n == 1:
             image_mode = "L"

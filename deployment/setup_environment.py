@@ -1722,7 +1722,7 @@ def run(argv: Optional[list[str]] = None) -> int:
                     paths.destination_environment / "python.exe",
                     verifier_path,
                     logger,
-                    only=FAST_LAUNCH_CHECKS,
+                    only=None,
                 )
                 print_check_report(report)
         return 0

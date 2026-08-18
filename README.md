@@ -543,7 +543,7 @@ Core dependencies are listed in `requirements-core.txt`:
 - Pillow,
 - numpy,
 - pyproj,
-- PyMuPDF (`pymupdf`).
+- PyMuPDF 1.24.3 or newer (`pymupdf`). The deprecated `fitz` import is not used.
 
 ### Optional dependencies
 
@@ -560,7 +560,7 @@ See [Dependency Summary](docs/dependency_summary.md) for dependency audit detail
 
 ### ArcGIS Pro deployment dependencies
 
-`requirements-arcgis-pro.txt` intentionally contains only packages not expected in ArcGIS Pro's default environment: `pyproj`, PyMuPDF, and `pywebview==6.2.1`. `deployment/constraints-arcgis-pro.txt` pins the critical Windows backend chain to `pythonnet==3.1.0`, `clr_loader==0.3.1`, and pure-Python `proxy_tools==0.1.0`. The combined fingerprint makes later requirement or constraint changes trigger a rebuild. Installations log relevant package versions before and after, then run `python -m pip check`. Do not run `requirements-all.txt` against ArcGIS Pro's installed environment.
+`requirements-arcgis-pro.txt` intentionally contains only packages not expected in ArcGIS Pro's default environment: `pyproj`, `PyMuPDF>=1.24.3`, and `pywebview==6.2.1`. The PyMuPDF minimum guarantees the supported `pymupdf` import is available without falling back to the deprecated `fitz` name. `deployment/constraints-arcgis-pro.txt` pins the critical Windows backend chain to `pythonnet==3.1.0`, `clr_loader==0.3.1`, and pure-Python `proxy_tools==0.1.0`. The combined fingerprint makes later requirement or constraint changes trigger a rebuild. Installations log relevant package versions before and after, then run `python -m pip check`. Do not run `requirements-all.txt` against ArcGIS Pro's installed environment.
 
 ## Troubleshooting Quick Reference
 

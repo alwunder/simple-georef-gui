@@ -4,4 +4,4 @@
 Pillow
 numpy
 pyproj
-PyMuPDF
+PyMuPDF>=1.24.3
