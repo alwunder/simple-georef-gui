@@ -2030,7 +2030,7 @@ class ReferencePointDialog(simpledialog.Dialog):
             padx=(3, 6),
             pady=(3, 3),
         )
-        # Portal settings are read from code/georef_portal_settings.json so
+        # Portal settings are read from the package-adjacent JSON file so
         # webmap and portal defaults can be changed externally without editing code.
         ttk.Button(
             coordinate_source_frame,
@@ -5339,7 +5339,7 @@ class GeoRefActions:
             messagebox.showerror(
                 "ArcGIS Online",
                 "Browser sign-in requires an OAuth client ID.\n\n"
-                "Set 'oauth_client_id' in code/georef_portal_settings.json and try again.",
+                "Set 'oauth_client_id' in georef_portal_settings.json and try again.",
             )
             self._set_arcgis_status(status_callback, "Browser sign-in unavailable: OAuth client ID not configured.")
             return None

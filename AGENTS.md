@@ -19,7 +19,9 @@ This repository contains a Python Tkinter desktop utility for georeferencing sca
 - `code/georef_menus.py`: menus and toolbar
 - `code/georef_map_picker.py`: embedded map picker host logic
 - `code/assets/`: runtime icons/assets
-- `requirements-core.txt`, `requirements-optional.txt`, `requirements-all.txt`: dependency manifests
+- `code/georef_resources.py`: module-relative immutable resource lookup
+- `pyproject.toml`: authoritative project identity, version, Python support, entry point, and portable dependency metadata
+- `requirements-core.txt`, `requirements-optional.txt`, `requirements-all.txt`: legacy install compatibility manifests
 - `docs/`: release and technical documentation
 - `snippets/`: legacy/experimental material (not core runtime)
 
@@ -82,6 +84,8 @@ When behavior, setup, dependencies, or workflows change, update relevant documen
 
 ## Dependency Rules
 
+- Treat `pyproject.toml` as authoritative for portable core and optional dependency metadata. Keep legacy `requirements-*.txt` compatibility files aligned without changing the ArcGIS Pro deployment contract.
+- Preserve the transitional package mapping: source-tree launchers import `code`, while setuptools installs that directory as `simple_georef_gui_app` to avoid the standard-library `code` module.
 - Prefer standard library and existing dependencies.
 - Do not add new dependencies unless clearly necessary.
 - If adding/changing dependencies:

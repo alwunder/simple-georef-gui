@@ -2,7 +2,6 @@
 
 import math
 import multiprocessing as mp
-import os
 import tkinter as tk
 from tkinter import scrolledtext, ttk
 
@@ -17,6 +16,7 @@ from .georef_crs_trans import (
     solve_affine_from_inputs,
 )
 from .georef_gcptable import GcpTablePanel
+from .georef_resources import asset_path
 
 # ---------------------------
 # Progress dialog helper
@@ -113,7 +113,7 @@ class GeoRefApp(tk.Tk):
         self.base_title = "SimpleGeorefGUI"
         self.current_image_display_name = None
         self.update_window_title()
-        self.iconbitmap(default="code/assets/Globe2_f49a.ico")
+        self.iconbitmap(default=str(asset_path("Globe2_f49a.ico")))
         self.geometry("1280x896")
         self.option_add('*tearOff', False)
 
@@ -261,10 +261,10 @@ class GeoRefApp(tk.Tk):
 
     def ensure_gcp_marker_images(self):
         if self.gcp_source_marker_photo is None:
-            source_path = os.path.join("code", "assets", "GeorefSource.png")
+            source_path = asset_path("GeorefSource.png")
             self.gcp_source_marker_photo = self._load_marker_image(source_path, "GeorefSource.png")
         if self.gcp_target_marker_photo is None:
-            target_path = os.path.join("code", "assets", "GeorefTarget.png")
+            target_path = asset_path("GeorefTarget.png")
             self.gcp_target_marker_photo = self._load_marker_image(target_path, "GeorefTarget.png")
 
     def predict_pixel_coordinates(self, map_x, map_y):

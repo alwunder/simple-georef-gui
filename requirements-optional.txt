@@ -1,8 +1,9 @@
-# SimpleGeorefGUI optional dependencies
-# Install these only if you need the related features.
+# SimpleGeorefGUI legacy optional-install convenience manifest.
+# pyproject.toml [project.optional-dependencies] is authoritative. This file
+# remains temporarily for existing install instructions and workflows.
 
 # Embedded map picker window
-pywebview
+pywebview>=6,<7
 
 # ArcGIS Online integration
 arcgis
