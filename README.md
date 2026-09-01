@@ -599,6 +599,14 @@ packages belonging to optional extras that a particular deployment does not
 select. Package presence in `uv.lock` therefore does not mean that package is
 installed by every PDB profile.
 
+Existing Windows worktrees created before the repository's LF policy may retain
+a clean-status CRLF copy of `uv.lock` after pulling the policy. Before PDB
+release-candidate generation, compare the raw lock SHA-256 with the canonical
+`3C146C776481D27A2F8E11B040D679A1F96F085F427E9823C7CAA7012ED548FD`.
+Only a clean lock with the documented legacy CRLF hash may be rematerialized;
+inspect its staged and unstaged changes first, then use the narrow Git-native
+refresh documented in [Existing Windows checkouts](docs/modernization/phase-2-standalone-core-map-lock.md#existing-windows-checkouts).
+
 The first tested standalone profile targets Windows x86_64 and Python 3.12. It
 selects the portable core plus the `map` extra with `--extra map --no-dev`; it
 does not select `arcgis`, GDAL, or ArcPy. This lock policy is specific to the
