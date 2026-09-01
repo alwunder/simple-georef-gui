@@ -104,7 +104,8 @@ portal settings remain an immutable template copied to the user directory.
 Immutable icon and toolbar paths now resolve from the importing module's directory, so
 the same lookup works from `code/` in a checkout and
 `simple_georef_gui_app/` in site-packages. The HTML map and portal-settings
-reads already used installed-safe `__file__`-relative paths and were retained.
+template use installed-safe module-relative package paths; mutable settings are
+read from the per-user copy described below.
 
 The requirements files remain temporarily for compatibility and established
 Windows workflows. `pyproject.toml` is authoritative for portable metadata;
@@ -138,6 +139,31 @@ standard-library module name can produce valid-looking but unusable installed
 entry-point metadata. Future guidance could report
 `STANDARD_LIBRARY_PACKAGE_NAME_COLLISION`; Phase 1B does not modify PDB.
 
+## PR Review: Per-User Mutable State
+
+PR review identified that installed execution still treated the package
+directory as writable for portal settings, Map Picker state, and the ArcGIS
+OAuth session cache. Commit
+`843d9e81fd29e5445167739ae853b6ba6f139c4f` completes the Phase 1 application
+contract by separating immutable package resources from mutable current-user
+data.
+
+Packaged portal settings remain an immutable default template. On first use,
+the application copies packaged or legacy settings into the per-user data
+directory. Map Picker state and OAuth session data are also stored there, with
+controlled first-use migration from legacy source-adjacent files. OAuth
+migration removes the legacy cache only after the destination save succeeds;
+a failed save retains the only existing cache. `SIMPLE_GEOREF_GUI_DATA_DIR`
+provides an explicit override for managed and test environments without
+changing normal platform defaults.
+
+The final Phase 1 architecture is therefore:
+
+- immutable code, icons, HTML, and default settings in the source/installed
+  package;
+- mutable portal settings, Map Picker state, and OAuth session data in the
+  platform's per-user application-data directory.
+
 ## Analyze Again: After
 
 The after commands reported:
@@ -161,15 +187,23 @@ installed target remains authoritative and the difference is documented rather
 than hidden.
 
 Intentionally remaining guidance includes the lockfile blocker, legacy
-requirements-group descriptions, source-adjacent mutable state, existing
-deployment architecture, the unsupported ArcGIS Pro vendor-runtime backend,
-and WebView2 external-runtime evidence. PDB's online plan now evaluates the
-selected portable core by default; deployment-support evidence still records
-`proxy_tools==0.1.0`, while the source-only artifact is relevant when planning
-the ArcGIS-specific map backend rather than the unselected portable extras.
+requirements-group descriptions, existing deployment architecture, the
+unsupported ArcGIS Pro vendor-runtime backend, and WebView2 external-runtime
+evidence. PDB's online plan now evaluates the selected portable core by
+default; deployment-support evidence still records `proxy_tools==0.1.0`, while
+the source-only artifact is relevant when planning the ArcGIS-specific map
+backend rather than the unselected portable extras.
 PDB also continues to describe the source-tree HTML as repository-adjacent;
 the wheel inspection and external install test supply the package-data proof
 that this static source-layout warning cannot establish by itself.
+
+After state relocation, PDB recognizes Map Picker state and portal settings as
+`user_local` writes and detects the `SIMPLE_GEOREF_GUI_DATA_DIR`, `LOCALAPPDATA`,
+`APPDATA`, and `XDG_DATA_HOME` configuration evidence. It still infers the OAuth
+cache write as `project_local` through helper-method indirection and therefore
+retains `SOURCE_ADJACENT_MUTABLE_STATE`. Controlled source and installed tests
+prove that OAuth state is per-user, so this remaining warning is recorded as a
+PDB static-analysis backlog observation rather than deferred application work.
 
 The overall result remains YELLOW by design. Phase 1 exposes the next natural
 readiness boundary without creating a lockfile solely to change PDB's rating:
@@ -182,12 +216,14 @@ analyze -> understand -> make one structural improvement -> analyze again
 
 - Baseline automated suite: 91 passed on Python 3.13.7.
 - Initial Phase 1 suite: 95 passed on Python 3.13.7.
-- Phase 1B suite: 102 passed on Python 3.13.7, including static metadata,
-  disposable wheel-content, installed entry-point, and arbitrary-working-
-  directory resource tests. No test opens the Tk GUI.
-- Independent artifact: `simple_georef_gui-1.3-py3-none-any.whl`, 279,938
+- Phase 1B suite before the PR follow-up: 102 passed on Python 3.13.7.
+- Final Phase 1 suite: 108 passed on Python 3.13.7, including static metadata,
+  disposable wheel-content, installed entry-point, arbitrary-working-directory
+  resources, per-user storage, and controlled legacy migration tests. No test
+  opens the Tk GUI.
+- Independent final artifact: `simple_georef_gui-1.3-py3-none-any.whl`, 280,637
   bytes, SHA-256
-  `d02e70a12ce2247d7ab8870d171610c3c4569fc8a647b6ee33588ad18295ad1b`.
+  `36727b39686393128de7e0cd518e82180a19f5569f5a5616a91bb1a58053be75`.
   It contains only `simple_georef_gui_app` and distribution metadata at the
   top level; 13 Python modules, 75 asset files, the map HTML, and portal
   settings are present. Tests, docs, deployment helpers, snippets, caches,
@@ -195,12 +231,16 @@ analyze -> understand -> make one structural improvement -> analyze again
 - A normal clean-venv install with core dependencies loaded the GUI entry point
   from an unrelated working directory. Python still resolved `code` to its
   standard-library `code.py`, which no longer conflicts with the application.
+- With `SIMPLE_GEOREF_GUI_DATA_DIR` targeting an external temporary directory,
+  the installed application created portal settings, Map Picker state, and a
+  test-only OAuth cache beneath that directory without writing mutable files
+  under site-packages. `pip check` reported no broken requirements.
 - Ruff: no configuration or executable was present in the project environment,
   so no Ruff baseline was available and no lint tool was added by convention.
 - The legacy Python launcher still delegates to `code.georef_main:main`.
 - The BAT launchers, deployment Python files, ArcGIS requirements/constraints,
-  map picker behavior, and application workflows are unchanged. Runtime source
-  edits are limited to module-relative immutable resource resolution and the
-  package-adjacent portal-settings wording.
+  and application workflows are unchanged. Runtime source edits are limited to
+  module-relative immutable resource resolution and per-user mutable-state
+  storage/migration.
 - No ArcGIS environment was copied, repaired, installed into, deleted, or
   launched during verification.

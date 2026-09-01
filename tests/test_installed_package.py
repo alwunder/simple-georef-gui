@@ -262,20 +262,22 @@ import json
 import os
 from pathlib import Path
 from simple_georef_gui_app import georef_map_picker
-from simple_georef_gui_app.georef_actions import GeoRefActions
+from simple_georef_gui_app.georef_actions import GeoRefActions, ReferencePointDialog
 from simple_georef_gui_app.georef_resources import user_data_path
 
-georef_map_picker._save_state({{"zoom": 4}})
+georef_map_picker._save_state({"zoom": 4})
+settings_dialog = object.__new__(ReferencePointDialog)
+settings_dialog._load_map_picker_settings()
 actions = object.__new__(GeoRefActions)
 saved = actions._save_arcgis_oauth_cache(
-    {{"sso": {{"access_token": "secret"}}, "direct": {{}}}}
+    {"sso": {"access_token": "test-only"}, "direct": {}}
 )
 assert saved is True
-print(json.dumps({{
+print(json.dumps({
     "state_path": str(georef_map_picker._STATE_PATH),
     "oauth_path": actions._arcgis_oauth_cache_path(),
     "settings_path": str(user_data_path("georef_portal_settings.json")),
-}}))
+}))
 """
     environment = _clean_subprocess_environment([installed_package])
     environment["SIMPLE_GEOREF_GUI_DATA_DIR"] = str(user_data_directory)
@@ -291,8 +293,10 @@ print(json.dumps({{
     assert Path(evidence["state_path"]).parent == user_data_directory
     assert Path(evidence["oauth_path"]).parent == user_data_directory
     assert Path(evidence["settings_path"]).parent == user_data_directory
+    assert (user_data_directory / "georef_portal_settings.json").is_file()
     assert (user_data_directory / "georef_map_picker_state.json").is_file()
     assert (user_data_directory / "georef_arcgis_oauth_session.json").is_file()
     package_directory = installed_package / INSTALLED_PACKAGE
+    assert not (package_directory / "georef_map_picker_settings.json").exists()
     assert not (package_directory / "georef_map_picker_state.json").exists()
     assert not (package_directory / "georef_arcgis_oauth_session.json").exists()
