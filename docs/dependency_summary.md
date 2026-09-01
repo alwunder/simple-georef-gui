@@ -10,6 +10,29 @@ This summary is based on a code audit of:
 metadata. The requirements files remain compatibility/convenience inputs for
 existing standalone and ArcGIS Pro workflows during modernization.
 
+## Dependency Authorities And Deployment Profiles
+
+- **Project metadata (`pyproject.toml`):** authoritative project identity,
+  Python support, direct dependencies, and optional dependency groups.
+- **Reproducible resolution (`uv.lock`):** committed resolution used by Python
+  Deployment Builder (PDB). It uses universal-lock semantics, so packages for
+  unselected optional extras can appear in the file without being installed.
+- **Selected standalone profile (core + map):** Windows x86_64 and Python 3.12,
+  synchronized with `--extra map --no-dev`. This profile does not select
+  `arcgis`, GDAL, ArcPy, or development dependencies.
+- **External reviewed artifact
+  (`proxy_tools-0.1.0-py3-none-any.whl`):** required explicitly by PDB because
+  PyPI provides `proxy-tools==0.1.0` only as a source distribution. End-user
+  source builds remain prohibited by `--no-build`, and the reviewed wheel is
+  not stored in this repository.
+- **Existing ArcGIS Pro deployment (`requirements-arcgis-pro.txt` and
+  `deployment/constraints-arcgis-pro.txt`):** separate vendor-environment
+  workflow; it is not the standalone core + map profile.
+
+The committed lock establishes reproducible PDB resolution for the selected
+standalone profile. It is not presented as a generic installation command or as
+evidence that every package recorded in the universal lock is installed.
+
 ## Core Runtime Dependencies
 
 These are needed for normal application operation:
@@ -39,11 +62,11 @@ The map extra declares the package imported directly by the application.
 `pythonnet` and `clr_loader` are transitive Windows implementation dependencies
 of pywebview, while `proxy_tools` is a transitive pure-Python package that is
 available only as a source distribution at version 0.1.0. They are not promoted
-to direct portable application dependencies. The exact backend pins remain in
-`deployment/constraints-arcgis-pro.txt` because they are specific to the
-validated ArcGIS Pro cloning workflow, not a universal portable-runtime
-contract. A future portable lockfile will expose the selected transitive graph
-to deployment tooling.
+to direct portable application dependencies. The selected standalone graph and
+its reviewed-artifact boundary are recorded above. The exact backend pins remain
+in `deployment/constraints-arcgis-pro.txt` for the separately validated ArcGIS
+Pro cloning workflow; those constraints are not authority for the standalone
+core + map resolution.
 
 ## Standard Library Dependencies
 
