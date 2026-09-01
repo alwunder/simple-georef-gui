@@ -590,8 +590,27 @@ See [Dependency Summary](docs/dependency_summary.md) for dependency audit detail
 `pywebview` is the application's direct map dependency. On Windows it selects
 implementation dependencies such as `pythonnet`, `clr_loader`, and
 `proxy_tools`; these are not direct application requirements. The ArcGIS Pro
-deployment keeps its separately validated exact pins, while a future portable
-lockfile will record the selected transitive graph.
+deployment keeps its separately validated exact pins.
+
+For Python Deployment Builder (PDB), `pyproject.toml` remains authoritative for
+project and dependency metadata, while the committed `uv.lock` is authoritative
+for reproducible dependency resolution. The lock is universal: it can contain
+packages belonging to optional extras that a particular deployment does not
+select. Package presence in `uv.lock` therefore does not mean that package is
+installed by every PDB profile.
+
+The first tested standalone profile targets Windows x86_64 and Python 3.12. It
+selects the portable core plus the `map` extra with `--extra map --no-dev`; it
+does not select `arcgis`, GDAL, or ArcPy. This lock policy is specific to the
+established PDB workflow and is not presented as a generic command for every
+installation path.
+
+The selected map graph includes `proxy-tools==0.1.0`, which PyPI publishes only
+as a source distribution. End-user source builds remain prohibited: PDB keeps
+`--no-build` and requires the externally reviewed
+`proxy_tools-0.1.0-py3-none-any.whl` developer artifact. That wheel is not stored
+in this repository. The existing ArcGIS Pro deployment remains a separate
+vendor-environment workflow governed by its requirements and constraints below.
 
 ### ArcGIS Pro deployment dependencies
 
