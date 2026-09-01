@@ -15,6 +15,13 @@ CPython 3.12.14. Its SHA-256 is:
 3C146C776481D27A2F8E11B040D679A1F96F085F427E9823C7CAA7012ED548FD
 ```
 
+This is a byte-level SHA-256 of the checked-out lock. The repository's
+`.gitattributes` forces `uv.lock` to LF with `uv.lock text eol=lf`, so Git
+materializes the same bytes even when Windows `core.autocrlf` settings differ.
+The explicit checkout policy was added after the first standalone
+release-candidate generation attempt correctly stopped on a CRLF-induced hash
+mismatch.
+
 ## Selected Dependency Graph
 
 PDB synchronization selects `--extra map --no-dev`. The direct Windows/Python

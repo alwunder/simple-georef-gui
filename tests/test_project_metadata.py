@@ -11,6 +11,8 @@ except ModuleNotFoundError:  # pragma: no cover - Python 3.10 compatibility
 
 PROJECT_ROOT = Path(__file__).resolve().parents[1]
 PYPROJECT_PATH = PROJECT_ROOT / "pyproject.toml"
+GIT_ATTRIBUTES_PATH = PROJECT_ROOT / ".gitattributes"
+UV_LOCK_PATH = PROJECT_ROOT / "uv.lock"
 
 
 def _project_metadata():
@@ -32,6 +34,18 @@ def _requirement_lines(requirements_path):
         for line in requirements_path.read_text(encoding="utf-8").splitlines()
         if line.strip() and not line.lstrip().startswith("#")
     }
+
+
+def test_uv_lock_checkout_policy_preserves_canonical_lf_bytes():
+    """Keep the deployment lock byte-stable across Git autocrlf settings."""
+
+    attribute_rules = {
+        tuple(line.split())
+        for line in GIT_ATTRIBUTES_PATH.read_text(encoding="utf-8").splitlines()
+        if line.strip() and not line.lstrip().startswith("#")
+    }
+    assert ("uv.lock", "text", "eol=lf") in attribute_rules
+    assert b"\r\n" not in UV_LOCK_PATH.read_bytes()
 
 
 def test_gui_entry_point_targets_existing_main_without_importing_application():
