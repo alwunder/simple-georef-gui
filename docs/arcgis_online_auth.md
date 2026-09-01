@@ -57,7 +57,9 @@ If the browser does not launch automatically, the sign-in dialog includes a way 
 
 ## Portal Settings
 
-ArcGIS and map picker defaults are stored in `code/georef_portal_settings.json`.
+Packaged ArcGIS and map picker defaults are copied on first use to the current
+user's `%LOCALAPPDATA%\SimpleGeorefGUI\georef_portal_settings.json`. Edit that
+per-user copy rather than files in the application installation directory.
 
 Common settings include:
 
@@ -83,7 +85,7 @@ After a successful sign-in, the app can use the authenticated session for:
 Local OAuth/session cache data may be stored in:
 
 ```text
-code/georef_arcgis_oauth_session.json
+%LOCALAPPDATA%\SimpleGeorefGUI\georef_arcgis_oauth_session.json
 ```
 
 Treat this file as sensitive:

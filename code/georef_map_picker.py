@@ -14,6 +14,8 @@ from pathlib import Path
 from http.server import ThreadingHTTPServer, SimpleHTTPRequestHandler
 from urllib.parse import urlencode
 
+from .georef_resources import package_resource_path, user_data_path
+
 
 _SECRET_NAMES = (
     "access_token",
@@ -134,22 +136,29 @@ def _start_local_server(serve_dir: str):
     t.start()
     return httpd, port
 
-# ---- Simple persistence for window/map state (stored next to this script) ----
-_STATE_PATH = Path(__file__).with_name("georef_map_picker_state.json")
-_LEGACY_STATE_PATH = Path(__file__).with_name("map_picker_state.json")
+# ---- Simple persistence for window/map state ----
+_STATE_PATH = user_data_path("georef_map_picker_state.json")
+_LEGACY_STATE_PATHS = (
+    package_resource_path("georef_map_picker_state.json"),
+    package_resource_path("map_picker_state.json"),
+)
 
 def _load_state() -> dict:
     try:
         if _STATE_PATH.exists():
             return json.loads(_STATE_PATH.read_text(encoding="utf-8"))
-        if _LEGACY_STATE_PATH.exists():
-            return json.loads(_LEGACY_STATE_PATH.read_text(encoding="utf-8"))
+        for legacy_path in _LEGACY_STATE_PATHS:
+            if legacy_path.exists():
+                state = json.loads(legacy_path.read_text(encoding="utf-8"))
+                _save_state(state)
+                return state
     except Exception:
         pass
     return {}
 
 def _save_state(state: dict) -> None:
     try:
+        _STATE_PATH.parent.mkdir(parents=True, exist_ok=True)
         _STATE_PATH.write_text(json.dumps(state, indent=2), encoding="utf-8")
     except Exception:
         pass

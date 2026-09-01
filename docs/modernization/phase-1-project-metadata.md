@@ -97,10 +97,11 @@ project. Explicit package selection prevents setuptools from including tests,
 deployment helpers, docs, snippets, or development tooling.
 
 Mutable files such as `georef_arcgis_oauth_session.json` and
-`georef_map_picker_state.json` are deliberately excluded from package data.
-Their source-adjacent locations and package-adjacent write behavior are
-preserved for Phase 1 and remain a later modernization opportunity. Immutable
-icon and toolbar paths now resolve from the importing module's directory, so
+`georef_map_picker_state.json` are deliberately excluded from package data and
+are stored in the platform's writable per-user application-data directory.
+Existing source-adjacent files are migrated on first use, while the packaged
+portal settings remain an immutable template copied to the user directory.
+Immutable icon and toolbar paths now resolve from the importing module's directory, so
 the same lookup works from `code/` in a checkout and
 `simple_georef_gui_app/` in site-packages. The HTML map and portal-settings
 reads already used installed-safe `__file__`-relative paths and were retained.

@@ -530,7 +530,7 @@ How it works:
 3. You click a location in the map picker.
 4. The clicked map coordinate is returned to the georeferencing workflow.
 
-The map picker can be configured for public ArcGIS Online web maps, private or organization ArcGIS Online web maps, or compatible public REST endpoints depending on your settings and access needs. The app also keeps a local map picker state cache so the picker can remember previous map/window settings. Map Picker failures create a redacted log under `%LOCALAPPDATA%\SimpleGeorefGUI\logs\`; the parent dialog reports that path without exposing ArcGIS tokens.
+The map picker can be configured for public ArcGIS Online web maps, private or organization ArcGIS Online web maps, or compatible public REST endpoints depending on your settings and access needs. Portal settings, OAuth sessions, and remembered map/window state are stored per Windows user under `%LOCALAPPDATA%\SimpleGeorefGUI\` (rather than in the installation directory). Existing source-adjacent files are imported on first use for compatibility. Map Picker failures create a redacted log under `%LOCALAPPDATA%\SimpleGeorefGUI\logs\`; the parent dialog reports that path without exposing ArcGIS tokens.
 
 For configuration examples and details about custom maps or REST services, see [Map Picker Configuration](docs/map_picker.md).
 

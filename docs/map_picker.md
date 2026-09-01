@@ -17,9 +17,11 @@ The ArcGIS Pro deployment pins `pywebview==6.2.1` with `pythonnet==3.1.0` and `c
 
 | File | Purpose | Notes |
 | --- | --- | --- |
-| `code/georef_portal_settings.json` | Main map picker and ArcGIS portal settings. | Safe to edit carefully. |
-| `code/georef_map_picker_state.json` | Local cache of previous map picker state. | Usually safe to delete if you want to reset remembered state. |
-| `code/georef_arcgis_oauth_session.json` | ArcGIS OAuth/session cache. | Treat as sensitive; do not share or commit active tokens. |
+| `%LOCALAPPDATA%\SimpleGeorefGUI\georef_portal_settings.json` | Per-user map picker and ArcGIS portal settings. | Created from the packaged defaults on first use; safe to edit carefully. |
+| `%LOCALAPPDATA%\SimpleGeorefGUI\georef_map_picker_state.json` | Per-user cache of previous map picker state. | Usually safe to delete if you want to reset remembered state. |
+| `%LOCALAPPDATA%\SimpleGeorefGUI\georef_arcgis_oauth_session.json` | Per-user ArcGIS OAuth/session cache. | Treat as sensitive; do not share or commit active tokens. |
+
+On non-Windows systems, the equivalent directory is `$XDG_DATA_HOME/simple-georef-gui` (normally `~/.local/share/simple-georef-gui`) or `~/Library/Application Support/SimpleGeorefGUI` on macOS. `SIMPLE_GEOREF_GUI_DATA_DIR` can override the location for managed or test environments. Older files beside the source modules are read and migrated automatically when no per-user file exists.
 
 ## Common Settings
 
@@ -94,7 +96,7 @@ The exact service URL and behavior depend on the map service you want to use and
 
 ## Remembered Map State
 
-The map picker stores local state so it can remember previous settings such as window size, map extent, selected base map, and layer visibility. If the picker opens to an unexpected state, close the app and remove `code/georef_map_picker_state.json` to reset remembered state.
+The map picker stores local state so it can remember previous settings such as window size, map extent, selected base map, and layer visibility. If the picker opens to an unexpected state, close the app and remove `%LOCALAPPDATA%\SimpleGeorefGUI\georef_map_picker_state.json` to reset remembered state.
 
 ## Troubleshooting
 
@@ -114,4 +116,4 @@ If the real Map Picker child process fails, the Tkinter parent remains open and 
 | Public web map does not load | Confirm the web map ID is correct and that all layers are public. |
 | Private web map does not load | Sign in to ArcGIS Online and confirm account permissions. |
 | SSO sign-in fails | Confirm OAuth client ID and redirect URI settings. |
-| Picker opens to old location | Delete `code/georef_map_picker_state.json` to reset cached map state. |
+| Picker opens to old location | Delete `%LOCALAPPDATA%\SimpleGeorefGUI\georef_map_picker_state.json` to reset cached map state. |
