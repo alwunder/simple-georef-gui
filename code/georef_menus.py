@@ -4,6 +4,8 @@ import tkinter as tk
 from tkinter import ttk
 from PIL import Image, ImageTk
 
+from .georef_resources import asset_path
+
 
 class ToolTip:
     """Simple tooltip widget modeled after the provided example from
@@ -141,13 +143,13 @@ def create_toolbar(parent, callbacks, button_style="Toolbar.TButton"):
         (
             "Open Image",
             callbacks["open_file"],
-            "code/assets/FolderOpen_e838.png",
+            asset_path("FolderOpen_e838.png"),
             "Open an image or PDF to start georeferencing",
         ),
         (
             "Save Image As",
             callbacks["save_as_tiff"],
-            "code/assets/SaveCopy_ea35.png",
+            asset_path("SaveCopy_ea35.png"),
             "Save as TIFF image...",
         ),
         (
@@ -159,25 +161,25 @@ def create_toolbar(parent, callbacks, button_style="Toolbar.TButton"):
         (
             "Full Extent",
             callbacks["zoom_full_extent"],
-            "code/assets/FitPage_e9a6.png",
+            asset_path("FitPage_e9a6.png"),
             "Zoom to show the entire image",
         ),
         (
             "Zoom 1:1",
             callbacks["zoom_1_1"],
-            "code/assets/Zoom1-1_e71e.png",
+            asset_path("Zoom1-1_e71e.png"),
             "Zoom 1:1 (screen:image) based on current view center",
         ),
         (
             "Zoom +",
             callbacks["zoom_in"],
-            "code/assets/ZoomIn_e8a3.png",
+            asset_path("ZoomIn_e8a3.png"),
             "Zoom in",
         ),
         (
             "Zoom -",
             callbacks["zoom_out"],
-            "code/assets/ZoomOut_e71f.png",
+            asset_path("ZoomOut_e71f.png"),
             "Zoom out",
         ),
         (
@@ -189,19 +191,19 @@ def create_toolbar(parent, callbacks, button_style="Toolbar.TButton"):
         (
             "Identify",
             callbacks["select_identify_tool"],
-            "code/assets/Click_e8b0.png",
+            asset_path("Click_e8b0.png"),
             "Report pixel/map coordinates by clicking the image",
         ),
         (
             "Set CRS",
             callbacks["set_projection"],
-            "code/assets/TiltUp_e809.png",
+            asset_path("TiltUp_e809.png"),
             "Specify the EPSG coordinate reference system",
         ),
         (
             "Toggle GCP Table",
             callbacks["toggle_gcp_table"],
-            "code/assets/AllApps_e71d.png",
+            asset_path("AllApps_e71d.png"),
             "Show or hide the ground control point table",
         ),
         (
@@ -213,19 +215,19 @@ def create_toolbar(parent, callbacks, button_style="Toolbar.TButton"):
         (
             "Measure Image Scale",
             callbacks["set_scale"],
-            "code/assets/UnitHoriz_ecc6.png",
+            asset_path("UnitHoriz_ecc6.png"),
             "Measure a scale bar on the map image (synthetic affine)",
         ),
         (
             "Single GCP-Azimuth",
             callbacks["define_ground_control_azimuth"],
-            "code/assets/GCPAzimuth_eb3c.png",
+            asset_path("GCPAzimuth_eb3c.png"),
             "Add a ground control point and azimuth line (synthetic affine)",
         ),
         (
             "Add Ground Control Point",
             callbacks["define_ground_control_point"],
-            "code/assets/GCPCoords_eb1d.png",
+            asset_path("GCPCoords_eb1d.png"),
             "Add a ground control point and define map coordinates (standard affine)",
         ),
         (
@@ -237,19 +239,19 @@ def create_toolbar(parent, callbacks, button_style="Toolbar.TButton"):
         (
             "Draw AOI - Irregular",
             callbacks["draw_area_of_interest"],
-            "code/assets/DrawAOIRegular.png",
+            asset_path("DrawAOIRegular.png"),
             "Define an area of interest with multiple points (requires 3 GCPs)",
         ),
         (
             "Draw AOI - Rectangle",
             callbacks["draw_area_of_interest_rectangular"],
-            "code/assets/DrawAOIRectangular.png",
+            asset_path("DrawAOIRectangular.png"),
             "Define an area of interest with a rectangle using two corner clicks",
         ),
         (
             "Draw AOI - Orthogonal",
             callbacks["draw_area_of_interest_orthogonal"],
-            "code/assets/DrawAOIOrthogonal.png",
+            asset_path("DrawAOIOrthogonal.png"),
             "Define an area of interest with orthogonal segments; hold Ctrl to draw a free-angle segment",
         ),
         (
@@ -261,13 +263,13 @@ def create_toolbar(parent, callbacks, button_style="Toolbar.TButton"):
         (
             "Load Georef Info",
             callbacks["load_georef_info"],
-            "code/assets/GeorefInfoImport_eb1d.png",
+            asset_path("GeorefInfoImport_eb1d.png"),
             "Load georeferencing information from JSON",
         ),
         (
             "Save Georef Info",
             callbacks["save_georef_info"],
-            "code/assets/GeorefInfoExport_eb1d.png",
+            asset_path("GeorefInfoExport_eb1d.png"),
             "Save georeferencing information to JSON",
         ),
         (
@@ -279,13 +281,13 @@ def create_toolbar(parent, callbacks, button_style="Toolbar.TButton"):
         (
             "Export World File",
             callbacks["export_world_file"],
-            "code/assets/WorldWrite_e909.png",
+            asset_path("WorldWrite_e909.png"),
             "Export a world file for the current image",
         ),
         (
             "Export Vector Features",
             callbacks["export_vector_features"],
-            "code/assets/ExportAOI_e91b.png",
+            asset_path("ExportAOI_e91b.png"),
             "Export vector AOI features from the georeferenced image",
         ),
     ]

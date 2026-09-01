@@ -1,0 +1,52 @@
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "simple-georef-gui"
+version = "1.3"
+description = "A Tkinter desktop utility for georeferencing scanned imagery and exporting geospatial outputs."
+readme = "README.md"
+requires-python = ">=3.10"
+license = { file = "LICENSE" }
+authors = [{ name = "Andrew Wunderlich" }]
+dependencies = [
+    "Pillow",
+    "numpy",
+    "pyproj",
+    "PyMuPDF>=1.24.3",
+]
+
+[project.optional-dependencies]
+map = [
+    "pywebview>=6,<7",
+]
+arcgis-online = [
+    "arcgis",
+]
+gdal = [
+    "GDAL",
+]
+dev = [
+    "pytest>=8,<10",
+    "tomli>=2,<3; python_version < '3.11'",
+]
+
+[project.gui-scripts]
+simple-georef-gui = "simple_georef_gui_app.georef_main:main"
+
+[project.urls]
+Repository = "https://github.com/alwunder/simple-georef-gui"
+
+[tool.setuptools]
+packages = ["simple_georef_gui_app"]
+include-package-data = false
+package-dir = { simple_georef_gui_app = "code" }
+
+[tool.setuptools.package-data]
+simple_georef_gui_app = [
+    "assets/*.ico",
+    "assets/*.png",
+    "georef_agol_map.html",
+    "georef_portal_settings.json",
+]

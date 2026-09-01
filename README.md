@@ -145,13 +145,31 @@ source .venv/bin/activate
 
 Install dependencies:
 
-Most users should start with the core dependencies:
+`pyproject.toml` is the authoritative source for project identity, Python
+support, entry points, and portable dependencies. Most users should install
+the project with its core dependencies:
+
+```bash
+pip install .
+```
+
+The existing requirements-file command remains available as a compatibility
+workflow:
 
 ```bash
 pip install -r requirements-core.txt
 ```
 
-Install optional dependencies only if you need embedded map picker, advanced vector export, ArcGIS Online, or ArcGIS Pro/File Geodatabase workflows:
+Install optional dependencies only for the capabilities you need:
+
+```bash
+pip install ".[map]"
+pip install ".[arcgis-online]"
+pip install ".[gdal]"
+```
+
+The legacy combined requirements file remains available for existing standalone
+workflows:
 
 ```bash
 pip install -r requirements-all.txt
@@ -160,6 +178,13 @@ pip install -r requirements-all.txt
 See [Installation Details And Optional Dependencies](#installation-details-and-optional-dependencies) for feature-specific notes.
 
 Run the application:
+
+After a project install, the standardized launcher works from any working
+directory:
+
+```bash
+simple-georef-gui
+```
 
 From the repository root:
 
@@ -505,7 +530,7 @@ How it works:
 3. You click a location in the map picker.
 4. The clicked map coordinate is returned to the georeferencing workflow.
 
-The map picker can be configured for public ArcGIS Online web maps, private or organization ArcGIS Online web maps, or compatible public REST endpoints depending on your settings and access needs. The app also keeps a local map picker state cache so the picker can remember previous map/window settings. Map Picker failures create a redacted log under `%LOCALAPPDATA%\SimpleGeorefGUI\logs\`; the parent dialog reports that path without exposing ArcGIS tokens.
+The map picker can be configured for public ArcGIS Online web maps, private or organization ArcGIS Online web maps, or compatible public REST endpoints depending on your settings and access needs. Portal settings, OAuth sessions, and remembered map/window state are stored per Windows user under `%LOCALAPPDATA%\SimpleGeorefGUI\` (rather than in the installation directory). Existing source-adjacent files are imported on first use for compatibility. Map Picker failures create a redacted log under `%LOCALAPPDATA%\SimpleGeorefGUI\logs\`; the parent dialog reports that path without exposing ArcGIS tokens.
 
 For configuration examples and details about custom maps or REST services, see [Map Picker Configuration](docs/map_picker.md).
 
@@ -530,7 +555,7 @@ For full OAuth, SSO, redirect URI, token cache, and troubleshooting details, see
 
 ### Requirements
 
-- Python 3.10+ recommended.
+- Python 3.10 or newer.
 - Tkinter-enabled Python installation.
 - Windows-focused workflow is best supported.
 
@@ -538,7 +563,7 @@ For nontechnical Windows users with ArcGIS Pro, use `Run SimpleGeorefGUI.bat` in
 
 ### Core dependencies
 
-Core dependencies are listed in `requirements-core.txt`:
+Core dependencies are declared authoritatively in `pyproject.toml`:
 
 - Pillow,
 - numpy,
@@ -547,20 +572,34 @@ Core dependencies are listed in `requirements-core.txt`:
 
 ### Optional dependencies
 
-Optional dependencies are listed in `requirements-optional.txt` and combined with core dependencies in `requirements-all.txt`.
+Optional dependencies are declared authoritatively as the `map`,
+`arcgis-online`, and `gdal` extras in `pyproject.toml`. The existing
+`requirements-optional.txt` and `requirements-all.txt` files remain temporary
+compatibility/convenience manifests and are not a second source of project
+metadata truth.
 
 Feature-specific optional dependencies include:
 
-- `pywebview` for embedded map picker/browser workflows,
+- `pywebview>=6,<7` for embedded map picker/browser workflows,
 - GDAL (`osgeo`) for most vector export backends and transparent Web Mercator tile edges,
 - `arcgis` for ArcGIS Online sign-in, hosted feature layer, and hosted tile layer workflows,
 - `arcpy` for ArcGIS Pro / File Geodatabase workflows and local Web Mercator tile-package generation. ArcPy is intentionally not included in pip requirements because it is usually provided by ArcGIS Pro Python environments.
 
 See [Dependency Summary](docs/dependency_summary.md) for dependency audit details.
 
+`pywebview` is the application's direct map dependency. On Windows it selects
+implementation dependencies such as `pythonnet`, `clr_loader`, and
+`proxy_tools`; these are not direct application requirements. The ArcGIS Pro
+deployment keeps its separately validated exact pins, while a future portable
+lockfile will record the selected transitive graph.
+
 ### ArcGIS Pro deployment dependencies
 
 `requirements-arcgis-pro.txt` intentionally contains only packages not expected in ArcGIS Pro's default environment: `pyproj`, `PyMuPDF>=1.24.3`, and `pywebview==6.2.1`. The PyMuPDF minimum guarantees the supported `pymupdf` import is available without falling back to the deprecated `fitz` name. `deployment/constraints-arcgis-pro.txt` pins the critical Windows backend chain to `pythonnet==3.1.0`, `clr_loader==0.3.1`, and pure-Python `proxy_tools==0.1.0`. The combined fingerprint makes later requirement or constraint changes trigger a rebuild. Installations log relevant package versions before and after, then run `python -m pip check`. Do not run `requirements-all.txt` against ArcGIS Pro's installed environment.
+
+The ArcGIS Pro manifest and constraints remain authoritative for that existing
+vendor-environment deployment. ArcPy is vendor-provided and is intentionally
+not declared as a pip dependency or project extra.
 
 ## Troubleshooting Quick Reference
 

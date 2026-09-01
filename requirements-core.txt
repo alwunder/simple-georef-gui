@@ -1,5 +1,5 @@
-# SimpleGeorefGUI core runtime dependencies
-# Derived from imports in the main application code under code/
+# SimpleGeorefGUI legacy core-install compatibility manifest.
+# pyproject.toml [project].dependencies is authoritative; keep this list aligned.
 
 Pillow
 numpy

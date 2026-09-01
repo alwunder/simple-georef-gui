@@ -1,10 +1,11 @@
-# SimpleGeorefGUI combined requirements
-# Core dependencies plus pip-installable optional extras.
+# SimpleGeorefGUI legacy combined-install convenience manifest.
+# pyproject.toml is authoritative; this temporary compatibility file combines
+# the portable core with the pip-installable optional capabilities.
 
 Pillow
 numpy
 pyproj
-pywebview
+pywebview>=6,<7
 arcgis
 GDAL
 PyMuPDF>=1.24.3

@@ -39,6 +39,7 @@ from .georef_export import (
     list_gpkg_layers,
     transform_payload,
 )
+from .georef_resources import package_resource_path, user_data_path
 from .georef_tile_publish import (
     ARCGIS_ONLINE_SCALES,
     TileCacheBusyError,
@@ -2030,7 +2031,7 @@ class ReferencePointDialog(simpledialog.Dialog):
             padx=(3, 6),
             pady=(3, 3),
         )
-        # Portal settings are read from code/georef_portal_settings.json so
+        # Portal settings are read from the package-adjacent JSON file so
         # webmap and portal defaults can be changed externally without editing code.
         ttk.Button(
             coordinate_source_frame,
@@ -2087,9 +2088,9 @@ class ReferencePointDialog(simpledialog.Dialog):
         self._set_epsg_combo_by_code("4267")
 
     def _load_map_picker_settings(self):
-        settings_dir = os.path.dirname(__file__)
-        settings_path = os.path.join(settings_dir, PORTAL_SETTINGS_FILENAME)
-        legacy_settings_path = os.path.join(settings_dir, LEGACY_PORTAL_SETTINGS_FILENAME)
+        settings_path = user_data_path(PORTAL_SETTINGS_FILENAME)
+        packaged_settings_path = package_resource_path(PORTAL_SETTINGS_FILENAME)
+        legacy_settings_path = package_resource_path(LEGACY_PORTAL_SETTINGS_FILENAME)
         default_settings = {
             "portal_url": "https://tdec.maps.arcgis.com",
             "username": "andrew.wunderlich_tdec",
@@ -2100,10 +2101,20 @@ class ReferencePointDialog(simpledialog.Dialog):
             "oauth_expiration_minutes": 20160,
         }
         try:
-            settings_to_read = settings_path
-            if not os.path.exists(settings_to_read) and os.path.exists(legacy_settings_path):
-                settings_to_read = legacy_settings_path
-            if os.path.exists(settings_to_read):
+            settings_path.parent.mkdir(parents=True, exist_ok=True)
+            settings_to_read = next(
+                (
+                    path
+                    for path in (
+                        settings_path,
+                        legacy_settings_path,
+                        packaged_settings_path,
+                    )
+                    if path.exists()
+                ),
+                None,
+            )
+            if settings_to_read is not None:
                 with open(settings_to_read, "r", encoding="utf-8") as settings_file:
                     loaded_settings = json.load(settings_file)
                 if isinstance(loaded_settings, dict):
@@ -4814,14 +4825,24 @@ class GeoRefActions:
             "oauth_redirect_uri": DEFAULT_ARCGIS_OAUTH_REDIRECT_URI,
             "oauth_expiration_minutes": 20160,
         }
-        settings_dir = os.path.dirname(__file__)
-        settings_path = os.path.join(settings_dir, PORTAL_SETTINGS_FILENAME)
-        legacy_settings_path = os.path.join(settings_dir, LEGACY_PORTAL_SETTINGS_FILENAME)
+        settings_path = user_data_path(PORTAL_SETTINGS_FILENAME)
+        packaged_settings_path = package_resource_path(PORTAL_SETTINGS_FILENAME)
+        legacy_settings_path = package_resource_path(LEGACY_PORTAL_SETTINGS_FILENAME)
         try:
-            settings_to_read = settings_path
-            if not os.path.exists(settings_to_read) and os.path.exists(legacy_settings_path):
-                settings_to_read = legacy_settings_path
-            if os.path.exists(settings_to_read):
+            settings_path.parent.mkdir(parents=True, exist_ok=True)
+            settings_to_read = next(
+                (
+                    path
+                    for path in (
+                        settings_path,
+                        legacy_settings_path,
+                        packaged_settings_path,
+                    )
+                    if path.exists()
+                ),
+                None,
+            )
+            if settings_to_read is not None:
                 with open(settings_to_read, "r", encoding="utf-8") as settings_file:
                     loaded_settings = json.load(settings_file)
                 if isinstance(loaded_settings, dict):
@@ -4865,18 +4886,27 @@ class GeoRefActions:
         return max(1, min(20160, expiration_value))
 
     def _arcgis_oauth_cache_path(self):
-        return os.path.join(os.path.dirname(__file__), ARCGIS_OAUTH_SESSION_FILENAME)
+        return str(user_data_path(ARCGIS_OAUTH_SESSION_FILENAME))
 
     def _legacy_arcgis_oauth_cache_path(self):
-        return os.path.join(os.path.dirname(__file__), LEGACY_ARCGIS_OAUTH_SESSION_FILENAME)
+        return str(package_resource_path(LEGACY_ARCGIS_OAUTH_SESSION_FILENAME))
+
+    def _source_arcgis_oauth_cache_path(self):
+        return str(package_resource_path(ARCGIS_OAUTH_SESSION_FILENAME))
 
     def _load_arcgis_oauth_cache(self):
         cache_path = self._arcgis_oauth_cache_path()
-        legacy_cache_path = self._legacy_arcgis_oauth_cache_path()
+        legacy_cache_paths = (
+            self._source_arcgis_oauth_cache_path(),
+            self._legacy_arcgis_oauth_cache_path(),
+        )
         try:
             cache_to_read = cache_path
-            if not os.path.exists(cache_to_read) and os.path.exists(legacy_cache_path):
-                cache_to_read = legacy_cache_path
+            if not os.path.exists(cache_to_read):
+                cache_to_read = next(
+                    (path for path in legacy_cache_paths if os.path.exists(path)),
+                    cache_path,
+                )
             if not os.path.exists(cache_to_read):
                 return {"sso": {}, "direct": {}}
             with open(cache_to_read, "r", encoding="utf-8") as cache_file:
@@ -4891,12 +4921,14 @@ class GeoRefActions:
                         direct_cache = {}
                     normalized_payload = {"sso": sso_cache, "direct": direct_cache}
                     if cache_to_read != cache_path:
-                        self._save_arcgis_oauth_cache(normalized_payload)
+                        if self._save_arcgis_oauth_cache(normalized_payload):
+                            self._remove_legacy_arcgis_oauth_cache(cache_to_read)
                     return normalized_payload
                 # Backward compatibility: legacy cache was a flat SSO payload.
                 normalized_payload = {"sso": payload, "direct": {}}
                 if cache_to_read != cache_path:
-                    self._save_arcgis_oauth_cache(normalized_payload)
+                    if self._save_arcgis_oauth_cache(normalized_payload):
+                        self._remove_legacy_arcgis_oauth_cache(cache_to_read)
                 return normalized_payload
         except Exception:
             pass
@@ -4914,13 +4946,29 @@ class GeoRefActions:
         final_payload = {"sso": sso_cache, "direct": direct_cache}
         cache_path = self._arcgis_oauth_cache_path()
         try:
+            os.makedirs(os.path.dirname(cache_path), exist_ok=True)
             with open(cache_path, "w", encoding="utf-8") as cache_file:
                 json.dump(final_payload, cache_file, indent=2)
+            try:
+                os.chmod(cache_path, 0o600)
+            except OSError:
+                pass
+            return True
         except Exception:
+            return False
+
+    def _remove_legacy_arcgis_oauth_cache(self, cache_path):
+        try:
+            os.remove(cache_path)
+        except OSError:
             pass
 
     def _clear_arcgis_oauth_cache(self):
-        for cache_path in (self._arcgis_oauth_cache_path(), self._legacy_arcgis_oauth_cache_path()):
+        for cache_path in (
+            self._arcgis_oauth_cache_path(),
+            self._source_arcgis_oauth_cache_path(),
+            self._legacy_arcgis_oauth_cache_path(),
+        ):
             try:
                 if os.path.exists(cache_path):
                     os.remove(cache_path)
@@ -5339,7 +5387,7 @@ class GeoRefActions:
             messagebox.showerror(
                 "ArcGIS Online",
                 "Browser sign-in requires an OAuth client ID.\n\n"
-                "Set 'oauth_client_id' in code/georef_portal_settings.json and try again.",
+                "Set 'oauth_client_id' in georef_portal_settings.json and try again.",
             )
             self._set_arcgis_status(status_callback, "Browser sign-in unavailable: OAuth client ID not configured.")
             return None
