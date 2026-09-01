@@ -1,6 +1,8 @@
 """Static checks for the authoritative project metadata."""
 
 import ast
+import os
+import subprocess
 from pathlib import Path
 
 try:
@@ -11,6 +13,8 @@ except ModuleNotFoundError:  # pragma: no cover - Python 3.10 compatibility
 
 PROJECT_ROOT = Path(__file__).resolve().parents[1]
 PYPROJECT_PATH = PROJECT_ROOT / "pyproject.toml"
+GIT_ATTRIBUTES_PATH = PROJECT_ROOT / ".gitattributes"
+UV_LOCK_PATH = PROJECT_ROOT / "uv.lock"
 
 
 def _project_metadata():
@@ -32,6 +36,76 @@ def _requirement_lines(requirements_path):
         for line in requirements_path.read_text(encoding="utf-8").splitlines()
         if line.strip() and not line.lstrip().startswith("#")
     }
+
+
+def test_uv_lock_checkout_policy_preserves_canonical_lf_bytes():
+    """Keep the deployment lock byte-stable across Git autocrlf settings."""
+
+    attribute_rules = {
+        tuple(line.split())
+        for line in GIT_ATTRIBUTES_PATH.read_text(encoding="utf-8").splitlines()
+        if line.strip() and not line.lstrip().startswith("#")
+    }
+    assert ("uv.lock", "text", "eol=lf") in attribute_rules
+    assert b"\r\n" not in UV_LOCK_PATH.read_bytes()
+
+
+def test_existing_autocrlf_checkout_can_refresh_uv_lock_safely(tmp_path):
+    """Prove the documented one-file refresh for pre-attribute checkouts."""
+
+    repository = tmp_path / "repository"
+    repository.mkdir()
+    global_config = tmp_path / "global.gitconfig"
+    global_config.write_text("", encoding="utf-8")
+    git_environment = os.environ.copy()
+    git_environment["GIT_CONFIG_NOSYSTEM"] = "1"
+    git_environment["GIT_CONFIG_GLOBAL"] = str(global_config)
+
+    def git(*arguments):
+        return subprocess.run(
+            ["git", *arguments],
+            cwd=repository,
+            env=git_environment,
+            check=True,
+            capture_output=True,
+            text=True,
+        ).stdout.strip()
+
+    canonical_lock = UV_LOCK_PATH.read_bytes()
+    lock_path = repository / "uv.lock"
+    attributes_path = repository / ".gitattributes"
+
+    git("init")
+    git("config", "--local", "core.autocrlf", "true")
+    git("config", "--local", "user.name", "Lock Policy Test")
+    git("config", "--local", "user.email", "lock-policy-test@example.invalid")
+    lock_path.write_bytes(canonical_lock)
+    git("add", "uv.lock")
+    git("commit", "-m", "Add lock before checkout policy")
+    base_commit = git("rev-parse", "HEAD")
+
+    attributes_path.write_text("uv.lock text eol=lf\n", encoding="utf-8")
+    git("add", ".gitattributes")
+    git("commit", "-m", "Enforce LF lock checkout")
+    policy_commit = git("rev-parse", "HEAD")
+
+    git("checkout", "--detach", base_commit)
+    lock_path.unlink()
+    git("checkout-index", "--", "uv.lock")
+    legacy_checkout = lock_path.read_bytes()
+    assert b"\r\n" in legacy_checkout
+
+    git("checkout", "--detach", policy_commit)
+    assert attributes_path.is_file()
+    assert lock_path.read_bytes() == legacy_checkout
+    git("status", "--porcelain", "--", "uv.lock")
+    assert git("diff", "--", "uv.lock") == ""
+    assert git("diff", "--cached", "--", "uv.lock") == ""
+
+    git("rm", "--cached", "--", "uv.lock")
+    git("restore", "--source=HEAD", "--staged", "--worktree", "--", "uv.lock")
+    assert lock_path.read_bytes() == canonical_lock
+    assert git("status", "--porcelain", "--", "uv.lock") == ""
 
 
 def test_gui_entry_point_targets_existing_main_without_importing_application():

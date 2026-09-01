@@ -15,6 +15,65 @@ CPython 3.12.14. Its SHA-256 is:
 3C146C776481D27A2F8E11B040D679A1F96F085F427E9823C7CAA7012ED548FD
 ```
 
+This is a byte-level SHA-256 of the checked-out lock. The repository's
+`.gitattributes` forces `uv.lock` to LF with `uv.lock text eol=lf`, so Git
+materializes the same bytes even when Windows `core.autocrlf` settings differ.
+The explicit checkout policy was added after the first standalone
+release-candidate generation attempt correctly stopped on a CRLF-induced hash
+mismatch.
+
+### Existing Windows checkouts
+
+`.gitattributes` controls future materialization, but Git may not rewrite an
+unchanged `uv.lock` that an existing Windows worktree checked out before this
+policy. Such a worktree can remain at 661,617 bytes with 3,080 CRLF sequences
+after pulling the attribute even though `git status` is clean. Release-candidate
+preflight must therefore hash the raw working-tree bytes rather than infer byte
+integrity from Git status.
+
+Before refreshing an affected lock, protect genuine dependency work by running:
+
+```console
+git status --porcelain -- uv.lock
+git diff -- uv.lock
+git diff --cached -- uv.lock
+```
+
+Do not force-refresh `uv.lock` if these commands show intentional local
+dependency changes; resolve or preserve those changes first. If the lock is
+clean and its raw SHA-256 is the known legacy CRLF hash
+`9D9D922A4F740A9528495295BEED5D6EE0282BA3D7D64121A7DA9B8E346C2B7F`,
+rematerialize only that indexed path through the current attributes:
+
+```console
+git rm --cached -- uv.lock
+git restore --source=HEAD --staged --worktree -- uv.lock
+```
+
+The refreshed file must be 658,537 bytes with no CRLF sequences and SHA-256
+`3C146C776481D27A2F8E11B040D679A1F96F085F427E9823C7CAA7012ED548FD`.
+The first command is intentionally not forced; the safety inspection remains a
+required precondition.
+
+### Release-candidate lock preflight
+
+Before PDB generation:
+
+1. Require a clean repository and inspect the raw `uv.lock` SHA-256.
+2. If it is
+   `3C146C776481D27A2F8E11B040D679A1F96F085F427E9823C7CAA7012ED548FD`,
+   continue normally.
+3. If it is the known legacy CRLF hash
+   `9D9D922A4F740A9528495295BEED5D6EE0282BA3D7D64121A7DA9B8E346C2B7F`
+   and the three safety checks above show no intentional lock changes, run the
+   two-command one-file remediation and hash the raw bytes again.
+4. Require the final canonical SHA-256 before generation.
+5. For any other hash, stop. Do not normalize or overwrite an unexplained lock
+   mismatch; it may be a real integrity failure.
+
+This distinguishes a known legacy checkout representation from arbitrary lock
+content changes.
+
 ## Selected Dependency Graph
 
 PDB synchronization selects `--extra map --no-dev`. The direct Windows/Python
